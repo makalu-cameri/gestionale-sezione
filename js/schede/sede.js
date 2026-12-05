@@ -1,0 +1,243 @@
+import { salva, elimina } from '../dati.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, movimentiSede, sedeAttive, METODI_SEDE } from '../modello.js';
+
+const TOLTO = 'Serata in sede (tolto)';
+const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+const MESI_L = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const nuova = () => ({ visita: '', nome: '', voci: {}, metodo: 'POS', nota: '' });
+const cifra = n => n ? String(n).replace('.', ',') : '';
+const tonda = n => Math.round(n * 100) / 100;
+
+let giorno = oggi();
+let bozza = nuova();
+
+function lungo(d) {
+  const x = new Date(d + 'T12:00');
+  return `${GIORNI[x.getDay()]} ${x.getDate()} ${MESI_L[x.getMonth()]} ${x.getFullYear()}`;
+}
+function sposta(d, n) {
+  const x = new Date(d + 'T12:00');
+  x.setDate(x.getDate() + n);
+  return x.toISOString().slice(0, 10);
+}
+
+export function confronto(db, data) {
+  const voluti = movimentiSede(db, data);
+  const esistenti = db.movimenti.filter(m => String(m.id).startsWith(`sed-${data}-`));
+  const per = Object.fromEntries(esistenti.map(m => [m.id, m]));
+  const nuovi = [], aggiornati = [];
+  for (const v of voluti) {
+    const m = per[v.id];
+    if (!m) nuovi.push(v);
+    else if (m.eliminato) { if (m.documento === TOLTO) aggiornati.push({ m, v }); }
+    else if (Math.abs(Number(m.importo) - v.importo) > 0.004 || m.conto !== v.conto || m.nota !== v.nota) aggiornati.push({ m, v });
+  }
+  const ids = new Set(voluti.map(v => v.id));
+  const obsoleti = esistenti.filter(m => !m.eliminato && !ids.has(m.id));
+  return { voluti, nuovi, aggiornati, obsoleti, daFare: nuovi.length + aggiornati.length + obsoleti.length, per };
+}
+
+function allinea(ctx, data) {
+  const st = confronto(ctx.db, data);
+  const chi = ctx.utente.nome, ora = new Date().toISOString();
+  for (const v of st.nuovi) salva('movimenti', { ...v, inseritoDa: chi, inseritoIl: ora, eliminato: false }, chi, `${v.descrizione} ${euro(v.importo)}`);
+  for (const { m, v } of st.aggiornati) salva('movimenti', { ...m, ...v, eliminato: false, modificatoDa: chi, modificatoIl: ora }, chi, `${v.descrizione}: ${euro(m.importo)} → ${euro(v.importo)}`);
+  for (const m of st.obsoleti) salva('movimenti', { ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora }, chi, `${m.descrizione}: tolto`);
+  return st.daFare;
+}
+
+export default {
+  id: 'sede',
+  titolo: 'Serata in sede',
+  disegna(el, ctx) { disegna(el, ctx); }
+};
+
+function disegna(el, ctx) {
+  const { db } = ctx;
+  const listino = listinoSede(db);
+  const attive = listino.filter(v => v.attiva !== false || bozza.voci[v.id]);
+  const delGiorno = sedeAttive(db).filter(r => r.data === giorno);
+  const visite = [];
+  for (const r of delGiorno) {
+    let v = visite.find(x => x.visita === r.visita);
+    if (!v) { v = { visita: r.visita, nome: r.nome, metodo: r.metodo, nota: r.nota, righe: [], tot: 0, ora: r.inseritoIl }; visite.push(v); }
+    v.righe.push(r); v.tot += Number(r.importo) || 0;
+  }
+  const perMet = Object.fromEntries(METODI_SEDE.map(m => [m, 0]));
+  delGiorno.forEach(r => { perMet[r.metodo] = (perMet[r.metodo] || 0) + (Number(r.importo) || 0); });
+  const totale = delGiorno.reduce((t, r) => t + (Number(r.importo) || 0), 0);
+  const st = confronto(db, giorno);
+  const nomiConti = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
+  const nomi = [...new Set(sedeAttive(db).map(r => r.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const totBozza = tonda(Object.values(bozza.voci).reduce((t, x) => t + (leggiImporto(x.importo) || 0), 0));
+
+  const serate = {};
+  for (const r of sedeAttive(db)) {
+    if (!r.data.startsWith(String(ctx.anno))) continue;
+    const s = serate[r.data] || (serate[r.data] = { tot: 0, visite: new Set() });
+    s.tot += Number(r.importo) || 0; s.visite.add(r.visita);
+  }
+  const elencoSerate = Object.entries(serate).sort((a, b) => b[0].localeCompare(a[0]));
+
+  const riga = v => {
+    const b = bozza.voci[v.id], libera = !v.prezzo;
+    return `<div class="sede-riga${libera ? ' libera' : ''}" data-riga="${esc(v.id)}">
+      <span>${esc(v.nome)}</span>
+      ${libera ? `<input type="text" data-dett="${esc(v.id)}" value="${esc(b.dett || '')}" placeholder="${v.id === 'gita' ? 'Quale gita o rifugio' : 'Descrizione'}" maxlength="80" aria-label="Descrizione ${esc(v.nome)}">` : ''}
+      <input type="text" inputmode="decimal" data-imp="${esc(v.id)}" value="${esc(b.importo)}" placeholder="€" aria-label="Importo ${esc(v.nome)}">
+    </div>`;
+  };
+
+  el.innerHTML = `<div class="griglia" style="gap:16px">
+    <div class="sede-giorno">
+      <div class="sede-data">
+        <button type="button" class="b" data-sposta="-1" aria-label="Giorno prima">‹</button>
+        <input type="date" id="giorno" value="${giorno}" aria-label="Data della serata">
+        <button type="button" class="b" data-sposta="1" aria-label="Giorno dopo">›</button>
+        ${giorno !== oggi() ? '<button type="button" class="link" id="oggi">Torna a oggi</button>' : ''}
+      </div>
+      <b class="sede-lungo">${lungo(giorno)}</b>
+    </div>
+    <div class="griglia g4 sede-cifre">
+      <div class="carta cifra"><span class="et">Incassato nella serata</span><span class="val num e">${euro(totale)}</span><span class="nota">${visite.length ? `${visite.length} ${visite.length === 1 ? 'registrazione' : 'registrazioni'}` : 'ancora nessuno'}</span></div>
+      ${METODI_SEDE.map(m => `<div class="carta cifra"><span class="et">${m}</span><span class="val num">${euro(perMet[m])}</span><span class="nota">${m === 'POS' ? 'da ritrovare nell\'estratto conto' : m === 'Contanti' ? 'in cassa sede' : 'da controllare in banca'}</span></div>`).join('')}
+    </div>
+    <div class="sede-corpo">
+      <form class="carta modulo" id="fSede" autocomplete="off">
+        <h2>${bozza.visita ? 'Modifica registrazione' : 'Chi è passato'}</h2>
+        <label class="campo">Nome e cognome<input type="text" id="sNome" list="sNomi" value="${esc(bozza.nome)}" maxlength="80" autocomplete="off"></label>
+        <datalist id="sNomi">${nomi.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        <div class="campo"><span>Cosa fa</span>
+          <div class="sede-voci">${attive.map(v => `<button type="button" class="chip" data-voce="${esc(v.id)}" aria-pressed="${!!bozza.voci[v.id]}">${esc(v.nome)}${v.prezzo ? ` <small>${euro(v.prezzo)}</small>` : ''}</button>`).join('')}</div>
+        </div>
+        ${Object.keys(bozza.voci).length ? `<div class="sede-righe">${listino.filter(v => bozza.voci[v.id]).map(riga).join('')}</div>` : ''}
+        <div class="campo"><span>Come paga</span>
+          <div class="seg">${METODI_SEDE.map(m => `<button type="button" data-metodo="${m}" aria-pressed="${bozza.metodo === m}">${m}</button>`).join('')}</div>
+        </div>
+        <label class="campo">Nota (facoltativa)<input type="text" id="sNota" value="${esc(bozza.nota)}" maxlength="200"></label>
+        <div class="err" id="sErr" role="alert"></div>
+        <div class="riga-bottoni">
+          ${bozza.visita || bozza.nome || Object.keys(bozza.voci).length ? '<button type="button" class="link" id="annulla">Annulla</button>' : '<span></span>'}
+          <button class="b b-pri" id="registra">${bozza.visita ? 'Salva le modifiche' : 'Registra'}${totBozza ? ` · ${euro(totBozza)}` : ''}</button>
+        </div>
+      </form>
+      <div class="carta">
+        <h2>Registrati ${giorno === oggi() ? 'stasera' : 'in questa serata'}</h2>
+        ${visite.length ? `<ul class="sede-elenco">${visite.slice().reverse().map(v => `<li${v.visita === bozza.visita ? ' class="in-modifica"' : ''}>
+            <div class="sede-chi"><b>${esc(v.nome)}</b><span class="muto">${v.righe.map(r => esc(r.descrizione)).join(' · ')}${v.nota ? ` · <i>${esc(v.nota)}</i>` : ''}</span></div>
+            <div class="sede-quanto"><b class="num">${euro(v.tot)}</b><span class="pillola">${esc(v.metodo)}</span></div>
+            <div class="sede-azioni"><button type="button" class="link" data-modifica="${esc(v.visita)}">Modifica</button><button type="button" class="link rosso" data-elimina="${esc(v.visita)}">Elimina</button></div>
+          </li>`).join('')}</ul>` : `<div class="vuoto">Nessuna registrazione${giorno === oggi() ? ' stasera' : ''}.</div>`}
+      </div>
+    </div>
+    <div class="griglia g2">
+      <div class="carta"><h2>In prima nota</h2>
+        ${st.daFare ? `<div class="spiega warn" style="margin-bottom:10px">La prima nota non corrisponde alle registrazioni di questa serata.</div><button type="button" class="b b-pri" id="allinea">Allinea la prima nota</button>` : ''}
+        ${st.voluti.length ? `<ul class="elenco">${st.voluti.map(v => `<li><span>${esc(v.descrizione.split(' · ').slice(1).join(' · '))}<br><small class="muto">${esc(nomiConti[v.conto] || 'conto da scegliere')}</small></span><b class="num">${euro(v.importo)}</b></li>`).join('')}</ul>
+          <p class="muto" style="margin-bottom:0">Un'entrata per categoria e metodo di pagamento, aggiornata da sola a ogni registrazione. <button type="button" class="link" id="apriPN">Apri in prima nota</button></p>`
+        : '<p class="muto" style="margin:0">Quando registri qualcuno, gli incassi della serata finiscono da soli in prima nota.</p>'}
+      </div>
+      <div class="carta"><h2>Serate del ${ctx.anno}</h2>
+        ${elencoSerate.length ? `<ul class="elenco">${elencoSerate.slice(0, 12).map(([d, s]) => `<li><button type="button" class="link" data-vai="${d}">${dataIt(d)}${d === giorno ? ' <span class="pillola">aperta</span>' : ''}</button><span class="muto">${s.visite.size} reg. · <b class="num">${euro(s.tot)}</b>${confronto(db, d).daFare ? ' <span class="pillola warn">da allineare</span>' : ''}</span></li>`).join('')}</ul>`
+        : `<p class="muto" style="margin:0">Nessuna serata registrata nel ${ctx.anno}.</p>`}
+      </div>
+    </div>
+  </div>`;
+
+  const $ = s => el.querySelector(s);
+  const ridisegna = () => disegna(el, ctx);
+  const leggiModulo = () => {
+    bozza.nome = $('#sNome').value; bozza.nota = $('#sNota').value;
+    el.querySelectorAll('[data-imp]').forEach(i => { bozza.voci[i.dataset.imp].importo = i.value; });
+    el.querySelectorAll('[data-dett]').forEach(i => { bozza.voci[i.dataset.dett].dett = i.value; });
+  };
+  const aggiornaBottone = () => {
+    leggiModulo();
+    const t = tonda(Object.values(bozza.voci).reduce((s, x) => s + (leggiImporto(x.importo) || 0), 0));
+    $('#registra').textContent = (bozza.visita ? 'Salva le modifiche' : 'Registra') + (t ? ` · ${euro(t)}` : '');
+  };
+
+  $('#giorno').onchange = e => { if (e.target.value) { giorno = e.target.value; ridisegna(); } };
+  el.querySelectorAll('[data-sposta]').forEach(b => b.onclick = () => { leggiModulo(); giorno = sposta(giorno, Number(b.dataset.sposta)); ridisegna(); });
+  const o = $('#oggi'); if (o) o.onclick = () => { leggiModulo(); giorno = oggi(); ridisegna(); };
+  el.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => { giorno = b.dataset.vai; bozza = nuova(); ridisegna(); window.scrollTo(0, 0); });
+
+  el.querySelectorAll('[data-voce]').forEach(b => b.onclick = () => {
+    leggiModulo();
+    const v = listino.find(x => x.id === b.dataset.voce);
+    if (bozza.voci[v.id]) delete bozza.voci[v.id];
+    else bozza.voci[v.id] = { importo: cifra(v.prezzo), dett: '' };
+    ridisegna();
+    const campo = el.querySelector(`[data-dett="${v.id}"]`) || (!v.prezzo && el.querySelector(`[data-imp="${v.id}"]`));
+    if (campo && bozza.voci[v.id]) campo.focus();
+  });
+  el.querySelectorAll('[data-metodo]').forEach(b => b.onclick = () => {
+    bozza.metodo = b.dataset.metodo;
+    el.querySelectorAll('[data-metodo]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  });
+  el.querySelectorAll('[data-imp]').forEach(i => i.oninput = aggiornaBottone);
+  const a = $('#annulla'); if (a) a.onclick = () => { bozza = nuova(); ridisegna(); };
+
+  $('#fSede').onsubmit = e => {
+    e.preventDefault();
+    leggiModulo();
+    const err = $('#sErr');
+    const nome = bozza.nome.trim().replace(/\s+/g, ' ');
+    if (!nome) { err.textContent = 'Scrivi il nome di chi è passato.'; $('#sNome').focus(); return; }
+    const scelte = listino.filter(v => bozza.voci[v.id]);
+    if (!scelte.length) { err.textContent = 'Scegli almeno una cosa tra quelle in "Cosa fa".'; return; }
+    const righe = [];
+    for (const v of scelte) {
+      const x = bozza.voci[v.id], imp = leggiImporto(x.importo);
+      if (!Number.isFinite(imp) || imp <= 0) { err.textContent = `Manca l'importo di "${v.nome}".`; el.querySelector(`[data-imp="${v.id}"]`)?.focus(); return; }
+      const dett = String(x.dett || '').trim();
+      righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp });
+    }
+    const chi = ctx.utente.nome, ora = new Date().toISOString();
+    const visita = bozza.visita || nuovoId('v');
+    const vecchie = bozza.visita ? db.sede.filter(r => r.visita === bozza.visita && !r.eliminato) : [];
+    const inizio = vecchie.length ? vecchie[0] : null;
+    for (const r of vecchie) elimina('sede', r.id, chi, `${r.nome}: ${r.descrizione} (modificata)`);
+    for (const r of righe) {
+      salva('sede', {
+        id: nuovoId('s'), visita, data: giorno, nome, ...r, metodo: bozza.metodo, nota: bozza.nota.trim(),
+        inseritoDa: inizio ? inizio.inseritoDa : chi, inseritoIl: inizio ? inizio.inseritoIl : ora,
+        modificatoDa: inizio ? chi : '', modificatoIl: inizio ? ora : '', eliminato: false
+      }, chi, `${nome}: ${r.descrizione} ${euro(r.importo)} ${bozza.metodo}`);
+    }
+    allinea(ctx, giorno);
+    const tot = tonda(righe.reduce((t, r) => t + r.importo, 0));
+    ctx.avviso(`${bozza.visita ? 'Modificato' : 'Registrato'}: ${nome} · ${euro(tot)} ${bozza.metodo}`);
+    bozza = nuova();
+    ridisegna();
+    $('#sNome').focus();
+  };
+
+  el.querySelectorAll('[data-modifica]').forEach(b => b.onclick = () => {
+    const v = visite.find(x => x.visita === b.dataset.modifica);
+    bozza = { visita: v.visita, nome: v.nome, metodo: v.metodo, nota: v.nota || '', voci: {} };
+    for (const r of v.righe) {
+      const voce = listino.find(x => x.id === r.voce);
+      const base = voce ? voce.nome : r.descrizione;
+      const dett = r.descrizione.startsWith(base + ' – ') ? r.descrizione.slice(base.length + 3) : '';
+      const prima = bozza.voci[r.voce];
+      bozza.voci[r.voce] = { importo: cifra(tonda((prima ? leggiImporto(prima.importo) : 0) + Number(r.importo))), dett: prima?.dett || dett };
+    }
+    ridisegna();
+    $('#fSede').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+  el.querySelectorAll('[data-elimina]').forEach(b => b.onclick = () => {
+    if (b.dataset.conferma !== '1') { b.dataset.conferma = '1'; b.textContent = 'Conferma eliminazione'; return; }
+    const chi = ctx.utente.nome;
+    const rr = db.sede.filter(r => r.visita === b.dataset.elimina && !r.eliminato);
+    for (const r of rr) elimina('sede', r.id, chi, `${r.nome}: ${r.descrizione} ${euro(r.importo)}`);
+    if (bozza.visita === b.dataset.elimina) bozza = nuova();
+    allinea(ctx, giorno);
+    ctx.avviso(`Eliminata la registrazione di ${rr[0]?.nome || ''}.`);
+    ridisegna();
+  });
+  const al = $('#allinea');
+  if (al) al.onclick = () => { const n = allinea(ctx, giorno); ctx.avviso(`Prima nota allineata (${n} ${n === 1 ? 'movimento' : 'movimenti'}).`); ridisegna(); };
+  const pn = $('#apriPN');
+  if (pn) pn.onclick = () => { ctx.vai('prima-nota', { q: `Serata in sede ${dataIt(giorno)}` }); };
+}

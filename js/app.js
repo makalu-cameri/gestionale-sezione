@@ -8,6 +8,7 @@ import primaNota from './schede/primanota.js';
 import bilancio from './schede/bilancio.js';
 import amministrazione from './schede/amministrazione.js';
 import palestra from './schede/palestra.js';
+import sede from './schede/sede.js';
 import { prossima } from './schede/prossimamente.js';
 
 const $ = s => document.querySelector(s);
@@ -15,6 +16,7 @@ const $ = s => document.querySelector(s);
 const SCHEDE = [
   panoramica,
   primaNota,
+  sede,
   prossima('banca', 'Banca', 'Importazione dell\'estratto conto e abbinamento automatico con la prima nota.', [
     'Carichi il file dell\'estratto conto (CSV o Excel) scaricato dalla banca.',
     'Il gestionale riconosce i movimenti già registrati e propone quelli mancanti.',

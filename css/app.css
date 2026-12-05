@@ -124,6 +124,31 @@ select,input[type=text],input[type=date],input[type=search],input[type=password]
 .chip{border:1px solid var(--line-strong);background:#fff;border-radius:999px;padding:6px 12px;font-size:13.5px;font-weight:500}
 .chip[aria-pressed="true"]{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
 .chip.voce{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-ink)}
+.sede-giorno{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sede-data{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sede-data .b{padding:6px 12px;font-size:16px;line-height:1}
+.sede-lungo{display:block;font-size:17px}
+.sede-lungo::first-letter{text-transform:uppercase}
+.sede-corpo{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:16px;align-items:start}
+.sede-voci{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.sede-voci .chip{color:var(--ink)}
+.sede-voci .chip small{color:var(--muted);font-weight:500;margin-left:2px}
+.sede-voci .chip[aria-pressed="true"]{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+.sede-voci .chip[aria-pressed="true"] small{color:var(--brand-ink)}
+.sede-righe{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;padding:2px 12px;background:#fafbfd}
+.sede-riga{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:8px;align-items:center;padding:7px 0;font-size:14px}
+.sede-riga+.sede-riga{border-top:1px solid var(--line)}
+.sede-riga.libera{grid-template-columns:minmax(0,.8fr) minmax(0,1fr) 96px}
+.sede-riga input[data-imp]{text-align:right}
+.sede-elenco{list-style:none;margin:0;padding:0}
+.sede-elenco li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.sede-elenco li:last-child{border-bottom:0}
+.sede-elenco li.in-modifica{background:var(--brand-soft);margin:0 -10px;padding:10px;border-radius:8px}
+.sede-chi{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:14px}
+.sede-chi .muto{font-size:13px}
+.sede-quanto{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.sede-azioni{grid-column:1/-1;display:flex;gap:14px}
+.link.rosso{color:var(--out)}
 .totali{display:flex;gap:20px;flex-wrap:wrap;font-size:13.5px;color:var(--muted);margin-bottom:10px}
 .totali b{color:var(--ink)}
 .tabella{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--raggio) var(--raggio) 0 0;overflow:hidden}
@@ -226,6 +251,14 @@ dialog::backdrop{background:rgba(24,33,47,.38)}
   .bil-col{grid-template-columns:1fr}
   .bil-col>div+div{border-left:0;border-top:1px solid var(--line)}
   .tab-dati{display:block;overflow-x:auto}
+  .sede-corpo{grid-template-columns:1fr}
+  .sede-cifre{grid-template-columns:1fr 1fr;gap:10px}
+  .sede-cifre .carta{padding:12px 14px}
+  .sede-cifre .val{font-size:19px}
+  .sede-cifre .nota{display:none}
+  .sede-lungo{font-size:16px}
+  .sede-riga.libera{grid-template-columns:minmax(0,1fr) 96px}
+  .sede-riga.libera input[data-dett]{grid-column:1/-1;grid-row:2}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 

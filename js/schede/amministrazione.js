@@ -1,10 +1,11 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto } from '../modello.js';
+import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE } from '../modello.js';
 
 const SEZIONI = [
   ['categorie', 'Categorie e voci di bilancio'],
   ['conti', 'Conti e casse'],
+  ['listino', 'Listino sede'],
   ['esercizio', 'Esercizio'],
   ['registro', 'Registro modifiche'],
   ['dati', 'Dati e collegamento']
@@ -23,7 +24,7 @@ export default {
       sezione = b.dataset.s; ctx.ridisegna();
     };
     const corpo = el.querySelector('#corpo');
-    ({ categorie, conti, esercizio, registro, dati })[sezione](corpo, ctx);
+    ({ categorie, conti, listino, esercizio, registro, dati })[sezione](corpo, ctx);
   }
 };
 
@@ -120,6 +121,64 @@ function conti(el, ctx) {
       const id = e.target.closest('tr').dataset.id;
       rimuovi('conti', id, chi(ctx), db.conti.find(x => x.id === id)?.nome).catch(errore(ctx));
       ctx.ridisegna();
+    }
+  };
+}
+
+function listino(el, ctx) {
+  const { db } = ctx;
+  const L = listinoSede(db), K = contiSede(db);
+  const uso = {};
+  (db.sede || []).forEach(r => { uso[r.voce] = (uso[r.voce] || 0) + 1; });
+  const catE = db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
+  const opzCat = sel => `<option value="">Senza categoria</option>` + catE.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.nome)}</option>`).join('');
+  el.innerHTML = `
+    <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite, donazioni).
+      Le modifiche valgono per le registrazioni nuove: quelle già fatte restano come sono.</div>
+    <table class="tab-dati">
+      <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria in prima nota</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:70px"></th></tr>
+      ${L.map(v => `<tr data-id="${esc(v.id)}" class="${v.attiva === false ? 'spenta' : ''}">
+        <td><input type="text" data-campo="nome" value="${esc(v.nome)}" maxlength="60" aria-label="Nome voce"></td>
+        <td><input type="text" inputmode="decimal" data-campo="prezzo" value="${v.prezzo ? String(v.prezzo).replace('.', ',') : ''}" placeholder="libero" aria-label="Prezzo"></td>
+        <td><select data-campo="categoria" aria-label="Categoria">${opzCat(v.categoria)}</select></td>
+        <td class="num">${uso[v.id] || 0}</td>
+        <td><input type="checkbox" data-campo="attiva" ${v.attiva !== false ? 'checked' : ''} aria-label="Attiva"></td>
+        <td>${uso[v.id] ? '' : '<button type="button" class="link" data-elimina>Elimina</button>'}</td>
+      </tr>`).join('')}
+    </table>
+    <div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px"><button type="button" class="b" id="nuovaVoce">+ Voce</button></div>
+    <h2 style="font-size:16px;margin:26px 0 8px">Dove finiscono gli incassi della sede</h2>
+    <table class="tab-dati" style="max-width:520px">
+      ${METODI_SEDE.map(m => `<tr><td style="width:40%">${m}</td><td><select data-conto="${m}" aria-label="Conto per ${m}"><option value="">Scegli…</option>${db.conti.map(c => `<option value="${esc(c.id)}"${c.id === K[m] ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></td></tr>`).join('')}
+    </table>`;
+  const salvaL = (descr, ridisegna) => {
+    salvaImpostazioni({ sedeListino: JSON.stringify(L) }, chi(ctx)).catch(errore(ctx));
+    if (ridisegna) ctx.ridisegna(); else ctx.avviso(descr || 'Salvato.');
+  };
+  el.onchange = e => {
+    const m = e.target.dataset.conto;
+    if (m) {
+      K[m] = e.target.value;
+      salvaImpostazioni({ sedeConti: JSON.stringify(K) }, chi(ctx)).catch(errore(ctx));
+      ctx.avviso(`${m}: d'ora in poi su ${db.conti.find(c => c.id === K[m])?.nome || 'nessun conto'}`);
+      return;
+    }
+    const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+    const v = L.find(x => x.id === tr.dataset.id), campo = e.target.dataset.campo;
+    if (campo === 'attiva') { v.attiva = e.target.checked; salvaL('', true); return; }
+    if (campo === 'nome') { const n = e.target.value.trim(); if (!n) { e.target.value = v.nome; return; } v.nome = n; }
+    else if (campo === 'prezzo') {
+      const t = e.target.value.trim(), n = t ? leggiImporto(t) : 0;
+      if (!Number.isFinite(n) || n < 0) { e.target.value = v.prezzo ? String(v.prezzo).replace('.', ',') : ''; ctx.avviso('Prezzo non valido.'); return; }
+      v.prezzo = n;
+    } else v[campo] = e.target.value;
+    salvaL(campo === 'prezzo' ? `${v.nome}: ${v.prezzo ? euro(v.prezzo) : 'importo libero'}` : 'Salvato.');
+  };
+  el.onclick = e => {
+    if (e.target.id === 'nuovaVoce') { L.push({ id: nuovoId('l'), nome: 'Nuova voce', prezzo: 0, categoria: '', attiva: true }); salvaL('', true); }
+    if (e.target.hasAttribute('data-elimina')) {
+      const i = L.findIndex(x => x.id === e.target.closest('tr').dataset.id);
+      if (i >= 0) { L.splice(i, 1); salvaL('', true); }
     }
   };
 }

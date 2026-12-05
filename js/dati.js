@@ -1,8 +1,8 @@
 import { datiDiProva, configurazioneIniziale, nuovoId } from './modello.js';
 import { api, foglioId } from './google.js';
 
-const TABELLE = ['movimenti', 'categorie', 'conti', 'registro'];
-export const db = { movimenti: [], categorie: [], conti: [], registro: [], impostazioni: {} };
+const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede'];
+export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], impostazioni: {} };
 
 let magazzino = null;
 export let modalita = 'prova';
@@ -39,7 +39,13 @@ const CHIAVE_PROVA = 'gestionaleSezione.prova.v1';
 const prova = {
   async leggi() {
     const salvato = localStorage.getItem(CHIAVE_PROVA);
-    if (salvato) { try { return JSON.parse(salvato); } catch (e) {  } }
+    if (salvato) {
+      try {
+        const d = JSON.parse(salvato);
+        if (!Array.isArray(d.sede)) d.sede = [];
+        return d;
+      } catch (e) {  }
+    }
     const d = datiDiProva();
     localStorage.setItem(CHIAVE_PROVA, JSON.stringify(d));
     return d;
@@ -52,12 +58,13 @@ const prova = {
 };
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
-const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', impostazioni: 'Impostazioni' };
+const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', impostazioni: 'Impostazioni' };
 const COLONNE = {
   movimenti: ['id', 'data', 'descrizione', 'importo', 'tipo', 'categoria', 'conto', 'contoDest', 'documento', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
   conti: ['id', 'nome', 'tipo', 'saldoIniziale'],
   registro: ['id', 'quando', 'chi', 'azione', 'tabella', 'rif', 'dettaglio'],
+  sede: ['id', 'visita', 'data', 'nome', 'voce', 'descrizione', 'categoria', 'importo', 'metodo', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   impostazioni: ['chiave', 'valore']
 };
 const NUMERI = new Set(['importo', 'saldoIniziale']);
@@ -67,12 +74,22 @@ const ultimaColonna = t => lettera(COLONNE[t].length - 1);
 const cella = v => v === undefined || v === null ? '' : v;
 const rigaDi = (t, r) => COLONNE[t].map(c => cella(r[c]));
 
-const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map() };
+const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map() };
+
+async function assicuraSchede(id) {
+  const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}?fields=sheets.properties.title`);
+  const ci = new Set((r.sheets || []).map(s => s.properties.title));
+  const mancano = Object.keys(SCHEDE).filter(t => !ci.has(SCHEDE[t]));
+  if (!mancano.length) return;
+  await api('POST', `${SHEETS}/${encodeURIComponent(id)}:batchUpdate`, { requests: mancano.map(t => ({ addSheet: { properties: { title: SCHEDE[t], gridProperties: { frozenRowCount: 1 } } } })) });
+  await api('POST', `${SHEETS}/${encodeURIComponent(id)}/values:batchUpdate`, { valueInputOption: 'RAW', data: mancano.map(t => ({ range: `${SCHEDE[t]}!A1`, values: [COLONNE[t]] })) });
+}
 
 const google = {
   async leggi() {
     const id = foglioId();
     if (!id) throw new Error('Nessun foglio dei dati collegato.');
+    await assicuraSchede(id);
     const nomi = Object.keys(SCHEDE);
     const qs = nomi.map(t => 'ranges=' + encodeURIComponent(`${SCHEDE[t]}!A:${ultimaColonna(t)}`)).join('&');
     const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values:batchGet?${qs}&valueRenderOption=UNFORMATTED_VALUE`);
@@ -162,6 +179,7 @@ export async function creaFoglio() {
   const data = [
     { range: 'Movimenti!A1', values: [COLONNE.movimenti] },
     { range: 'Registro!A1', values: [COLONNE.registro] },
+    { range: 'Sede!A1', values: [COLONNE.sede] },
     { range: 'Categorie!A1', values: [COLONNE.categorie, ...c.categorie.map(x => rigaDi('categorie', x))] },
     { range: 'Conti!A1', values: [COLONNE.conti, ...c.conti.map(x => rigaDi('conti', x))] },
     { range: 'Impostazioni!A1', values: [COLONNE.impostazioni, ...Object.entries(c.impostazioni).map(([k, v]) => [k, String(v)])] }
