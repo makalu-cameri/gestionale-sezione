@@ -167,7 +167,7 @@ function dati(el, ctx) {
       <div id="accessi">${google ? '<span class="muto">Controllo in corso…</span>' : '<span class="muto">Disponibile con i dati veri.</span>'}</div></div>
     <div class="carta"><h2>Copia di sicurezza</h2>
       <p class="muto" style="margin-top:0">Scarica tutti i dati in un unico file. Serve come copia di sicurezza e per un eventuale trasloco su un altro account.
-      Il file contiene dati: non va mai caricato nel deposito del codice (regola 1).</p>
+      Il file contiene dati: conservalo in un posto sicuro.</p>
       <button class="b" id="esporta" type="button">Scarica tutti i dati</button></div>
     ${google ? '' : `<div class="carta"><h2>Dati di prova</h2>
       <p class="muto" style="margin-top:0">Cancella le modifiche fatte durante le prove e rigenera i dati inventati iniziali.</p>

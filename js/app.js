@@ -6,6 +6,7 @@ import panoramica from './schede/panoramica.js';
 import primaNota from './schede/primanota.js';
 import bilancio from './schede/bilancio.js';
 import amministrazione from './schede/amministrazione.js';
+import palestra from './schede/palestra.js';
 import { prossima } from './schede/prossimamente.js';
 
 const $ = s => document.querySelector(s);
@@ -24,11 +25,7 @@ const SCHEDE = [
     'Chi ha rinnovato, chi no, quote incassate per categoria (ordinari, familiari, giovani).',
     'Quote da versare alla Sede centrale calcolate in automatico.'
   ]),
-  prossima('palestra', 'Palestra', 'Riepilogo mensile dal gestionale della palestra Makalu.', [
-    'Il gestionale della palestra resta separato e continua a funzionare come oggi.',
-    'Ogni mese un "ponte" porta qui gli incassi, divisi tra soci e non soci.',
-    'Controllo che i contanti versati in banca coincidano con gli incassi.'
-  ]),
+  palestra,
   prossima('contributi', 'Contributi e donazioni', 'Contributi di Comune, CAI e privati, donazioni, 5 per mille.', [
     'Scadenze di rendicontazione dei contributi ricevuti.',
     'Ricevute per le erogazioni liberali.'

@@ -171,9 +171,35 @@ export async function creaFoglio() {
   return r.spreadsheetId;
 }
 
-export async function accessiFoglio() {
-  const r = await api('GET', `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(foglioId())}/permissions?fields=permissions(type,role,emailAddress,displayName,domain)`);
+export async function accessiFoglio(id = foglioId()) {
+  const r = await api('GET', `${DRIVE}/${encodeURIComponent(id)}/permissions?fields=permissions(type,role,emailAddress,displayName,domain)`);
   return r.permissions || [];
+}
+
+const PONTE_COLONNE = ['mese', 'attivita', 'metodo', 'importo', 'quantita', 'stima', 'aggiornato'];
+
+export async function creaPonte() {
+  const r = await api('POST', SHEETS, {
+    properties: { title: 'Ponte palestra' },
+    sheets: [{ properties: { title: 'Totali', gridProperties: { frozenRowCount: 1 } } }]
+  });
+  const id = r.spreadsheetId;
+  await api('PUT', `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent('Totali!A1:G1')}?valueInputOption=RAW`, { values: [PONTE_COLONNE] });
+  await api('PATCH', `${DRIVE}/${encodeURIComponent(id)}?fields=id`, { appProperties: { gestionale: 'ponte' } }).catch(() => {});
+  return id;
+}
+
+export function condividiPonte(id, account) {
+  return api('POST', `${DRIVE}/${encodeURIComponent(id)}/permissions?sendNotificationEmail=false&fields=id`, { type: 'user', role: 'writer', emailAddress: account });
+}
+
+export async function leggiPonte(id) {
+  const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent('A:G')}?valueRenderOption=UNFORMATTED_VALUE`);
+  const v = r.values || [];
+  const intest = (v[0] || []).map(String);
+  return v.slice(1).map(riga => Object.fromEntries(intest.map((c, j) => [c, riga[j] ?? ''])))
+    .filter(x => /^\d{4}-\d{2}$/.test(String(x.mese)))
+    .map(x => ({ mese: String(x.mese), attivita: String(x.attivita), metodo: String(x.metodo) || 'Non indicato', importo: Number(x.importo) || 0, quantita: Number(x.quantita) || 0, stima: String(x.stima).toUpperCase() === 'SI', aggiornato: String(x.aggiornato) }));
 }
 
 export async function carica(m) {
