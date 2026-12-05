@@ -130,6 +130,11 @@ const google = {
       await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`Impostazioni!A1:B${valori.length}`)}?valueInputOption=RAW`, { values: valori });
       return;
     }
+    if (op.tipo === 'svuotaRegistro') {
+      await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`Registro!A2:${ultimaColonna('registro')}`)}:clear`, {});
+      righe.registro.clear();
+      return;
+    }
     const t = op.tabella, scheda = SCHEDE[t], fine = ultimaColonna(t);
     const n = righe[t].get(op.id || op.record?.id);
     if (op.tipo === 'rimuovi') {
@@ -283,6 +288,12 @@ function annota(chi, azione, tabella, rif, dettaglio) {
   const voce = { id: nuovoId('r'), quando: new Date().toISOString(), chi: chi || chiAttuale, azione, tabella, rif, dettaglio };
   db.registro.unshift(voce);
   accoda({ tipo: 'salva', tabella: 'registro', record: voce });
+}
+
+export function svuotaRegistro() {
+  db.registro.length = 0;
+  accoda({ tipo: 'svuotaRegistro' });
+  return Promise.resolve();
 }
 
 export function esporta() {

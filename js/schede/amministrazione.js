@@ -1,4 +1,4 @@
-import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio, leggiListinoPonte } from '../dati.js';
+import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio, leggiListinoPonte, svuotaRegistro } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
 import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt } from '../modello.js';
 
@@ -278,7 +278,21 @@ function registro(el, ctx) {
     Le modifiche fatte aprendo direttamente il foglio Google non passano di qui: per quelle resta la cronologia delle versioni di Google.</div>
     ${voci.length ? `<table class="tab-dati"><tr><th style="width:140px">Quando</th><th style="width:170px">Chi</th><th style="width:110px">Azione</th><th style="width:110px">Cosa</th><th>Dettaglio</th></tr>
     ${voci.map(r => `<tr><td class="num">${fmt(r.quando)}</td><td>${esc(r.chi)}</td><td>${esc(r.azione)}</td><td>${esc(r.tabella)}</td><td>${esc(r.dettaglio)}</td></tr>`).join('')}</table>`
-    : '<div class="vuoto">Ancora nessuna modifica registrata. Prova a inserire un movimento.</div>'}`;
+    : '<div class="vuoto">Ancora nessuna modifica registrata. Prova a inserire un movimento.</div>'}
+    ${ctx.db.registro.length ? `<div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px">
+      <button type="button" class="b" id="svuotaReg">Svuota il registro (${ctx.db.registro.length} ${ctx.db.registro.length === 1 ? 'voce' : 'voci'})</button>
+      <span class="muto" id="svuotaSpiega" hidden>Le voci spariscono dall'app e dal foglio: non si possono recuperare dall'app, solo dalla cronologia delle versioni di Google.</span></div>` : ''}`;
+  const b = el.querySelector('#svuotaReg');
+  if (b) b.onclick = () => {
+    if (b.dataset.conferma !== '1') {
+      b.dataset.conferma = '1'; b.classList.add('conferma'); b.textContent = 'Conferma: svuota tutto';
+      el.querySelector('#svuotaSpiega').hidden = false;
+      return;
+    }
+    svuotaRegistro();
+    ctx.avviso('Registro modifiche svuotato.');
+    ctx.ridisegna();
+  };
 }
 
 function dati(el, ctx) {
