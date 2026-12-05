@@ -1,17 +1,18 @@
-import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio } from '../dati.js';
+import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio, leggiListinoPonte } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, POS_TRANSITO } from '../modello.js';
+import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, POS_TRANSITO, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt } from '../modello.js';
 
 const SEZIONI = [
   ['categorie', 'Categorie e voci di bilancio'],
   ['conti', 'Conti e casse'],
-  ['listino', 'Listino sede'],
+  ['listino', 'Listino'],
   ['regole', 'Regole banca'],
   ['esercizio', 'Esercizio'],
   ['registro', 'Registro modifiche'],
   ['dati', 'Dati e collegamento']
 ];
 let sezione = 'categorie';
+let palestra = { voci: null, letto: false, errore: false };
 
 export default {
   id: 'amministrazione',
@@ -133,7 +134,20 @@ function listino(el, ctx) {
   (db.sede || []).forEach(r => { uso[r.voce] = (uso[r.voce] || 0) + 1; });
   const catE = db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
   const opzCat = sel => `<option value="">Senza categoria</option>` + catE.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.nome)}</option>`).join('');
+  const pid = String(db.impostazioni.ponteId || '');
+  const google = ctx.modalita === 'google';
+  const catPal = categoriePalestra(db);
+  const nomeCat = id => db.categorie.find(c => c.id === id)?.nome || 'Senza categoria';
+  const vociPal = palestra.voci || LISTINO_PALESTRA_BASE;
+  const aggPal = (palestra.voci || []).map(v => v.aggiornato).filter(Boolean).sort().pop() || '';
+  const statoPal = palestra.voci
+    ? `Letti dal gestionale della palestra${aggPal ? `, aggiornati il ${dataIt(aggPal)} alle ${aggPal.slice(11, 16)}` : ''}. Per cambiare un prezzo modificalo nel gestionale della palestra: qui arriva entro un'ora.`
+    : !google ? 'In modalità prova il gestionale della palestra non viene letto: questi sono i prezzi di base.'
+    : !pid ? 'Il ponte con la palestra non è collegato: questi sono i prezzi di base.'
+    : !palestra.letto ? 'Lettura dal gestionale della palestra in corso…'
+    : 'Non riesco a leggere i prezzi dal gestionale della palestra: questi sono i prezzi di base.';
   el.innerHTML = `
+    <h2 style="font-size:16px;margin:0 0 8px">Listino sede</h2>
     <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite, donazioni).
       Le modifiche valgono per le registrazioni nuove: quelle già fatte restano come sono.</div>
     <table class="tab-dati">
@@ -148,10 +162,21 @@ function listino(el, ctx) {
       </tr>`).join('')}
     </table>
     <div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px"><button type="button" class="b" id="nuovaVoce">+ Voce</button></div>
+    <h2 style="font-size:16px;margin:26px 0 8px">Listino palestra</h2>
+    <div class="spiega${google && !palestra.voci && (palestra.letto || !pid) ? ' warn' : ''}" style="margin-bottom:12px">${esc(statoPal)}</div>
+    <table class="tab-dati" style="max-width:760px">
+      <tr><th style="width:42%">Voce</th><th style="width:110px">Prezzo</th><th>Attività</th><th>Categoria in prima nota</th></tr>
+      ${vociPal.map(v => `<tr><td>${esc(v.nome)}</td><td class="num">${euro(v.prezzo)}</td><td>${esc(v.attivita)}</td><td>${esc(nomeCat(catPal[v.attivita]))}</td></tr>`).join('')}
+    </table>
     <h2 style="font-size:16px;margin:26px 0 8px">Dove finiscono gli incassi della sede</h2>
     <table class="tab-dati" style="max-width:520px">
       ${METODI_SEDE.map(m => `<tr><td style="width:40%">${m}</td><td><select data-conto="${m}" aria-label="Conto per ${m}"><option value="">Scegli…</option>${db.conti.map(c => `<option value="${esc(c.id)}"${c.id === K[m] ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></td></tr>`).join('')}
     </table>`;
+  if (google && pid && !palestra.letto) {
+    leggiListinoPonte(pid).then(v => { palestra = { voci: v.length ? v : null, letto: true, errore: false }; })
+      .catch(() => { palestra = { voci: null, letto: true, errore: true }; })
+      .then(() => { if (sezione === 'listino' && el.isConnected) ctx.ridisegna(); });
+  }
   const salvaL = (descr, ridisegna) => {
     salvaImpostazioni({ sedeListino: JSON.stringify(L) }, chi(ctx)).catch(errore(ctx));
     if (ridisegna) ctx.ridisegna(); else ctx.avviso(descr || 'Salvato.');
