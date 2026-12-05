@@ -46,7 +46,7 @@ export default {
         (rendiconto per cassa, DM 5 marzo 2020); l'abbinamento categoria → voce è un esempio da verificare con il commercialista
         e si cambia in Amministrazione › Categorie.</div>
       ${senza ? `<div class="spiega warn no-stampa">${senza} movimenti del ${anno} non hanno una categoria e sono esclusi dal rendiconto.
-        <button class="link" id="vediSenza">Sistemali in prima nota</button></div>` : ''}
+        <button class="link" id="vediSenza">Sistemali nei movimenti</button></div>` : ''}
       <div class="carta" style="padding:12px 16px">
         <b>${esc(db.impostazioni.nomeSezione || 'Sezione')}</b> · Rendiconto per cassa dell'esercizio ${anno}
       </div>

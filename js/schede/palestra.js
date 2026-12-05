@@ -176,15 +176,15 @@ function mostra(el, ctx, righe, id, prova) {
     </div>
     <div class="carta"><h2>Mese per mese · ${anno}</h2>
       ${delAnno.length ? `<div style="overflow-x:auto"><table class="tab-dati">
-        <tr><th>Mese</th>${ATTIVITA.map(a => `<th class="num">${esc(a)}</th>`).join('')}<th class="num">Totale</th>${metodiUsati.map(m => `<th class="num muto">${esc(m)}</th>`).join('')}<th>Prima nota</th></tr>
+        <tr><th>Mese</th>${ATTIVITA.map(a => `<th class="num">${esc(a)}</th>`).join('')}<th class="num">Totale</th>${metodiUsati.map(m => `<th class="num muto">${esc(m)}</th>`).join('')}<th>Movimenti</th></tr>
         ${mesi.map((m, i) => m.tot || stati[i].registrati ? `<tr><td>${MESI[i]}${m.stima ? ' <span class="pillola">stima</span>' : ''}</td>${ATTIVITA.map(a => `<td class="num">${m.att[a] ? euro(m.att[a]) : '–'}</td>`).join('')}<td class="num"><b>${euro(m.tot)}</b></td>${metodiUsati.map(k => `<td class="num muto">${m.met[k] ? euro(m.met[k]) : '–'}</td>`).join('')}<td>${cellaStato(stati[i], i)}</td></tr>` : '').join('')}
         <tr><td><b>Totale</b></td>${ATTIVITA.map(a => `<td class="num"><b>${euro(perAtt[a] || 0)}</b></td>`).join('')}<td class="num"><b>${euro(tot.tutto)}</b></td>${metodiUsati.map(k => `<td class="num muto"><b>${euro(perMet[k])}</b></td>`).join('')}<td>${pronti.length > 1 ? `<button class="b b-pri" type="button" id="registraTutto">Registra tutti (${pronti.length} mesi)</button>` : ''}</td></tr>
       </table></div>` : `<p class="muto">Nessun incasso della palestra nel ${anno}.</p>`}
       <p class="muto" style="margin-bottom:0">Solo totali: il ponte non contiene nomi né dati personali. "Non indicato" = metodo di pagamento non registrato nella palestra.</p>
     </div>
-    <div class="carta"><h2>Come finiscono in prima nota</h2>
+    <div class="carta"><h2>Come finiscono nei movimenti</h2>
       <p class="muto" style="margin-top:0">Ogni mese diventa un'entrata per attività e metodo di pagamento, datata all'ultimo giorno del mese.
-      Se la palestra corregge un importo, il mese torna "da aggiornare". Un movimento eliminato a mano dalla prima nota non viene ricreato.</p>
+      Se la palestra corregge un importo, il mese torna "da aggiornare". Un movimento eliminato a mano dai movimenti non viene ricreato.</p>
       <div class="griglia g2">
         <div><h3 style="margin:0 0 8px;font-size:14px">Categoria</h3>
           <table class="tab-dati">${ATTIVITA.map(a => `<tr><td>${esc(a)}</td><td>${sel('cat:' + a, R.cat[a], catE, servono.has('cat:' + a))}</td></tr>`).join('')}</table></div>
@@ -216,14 +216,14 @@ function mostra(el, ctx, righe, id, prova) {
   el.querySelector('#palStime').onchange = e => { R.stime = e.target.checked; salvaRegole(); };
   el.querySelectorAll('[data-registra]').forEach(b => b.onclick = () => {
     const n = registra(ctx, stati[Number(b.dataset.registra)]);
-    ctx.avviso(`${MESI_LUNGHI[Number(b.dataset.registra)]} ${anno}: ${n} ${n === 1 ? 'movimento' : 'movimenti'} in prima nota.`);
+    ctx.avviso(`${MESI_LUNGHI[Number(b.dataset.registra)]} ${anno}: ${n} ${n === 1 ? 'movimento registrato' : 'movimenti registrati'}.`);
     mostra(el, ctx, righe, id, prova);
   });
   const tutto = el.querySelector('#registraTutto');
   if (tutto) tutto.onclick = () => {
     if (tutto.dataset.conferma !== '1') { tutto.dataset.conferma = '1'; tutto.textContent = `Conferma: registra ${pronti.length} mesi`; return; }
     const n = pronti.reduce((t, s) => t + registra(ctx, s), 0);
-    ctx.avviso(`${n} movimenti della palestra in prima nota.`);
+    ctx.avviso(`${n} movimenti della palestra registrati.`);
     mostra(el, ctx, righe, id, prova);
   };
   if (!prova) accessi(el.querySelector('#accessiPonte'), ctx, id);

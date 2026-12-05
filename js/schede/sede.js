@@ -131,11 +131,11 @@ function disegna(el, ctx) {
       </div>
     </div>
     <div class="griglia g2">
-      <div class="carta"><h2>In prima nota</h2>
-        ${st.daFare ? `<div class="spiega warn" style="margin-bottom:10px">La prima nota non corrisponde alle registrazioni di questa serata.</div><button type="button" class="b b-pri" id="allinea">Allinea la prima nota</button>` : ''}
+      <div class="carta"><h2>Nei movimenti</h2>
+        ${st.daFare ? `<div class="spiega warn" style="margin-bottom:10px">I movimenti non corrispondono alle registrazioni di questa serata.</div><button type="button" class="b b-pri" id="allinea">Allinea i movimenti</button>` : ''}
         ${st.voluti.length ? `<ul class="elenco">${st.voluti.map(v => `<li><span>${esc(v.descrizione.split(' · ').slice(1).join(' · '))}<br><small class="muto">${esc(nomiConti[v.conto] || 'conto da scegliere')}</small></span><b class="num">${euro(v.importo)}</b></li>`).join('')}</ul>
-          <p class="muto" style="margin-bottom:0">Un'entrata per categoria e metodo di pagamento, aggiornata da sola a ogni registrazione. <button type="button" class="link" id="apriPN">Apri in prima nota</button></p>`
-        : '<p class="muto" style="margin:0">Quando registri qualcuno, gli incassi della serata finiscono da soli in prima nota.</p>'}
+          <p class="muto" style="margin-bottom:0">Un'entrata per categoria e metodo di pagamento, aggiornata da sola a ogni registrazione. <button type="button" class="link" id="apriPN">Apri nei movimenti</button></p>`
+        : '<p class="muto" style="margin:0">Quando registri qualcuno, gli incassi della serata finiscono da soli nei movimenti.</p>'}
       </div>
       <div class="carta"><h2>Serate del ${ctx.anno}</h2>
         ${elencoSerate.length ? `<ul class="elenco">${elencoSerate.slice(0, 12).map(([d, s]) => `<li><button type="button" class="link" data-vai="${d}">${dataIt(d)}${d === giorno ? ' <span class="pillola">aperta</span>' : ''}</button><span class="muto">${s.visite.size} reg. · <b class="num">${euro(s.tot)}</b>${confronto(db, d).daFare ? ' <span class="pillola warn">da allineare</span>' : ''}</span></li>`).join('')}</ul>`
@@ -237,7 +237,7 @@ function disegna(el, ctx) {
     ridisegna();
   });
   const al = $('#allinea');
-  if (al) al.onclick = () => { const n = allinea(ctx, giorno); ctx.avviso(`Prima nota allineata (${n} ${n === 1 ? 'movimento' : 'movimenti'}).`); ridisegna(); };
+  if (al) al.onclick = () => { const n = allinea(ctx, giorno); ctx.avviso(`Movimenti allineati (${n} ${n === 1 ? 'movimento' : 'movimenti'}).`); ridisegna(); };
   const pn = $('#apriPN');
   if (pn) pn.onclick = () => { ctx.vai('prima-nota', { q: `Serata in sede ${dataIt(giorno)}` }); };
 }

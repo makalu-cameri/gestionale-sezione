@@ -8,7 +8,7 @@ let righe = [];
 
 export default {
   id: 'prima-nota',
-  titolo: 'Prima nota',
+  titolo: 'Movimenti',
   piena: true,
   disegna(el, ctx, azioni) {
     const { db } = ctx;

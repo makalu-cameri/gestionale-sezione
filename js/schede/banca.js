@@ -1,6 +1,6 @@
 import { salva, elimina, leggiListinoPonte } from '../dati.js';
 import {
-  euro, esc, dataIt, nuovoId, leggiImporto, MESI, saldi, listinoSede, sedeAttive,
+  euro, esc, dataIt, nuovoId, leggiImporto, MESI, listinoSede, sedeAttive,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, effettoSuBanca, statoBanca, regolaPer, movimentoBanca, dataPos, POS_TRANSITO,
   LISTINO_PALESTRA_BASE, categoriePalestra
 } from '../modello.js';
@@ -79,8 +79,6 @@ function disegna(el, ctx, azioni) {
   const conRegola = daFare.filter(r => info.get(r).regola);
   const entrate = tutte.reduce((t, r) => t + (r.importo > 0 ? r.importo : 0), 0);
   const uscite = tutte.reduce((t, r) => t + (r.importo < 0 ? -r.importo : 0), 0);
-  const transito = db.conti.find(c => c.id === POS_TRANSITO);
-  const saldoPos = transito ? Math.round((saldi(db)[POS_TRANSITO] || 0) * 100) / 100 || 0 : 0;
   const nomeCat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
   const nomeConto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
 
@@ -112,7 +110,6 @@ function disegna(el, ctx, azioni) {
       <div class="carta cifra"><span class="et">Righe dell'estratto ${anno}</span><span class="val num">${tutte.length}</span><span class="nota"><span class="e">+${euro(entrate)}</span> · <span class="u">−${euro(uscite)}</span></span></div>
       <div class="carta cifra"><span class="et">Da sistemare</span><span class="val num ${daFare.length ? 'u' : 'e'}">${daFare.length}</span><span class="nota">${conRegola.length ? `${conRegola.length} si sistemano con le regole` : daFare.length ? 'da ripartire a mano' : 'tutto a posto'}</span></div>
       <div class="carta cifra"><span class="et">Sistemate</span><span class="val num">${tutte.length ? Math.round((tutte.length - daFare.length) / tutte.length * 100) : 0}%</span><span class="nota">${tutte.length - daFare.length} su ${tutte.length}</span></div>
-      <div class="carta cifra"><span class="et">POS da accreditare</span><span class="val num">${transito ? euro(saldoPos) : '–'}</span><span class="nota">${transito ? 'incassati in sede o palestra, non ancora in banca' : 'conto di passaggio non attivo'}</span></div>
     </div>
     ${tutte.length || db.banca.some(r => !r.eliminato) ? `
     <div class="filtri" style="margin:0">
@@ -160,19 +157,19 @@ function disegna(el, ctx, azioni) {
   const es = $('#eliminaSel');
   if (es) es.onclick = () => {
     const ids = selVis.map(r => r.id), mv = quanteMov(ids);
-    if (es.dataset.conferma !== '1') { es.dataset.conferma = '1'; es.textContent = `Conferma: elimina ${ids.length} ${ids.length === 1 ? 'riga' : 'righe'}${mv ? ` e ${mv} ${mv === 1 ? 'movimento creato' : 'movimenti creati'} in prima nota` : ''}`; return; }
+    if (es.dataset.conferma !== '1') { es.dataset.conferma = '1'; es.textContent = `Conferma: elimina ${ids.length} ${ids.length === 1 ? 'riga' : 'righe'}${mv ? ` e ${mv} ${mv === 1 ? 'movimento creato' : 'movimenti creati'}` : ''}`; return; }
     const n = eliminaRighe(ctx, ids);
-    ctx.avviso(`${ids.length === 1 ? 'Eliminata 1 riga' : `Eliminate ${ids.length} righe`}${n ? ` e ${n} ${n === 1 ? 'movimento' : 'movimenti'} in prima nota` : ''} (restano nel registro modifiche).`);
+    ctx.avviso(`${ids.length === 1 ? 'Eliminata 1 riga' : `Eliminate ${ids.length} righe`}${n ? ` e ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (restano nel registro modifiche).`);
     ctx.ridisegna();
   };
   el.querySelectorAll('[data-cestino]').forEach(b => b.onclick = () => {
     const id = b.dataset.cestino, mv = quanteMov([id]);
     if (b.dataset.conferma !== '1') {
       el.querySelectorAll('[data-cestino][data-conferma="1"]').forEach(x => { x.dataset.conferma = ''; x.classList.remove('conferma'); x.innerHTML = CESTINO; });
-      b.dataset.conferma = '1'; b.classList.add('conferma'); b.textContent = mv ? `Elimina (+${mv} in prima nota)` : 'Elimina?'; return;
+      b.dataset.conferma = '1'; b.classList.add('conferma'); b.textContent = mv ? `Elimina (+${mv} ${mv === 1 ? 'movimento' : 'movimenti'})` : 'Elimina?'; return;
     }
     const n = eliminaRighe(ctx, [id]);
-    ctx.avviso(`Riga eliminata${n ? ` con ${n} ${n === 1 ? 'movimento' : 'movimenti'} in prima nota` : ''} (resta nel registro modifiche).`);
+    ctx.avviso(`Riga eliminata${n ? ` con ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (resta nel registro modifiche).`);
     ctx.ridisegna();
   });
 }
@@ -223,7 +220,7 @@ function apriIncolla(ctx) {
         uguale: () => '<span class="pillola">già caricata</span>',
         simile: x => `<span class="pillola warn" title="${esc(x.con.descrizione)}">simile a una già caricata</span>`,
         ripetuta: () => '<span class="pillola warn">uguale a un\'altra riga incollata</span>',
-        nuova: x => x.pn ? '<span class="pillola ok">già in prima nota: la collego</span>' : '<span class="pillola ok">nuova</span>'
+        nuova: x => x.pn ? '<span class="pillola ok">già nei movimenti: la collego</span>' : '<span class="pillola ok">nuova</span>'
       };
       $('#anteprima').innerHTML = !righe.length ? (scartate ? `<div class="spiega warn">Non riconosco nessuna riga. Controlla di aver copiato anche le colonne con le date e l'importo.</div>` : '') : `
         <div class="spiega">Riconosciute <b>${righe.length}</b> righe dal ${dataIt(date[0])} al ${dataIt(date[date.length - 1])}:
@@ -255,7 +252,7 @@ function apriIncolla(ctx) {
       ctx.disegnaAnni?.();
       const parti = [salvate.length === 1 ? '1 riga aggiunta' : salvate.length + ' righe aggiunte'];
       if (n) parti.push(`${n} ${n === 1 ? 'sistemata' : 'sistemate'} con le regole`);
-      if (collegate) parti.push(`${collegate} ${collegate === 1 ? 'collegata' : 'collegate'} alla prima nota`);
+      if (collegate) parti.push(`${collegate} ${collegate === 1 ? 'collegata' : 'collegate'} ai movimenti`);
       ctx.avviso(parti.join(', ') + '.');
       f.stato = 'da';
       ctx.ridisegna();
@@ -266,7 +263,7 @@ function apriIncolla(ctx) {
 function apriRiga(ctx, id) {
   const { db } = ctx;
   const r0 = db.banca.find(x => x.id === id);
-  let modo = /^(90|92)$/.test(String(r0.causale)) || dataPos(r0) ? 'giro' : 'voce';
+  let modo = /^(90|92)$/.test(String(r0.causale)) || dataPos(r0) ? (db.conti.some(c => c.id === POS_TRANSITO) ? 'giro' : 'abbina') : 'voce';
   ctx.apriFinestra('<div class="modulo bk-finestra" id="bk"></div>', fin => {
     const box = fin.querySelector('#bk');
     const disegnaF = () => {
@@ -294,9 +291,9 @@ function apriRiga(ctx, id) {
       const listinoPal = (palestra.voci || LISTINO_PALESTRA_BASE).map((v, i) => ({ id: 'pal' + i, nome: v.nome, prezzo: v.prezzo, categoria: catPal[v.attivita] || '' }));
       const tutteVoci = [...listino, ...listinoPal];
       const SPIEGA = {
-        voce: verso === 'E' ? 'Soldi nuovi che entrano: una quota, un abbonamento, una gita, una donazione… Scegli la voce e la registro in prima nota. Se l\'importo comprende più cose (per esempio rinnovo + abbonamento), aggiungile una alla volta finché il resto arriva a zero.' : 'Soldi che escono: una fattura, una spesa, un rimborso… Scegli la categoria e la registro in prima nota. Se il pagamento comprende più cose, aggiungile una alla volta.',
+        voce: verso === 'E' ? 'Soldi nuovi che entrano: una quota, un abbonamento, una gita, una donazione… Scegli la voce e la registro nei movimenti. Se l\'importo comprende più cose (per esempio rinnovo + abbonamento), aggiungile una alla volta finché il resto arriva a zero.' : 'Soldi che escono: una fattura, una spesa, un rimborso… Scegli la categoria e la registro nei movimenti. Se il pagamento comprende più cose, aggiungile una alla volta.',
         giro: 'Soldi della Sezione che passano da un conto all\'altro, quindi non sono né un\'entrata né un\'uscita: i contanti portati in banca, oppure l\'accredito del POS per incassi già segnati in sede o in palestra.',
-        abbina: 'Il movimento è già scritto in prima nota (a mano, dalla Serata in sede o dalla palestra): sceglilo qui sotto e lo collego, così non viene registrato due volte.'
+        abbina: 'Il movimento è già registrato (a mano, dalla Serata in sede o dalla palestra): sceglilo qui sotto e lo collego, così non viene registrato due volte.'
       };
       const cats = db.categorie.filter(c => c.tipo === verso && c.attiva !== false).sort((a, b) => a.nome.localeCompare(b.nome));
       const altri = db.conti.filter(c => c.id !== banca);
@@ -308,10 +305,9 @@ function apriRiga(ctx, id) {
           <div><span class="muto">${dataIt(r.data)} · causale ${esc(r.causale || '–')}</span><b>${esc(r.descrizione)}</b></div>
           <span class="num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
         </div>
-        ${pos ? `<div class="spiega">${dp ? `Incassi POS del ${dataIt(dp)}. ${sedePos ? `Dalla Serata in sede risultano <b>${euro(sedePos)}</b> col POS${Math.abs(sedePos - r.importo) > 0.005 ? `: la differenza di <b>${euro(Math.abs(r.importo - sedePos))}</b> è probabilmente della palestra` : ', esattamente questa cifra'}.` : 'Nessun incasso POS registrato quella sera in sede: probabilmente è della palestra.'}` : 'Incasso POS.'}
-          ${db.conti.some(c => c.id === POS_TRANSITO) ? '' : '<br>Con il conto di passaggio "POS da accreditare" queste righe si sistemano da sole: si attiva in Amministrazione › Regole banca.'}</div>` : ''}
+        ${pos ? `<div class="spiega">${dp ? `Incassi POS del ${dataIt(dp)}. ${sedePos ? `Dalla Serata in sede risultano <b>${euro(sedePos)}</b> col POS${Math.abs(sedePos - r.importo) > 0.005 ? `: la differenza di <b>${euro(Math.abs(r.importo - sedePos))}</b> è probabilmente della palestra` : ', esattamente questa cifra'}.` : 'Nessun incasso POS registrato quella sera in sede: probabilmente è della palestra.'}` : 'Incasso POS.'}</div>` : ''}
         ${regola ? `<div class="riga-bottoni" style="justify-content:flex-start"><button type="button" class="b b-pri" id="usaRegola">Applica la regola: ${esc(regola.conto ? 'giroconto da ' + (nomeConto[regola.conto] || '') : nomeCat[regola.categoria] || '')}</button></div>` : ''}
-        ${st.mov.length ? `<ul class="elenco bk-parti">${st.mov.map(m => `<li><span>${esc(descMov(m))}<br><small class="muto">${esc(m.descrizione)}${String(m.id).startsWith('bnk-') ? '' : ' · già in prima nota'}</small></span><span class="bk-parte"><b class="num">${segno(effettoSuBanca(m, banca))}</b><button type="button" class="link rosso" data-togli="${esc(m.id)}">Togli</button></span></li>`).join('')}</ul>` : ''}
+        ${st.mov.length ? `<ul class="elenco bk-parti">${st.mov.map(m => `<li><span>${esc(descMov(m))}<br><small class="muto">${esc(m.descrizione)}${String(m.id).startsWith('bnk-') ? '' : ' · già registrato'}</small></span><span class="bk-parte"><b class="num">${segno(effettoSuBanca(m, banca))}</b><button type="button" class="link rosso" data-togli="${esc(m.id)}">Togli</button></span></li>`).join('')}</ul>` : ''}
         <div class="bk-resto ${st.fatto ? 'ok' : ''}">${st.fatto ? 'Tutto ripartito: la riga è sistemata.' : `Da ripartire: <b class="num">${euro(resto)}</b> ${verso === 'E' ? 'in entrata' : 'in uscita'}`}</div>
         ${st.fatto ? '' : `
         <h3 class="bk-domanda">Che cos'è questo importo?</h3>
@@ -339,7 +335,7 @@ function apriRiga(ctx, id) {
           <div class="riga-bottoni"><span></span><button type="button" class="b b-pri" id="gAgg">Aggiungi giroconto</button></div>`
         : candidati.length ? `<ul class="elenco bk-cand">${candidati.map(m => `<li><label><input type="checkbox" value="${esc(m.id)}"> <span>${dataIt(m.data)} · ${esc(m.descrizione)}<br><small class="muto">${esc(descMov(m))}</small></span></label><b class="num">${segno(effettoSuBanca(m, banca))}</b></li>`).join('')}</ul>
           <div class="riga-bottoni"><span class="muto" id="cSomma"></span><button type="button" class="b b-pri" id="cAgg" disabled>Abbina</button></div>`
-        : '<p class="muto">Nessun movimento del conto corrente, già in prima nota e non abbinato, che possa corrispondere.</p>'}`}
+        : '<p class="muto">Nessun movimento del conto corrente, già registrato e non abbinato, che possa corrispondere.</p>'}`}
         <div class="err" id="pErr" role="alert"></div>
         <div class="riga-bottoni bk-piede">
           <span>${st.mov.length ? '' : '<button type="button" class="b b-peri" id="togliRiga">Elimina la riga</button>'}</span>

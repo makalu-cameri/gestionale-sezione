@@ -1,6 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio, leggiListinoPonte } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, POS_TRANSITO, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt } from '../modello.js';
+import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt } from '../modello.js';
 
 const SEZIONI = [
   ['categorie', 'Categorie e voci di bilancio'],
@@ -88,6 +88,7 @@ function categorie(el, ctx) {
 
 function conti(el, ctx) {
   const { db } = ctx;
+  const K = contiSede(db);
   const uso = {};
   attivi(db).forEach(m => { uso[m.conto] = 1; if (m.contoDest) uso[m.contoDest] = 1; });
   el.innerHTML = `
@@ -101,8 +102,20 @@ function conti(el, ctx) {
         <td>${uso[c.id] ? '' : '<button type="button" class="link" data-elimina>Elimina</button>'}</td>
       </tr>`).join('')}
     </table>
-    <div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px"><button type="button" class="b" id="nuovoConto">+ Conto o cassa</button></div>`;
+    <div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px"><button type="button" class="b" id="nuovoConto">+ Conto o cassa</button></div>
+    <h2 style="font-size:16px;margin:26px 0 8px">Dove finiscono gli incassi della Serata in sede</h2>
+    <div class="spiega" style="margin-bottom:12px">Per ogni modo di pagamento, il conto o la cassa su cui la Serata in sede registra l'incasso.</div>
+    <table class="tab-dati" style="max-width:520px">
+      ${METODI_SEDE.map(m => `<tr><td style="width:40%">${m}</td><td><select data-conto="${m}" aria-label="Conto per ${m}"><option value="">Scegli…</option>${db.conti.map(c => `<option value="${esc(c.id)}"${c.id === K[m] ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></td></tr>`).join('')}
+    </table>`;
   el.onchange = e => {
+    const m = e.target.dataset.conto;
+    if (m) {
+      K[m] = e.target.value;
+      salvaImpostazioni({ sedeConti: JSON.stringify(K) }, chi(ctx)).catch(errore(ctx));
+      ctx.avviso(`${m}: d'ora in poi su ${db.conti.find(c => c.id === K[m])?.nome || 'nessun conto'}`);
+      return;
+    }
     const tr = e.target.closest('tr[data-id]'); if (!tr) return;
     const c = db.conti.find(x => x.id === tr.dataset.id), campo = e.target.dataset.campo;
     if (campo === 'saldoIniziale') {
@@ -129,7 +142,7 @@ function conti(el, ctx) {
 
 function listino(el, ctx) {
   const { db } = ctx;
-  const L = listinoSede(db), K = contiSede(db);
+  const L = listinoSede(db);
   const uso = {};
   (db.sede || []).forEach(r => { uso[r.voce] = (uso[r.voce] || 0) + 1; });
   const catE = db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
@@ -151,7 +164,7 @@ function listino(el, ctx) {
     <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite, donazioni).
       Le modifiche valgono per le registrazioni nuove: quelle già fatte restano come sono.</div>
     <table class="tab-dati">
-      <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria in prima nota</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:70px"></th></tr>
+      <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria nei movimenti</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:70px"></th></tr>
       ${L.map(v => `<tr data-id="${esc(v.id)}" class="${v.attiva === false ? 'spenta' : ''}">
         <td><input type="text" data-campo="nome" value="${esc(v.nome)}" maxlength="60" aria-label="Nome voce"></td>
         <td><input type="text" inputmode="decimal" data-campo="prezzo" value="${v.prezzo ? String(v.prezzo).replace('.', ',') : ''}" placeholder="libero" aria-label="Prezzo"></td>
@@ -165,12 +178,8 @@ function listino(el, ctx) {
     <h2 style="font-size:16px;margin:26px 0 8px">Listino palestra</h2>
     <div class="spiega${google && !palestra.voci && (palestra.letto || !pid) ? ' warn' : ''}" style="margin-bottom:12px">${esc(statoPal)}</div>
     <table class="tab-dati" style="max-width:760px">
-      <tr><th style="width:42%">Voce</th><th style="width:110px">Prezzo</th><th>Attività</th><th>Categoria in prima nota</th></tr>
+      <tr><th style="width:42%">Voce</th><th style="width:110px">Prezzo</th><th>Attività</th><th>Categoria nei movimenti</th></tr>
       ${vociPal.map(v => `<tr><td>${esc(v.nome)}</td><td class="num">${euro(v.prezzo)}</td><td>${esc(v.attivita)}</td><td>${esc(nomeCat(catPal[v.attivita]))}</td></tr>`).join('')}
-    </table>
-    <h2 style="font-size:16px;margin:26px 0 8px">Dove finiscono gli incassi della sede</h2>
-    <table class="tab-dati" style="max-width:520px">
-      ${METODI_SEDE.map(m => `<tr><td style="width:40%">${m}</td><td><select data-conto="${m}" aria-label="Conto per ${m}"><option value="">Scegli…</option>${db.conti.map(c => `<option value="${esc(c.id)}"${c.id === K[m] ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></td></tr>`).join('')}
     </table>`;
   if (google && pid && !palestra.letto) {
     leggiListinoPonte(pid).then(v => { palestra = { voci: v.length ? v : null, letto: true, errore: false }; })
@@ -182,13 +191,6 @@ function listino(el, ctx) {
     if (ridisegna) ctx.ridisegna(); else ctx.avviso(descr || 'Salvato.');
   };
   el.onchange = e => {
-    const m = e.target.dataset.conto;
-    if (m) {
-      K[m] = e.target.value;
-      salvaImpostazioni({ sedeConti: JSON.stringify(K) }, chi(ctx)).catch(errore(ctx));
-      ctx.avviso(`${m}: d'ora in poi su ${db.conti.find(c => c.id === K[m])?.nome || 'nessun conto'}`);
-      return;
-    }
     const tr = e.target.closest('tr[data-id]'); if (!tr) return;
     const v = L.find(x => x.id === tr.dataset.id), campo = e.target.dataset.campo;
     if (campo === 'attiva') { v.attiva = e.target.checked; salvaL('', true); return; }
@@ -212,11 +214,6 @@ function listino(el, ctx) {
 function regole(el, ctx) {
   const { db } = ctx;
   const R = regoleBanca(db);
-  const transito = db.conti.some(c => c.id === POS_TRANSITO);
-  const sedePos = contiSede(db).POS;
-  let pal = {};
-  try { pal = JSON.parse(db.impostazioni.palRegole || '{}') || {}; } catch (e) { pal = {}; }
-  const palPos = (pal.conto || {}).POS;
   const ordinate = [...db.categorie].filter(c => c.attiva !== false).sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome));
   const opz = g => `<option value="">Scegli…</option>
     <optgroup label="Entrata o uscita">${ordinate.map(c => `<option value="cat:${esc(c.id)}"${g.categoria === c.id && !g.conto ? ' selected' : ''}>${c.tipo === 'E' ? '+ ' : '− '}${esc(c.nome)}</option>`).join('')}</optgroup>
@@ -224,14 +221,6 @@ function regole(el, ctx) {
   el.innerHTML = `
     <div class="spiega" style="margin-bottom:12px">Quando incolli l'estratto conto, le righe che corrispondono a una regola si sistemano da sole.
       Si controllano dall'alto: vale la prima regola adatta (una categoria di entrata vale solo per gli importi positivi, una di uscita per i negativi).</div>
-    <div class="carta" style="margin-bottom:16px">
-      <h2 style="font-size:16px;margin:0 0 6px">Incassi POS</h2>
-      ${transito ? `<p class="muto" style="margin:0">Attivo il conto di passaggio <b>POS da accreditare</b>: gli incassi col POS di sede e palestra vanno lì e, quando arriva l'accredito in banca, un giroconto li sposta sul conto corrente.
-        ${sedePos !== POS_TRANSITO || palPos !== POS_TRANSITO ? `<br><span class="u">Attenzione: ${sedePos !== POS_TRANSITO ? 'la Serata in sede' : ''}${sedePos !== POS_TRANSITO && palPos !== POS_TRANSITO ? ' e ' : ''}${palPos !== POS_TRANSITO ? 'la palestra' : ''} non lo usa ancora.</span> <button type="button" class="link" id="attivaPos">Usalo anche lì</button>` : ''}</p>`
-      : `<p class="muto" style="margin:0 0 10px">Il POS è unico per sede e palestra e la banca accredita gli incassi tutti insieme. Con un conto di passaggio "POS da accreditare" ogni incasso viene segnato la sera stessa
-        e l'accredito in banca si sistema da solo con un giroconto: il saldo del conto di passaggio mostra ciò che deve ancora arrivare.</p>
-        <button type="button" class="b b-pri" id="attivaPos">Attiva il conto POS da accreditare</button>`}
-    </div>
     <table class="tab-dati">
       <tr><th style="width:110px">Causale</th><th style="width:28%">La descrizione contiene</th><th>Cosa fare</th><th style="width:70px"></th></tr>
       ${R.map(g => `<tr data-id="${esc(g.id)}">
@@ -260,14 +249,6 @@ function regole(el, ctx) {
     if (e.target.hasAttribute('data-elimina')) {
       const i = R.findIndex(x => x.id === e.target.closest('tr').dataset.id);
       if (i >= 0) { R.splice(i, 1); salvaR('', true); }
-    }
-    if (e.target.id === 'attivaPos') {
-      if (!transito) salva('conti', { id: POS_TRANSITO, nome: 'POS da accreditare', tipo: 'cassa', saldoIniziale: 0 }, chi(ctx), 'nuovo conto POS da accreditare').catch(errore(ctx));
-      const K = contiSede(db); K.POS = POS_TRANSITO;
-      const P = { cat: pal.cat || {}, conto: { ...(pal.conto || {}), POS: POS_TRANSITO }, stime: !!pal.stime };
-      salvaImpostazioni({ sedeConti: JSON.stringify(K), palRegole: JSON.stringify(P) }, chi(ctx)).catch(errore(ctx));
-      ctx.avviso('Conto POS da accreditare attivo per sede e palestra.');
-      ctx.ridisegna();
     }
   };
 }

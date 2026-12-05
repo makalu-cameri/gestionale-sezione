@@ -242,8 +242,6 @@ const REGOLE_INIZIALI = [
   { causale: '167', testo: '', categoria: 'banca_spese', conto: '' },
   { causale: '16X', testo: '', categoria: 'interessi', conto: '' },
   { causale: '16X', testo: '', categoria: 'banca_spese', conto: '' },
-  { causale: '92', testo: '', categoria: '', conto: POS_TRANSITO },
-  { causale: '90', testo: '', categoria: '', conto: POS_TRANSITO },
   { causale: '780', testo: '', categoria: '', conto: 'cassa' },
   { causale: '110', testo: '', categoria: 'utenze', conto: '' }
 ];
@@ -285,7 +283,7 @@ function bancaDiProva(movimenti, sede, caso) {
     out.push({ id: 'b' + (++n), data, valuta, importo: Math.round(importo * 100) / 100, causale, descrizione, impronta: '', collegati, nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T09:00', eliminato: false });
   };
   for (const m of movimenti) {
-    if (m.eliminato) continue;
+    if (m.eliminato || String(m.id).startsWith('sed-')) continue;
     if (m.tipo === 'G' && m.contoDest === 'banca') { riga(m.data, m.importo, '780', 'vers. contanti - ' + m.descrizione.toLowerCase(), m.id); continue; }
     if (m.conto !== 'banca' || m.tipo === 'G') continue;
     if (m.tipo === 'E') riga(m.data, m.importo, '480', 'bonif. vs. favore - ' + m.descrizione.toLowerCase(), m.categoria ? m.id : '');
@@ -420,8 +418,7 @@ export function datiDiProva() {
   movimenti.push({ id: 'm' + (++n), data: '2026-10-14', descrizione: 'Bonifico ricevuto – causale da chiarire', importo: 150, tipo: 'E', categoria: '', conto: 'banca', contoDest: '', documento: '', nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: '', eliminato: false });
   movimenti.push({ id: 'm' + (++n), data: '2026-11-03', descrizione: 'Pagamento POS – da classificare', importo: 64.5, tipo: 'U', categoria: '', conto: 'banca', contoDest: '', documento: '', nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: '', eliminato: false });
   const sede = sedeDiProva(caso);
-  conti.push({ id: POS_TRANSITO, nome: 'POS da accreditare', tipo: 'cassa', saldoIniziale: 0 });
-  const impostazioni = { nomeSezione: 'CAI Sezione di Cameri APS-ETS', annoCorrente: 2026, modello: 'D', sedeConti: JSON.stringify({ POS: POS_TRANSITO }) };
+  const impostazioni = { nomeSezione: 'CAI Sezione di Cameri APS-ETS', annoCorrente: 2026, modello: 'D' };
   const finto = { sede, categorie, conti, impostazioni };
   for (const data of new Set(sede.map(r => r.data))) {
     for (const v of movimentiSede(finto, data)) movimenti.push({ ...v, inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T23:00', eliminato: false });
