@@ -1,0 +1,241 @@
+import { salva, elimina } from '../dati.js';
+import { attivi, euro, esc, dataIt, MESI, nomeVoce, oggi, leggiImporto, valore } from '../modello.js';
+
+const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '' };
+let f = { ...VUOTO };
+let ord = 'data', verso = -1;
+let righe = [];
+
+export default {
+  id: 'prima-nota',
+  titolo: 'Prima nota',
+  piena: true,
+  disegna(el, ctx, azioni) {
+    const { db } = ctx;
+    if (ctx.filtro) { f = { ...VUOTO, ...ctx.filtro }; ctx.filtro = null; }
+
+    if (ctx.puo('scrivi')) {
+      azioni.innerHTML = '<button class="b b-pri" id="nuovo" type="button">+ Nuovo movimento</button>';
+      azioni.querySelector('#nuovo').onclick = () => apri(ctx, null);
+    }
+
+    const opzCat = db.categorie.filter(c => c.attiva !== false || f.categoria === c.id)
+      .sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome))
+      .map(c => `<option value="${esc(c.id)}">${c.tipo === 'E' ? '+ ' : '− '}${esc(c.nome)}</option>`).join('');
+
+    el.innerHTML = `
+      <div class="filtri">
+        <input type="search" id="q" placeholder="Cerca descrizione, documento, nota…" aria-label="Cerca">
+        <select id="fTipo" aria-label="Tipo"><option value="">Tutti i tipi</option><option value="E">Entrate</option><option value="U">Uscite</option><option value="G">Giroconti</option></select>
+        <select id="fConto" aria-label="Conto"><option value="">Tutti i conti</option>${db.conti.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}</select>
+        <select id="fCat" aria-label="Categoria"><option value="">Tutte le categorie</option>${opzCat}</select>
+        <select id="fMese" aria-label="Mese"><option value="">Tutto l'anno</option>${MESI.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('')}</select>
+        <button type="button" class="chip" id="fDoc" aria-pressed="false">Senza documento</button>
+        <button type="button" class="chip" id="fSenzaCat" aria-pressed="false">Senza categoria</button>
+        <span id="fVoce"></span>
+        <button type="button" class="link" id="azzera">Azzera filtri</button>
+      </div>
+      <div class="totali" id="totali"></div>
+      <div class="tabella">
+        <div class="colonne" role="row">
+          <button type="button" data-ord="data">Data</button>
+          <button type="button" data-ord="descrizione">Descrizione</button>
+          <button type="button" data-ord="categoria">Categoria</button>
+          <span>Conto</span>
+          <button type="button" class="dx" data-ord="importo">Importo</button>
+          <span></span>
+        </div>
+        <div class="scorri" id="scorri"><div class="spazio" id="spazio"><div class="finestra-righe" id="finestraRighe"></div></div></div>
+      </div>`;
+
+    const $ = s => el.querySelector(s);
+    $('#q').value = f.q; $('#fTipo').value = f.tipo; $('#fConto').value = f.conto;
+    $('#fCat').value = f.categoria; $('#fMese').value = f.mese;
+    $('#fDoc').setAttribute('aria-pressed', String(f.senzaDoc));
+    $('#fSenzaCat').setAttribute('aria-pressed', String(f.senzaCat));
+
+    const aggiorna = () => { calcola(ctx); disegnaTotali(el); disegnaRighe(el, ctx, true); };
+    $('#q').oninput = e => { f.q = e.target.value; aggiorna(); };
+    $('#fTipo').onchange = e => { f.tipo = e.target.value; aggiorna(); };
+    $('#fConto').onchange = e => { f.conto = e.target.value; aggiorna(); };
+    $('#fCat').onchange = e => { f.categoria = e.target.value; aggiorna(); };
+    $('#fMese').onchange = e => { f.mese = e.target.value; aggiorna(); };
+    $('#fDoc').onclick = e => { f.senzaDoc = !f.senzaDoc; e.currentTarget.setAttribute('aria-pressed', String(f.senzaDoc)); aggiorna(); };
+    $('#fSenzaCat').onclick = e => { f.senzaCat = !f.senzaCat; e.currentTarget.setAttribute('aria-pressed', String(f.senzaCat)); aggiorna(); };
+    $('#azzera').onclick = () => { f = { ...VUOTO }; ctx.ridisegna(); };
+    if (f.voce) {
+      $('#fVoce').innerHTML = `<button type="button" class="chip voce" title="Togli questo filtro">Voce ${esc(f.voce)} ✕</button>`;
+      $('#fVoce').onclick = () => { f.voce = ''; ctx.ridisegna(); };
+    }
+    el.querySelectorAll('.colonne [data-ord]').forEach(b => {
+      if (b.dataset.ord === ord) b.setAttribute('aria-sort', verso > 0 ? 'ascending' : 'descending');
+      b.onclick = () => {
+        if (ord === b.dataset.ord) verso = -verso; else { ord = b.dataset.ord; verso = ord === 'data' || ord === 'importo' ? -1 : 1; }
+        ctx.ridisegna();
+      };
+    });
+    $('#scorri').onscroll = () => disegnaRighe(el, ctx, false);
+    $('#finestraRighe').onclick = e => {
+      const r = e.target.closest('.riga'); if (!r) return;
+      apri(ctx, db.movimenti.find(m => m.id === r.dataset.id));
+    };
+    window.onresize = () => disegnaRighe(el, ctx, true);
+    aggiorna();
+  }
+};
+
+function calcola(ctx) {
+  const { db, anno } = ctx;
+  const cat = Object.fromEntries(db.categorie.map(c => [c.id, c]));
+  const q = f.q.trim().toLowerCase();
+  righe = attivi(db).filter(m => {
+    if (!m.data.startsWith(String(anno))) return false;
+    if (f.tipo && m.tipo !== f.tipo) return false;
+    if (f.conto && m.conto !== f.conto && m.contoDest !== f.conto) return false;
+    if (f.categoria && m.categoria !== f.categoria) return false;
+    if (f.mese && m.data.slice(5, 7) !== f.mese) return false;
+    if (f.senzaDoc && !(m.tipo === 'U' && !m.documento)) return false;
+    if (f.senzaCat && !(m.tipo !== 'G' && !m.categoria)) return false;
+    if (f.voce && (cat[m.categoria]?.voce !== f.voce)) return false;
+    if (q && !(`${m.descrizione} ${m.documento} ${m.nota} ${cat[m.categoria]?.nome || ''}`.toLowerCase().includes(q))) return false;
+    return true;
+  });
+  const chiave = {
+    data: m => m.data, importo: m => valore(m) || m.importo, descrizione: m => m.descrizione.toLowerCase(),
+    categoria: m => (cat[m.categoria]?.nome || '').toLowerCase()
+  }[ord];
+  righe.sort((a, b) => { const x = chiave(a), y = chiave(b); return (x < y ? -1 : x > y ? 1 : 0) * verso; });
+}
+
+function disegnaTotali(el) {
+  let e = 0, u = 0;
+  for (const m of righe) { if (m.tipo === 'E') e += m.importo; else if (m.tipo === 'U') u += m.importo; }
+  el.querySelector('#totali').innerHTML =
+    `<span><b>${righe.length}</b> movimenti</span><span>Entrate <b class="num e">${euro(e)}</b></span>
+     <span>Uscite <b class="num u">${euro(u)}</b></span><span>Differenza <b class="num">${euro(e - u)}</b></span>`;
+}
+
+function disegnaRighe(el, ctx, daCapo) {
+  const sc = el.querySelector('#scorri'); if (!sc) return;
+  const rh = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--rh')) || 50;
+  el.querySelector('#spazio').style.height = righe.length * rh + 'px';
+  if (daCapo && sc.scrollTop > righe.length * rh) sc.scrollTop = 0;
+  const da = Math.max(0, Math.floor(sc.scrollTop / rh) - 8);
+  const a = Math.min(righe.length, Math.ceil((sc.scrollTop + sc.clientHeight) / rh) + 8);
+  const cat = Object.fromEntries(ctx.db.categorie.map(c => [c.id, c.nome]));
+  const conto = Object.fromEntries(ctx.db.conti.map(c => [c.id, c.nome]));
+  const fr = el.querySelector('#finestraRighe');
+  fr.style.transform = `translateY(${da * rh}px)`;
+  if (!righe.length) { fr.innerHTML = '<div class="vuoto">Nessun movimento con questi filtri.</div>'; return; }
+  let html = '';
+  for (let i = da; i < a; i++) {
+    const m = righe[i];
+    const manca = (m.tipo === 'U' && !m.documento) || (m.tipo !== 'G' && !m.categoria);
+    const nomeCat = m.tipo === 'G' ? 'Giroconto' : (cat[m.categoria] || 'Senza categoria');
+    const nomeConto = m.tipo === 'G' ? `${conto[m.conto] || ''} → ${conto[m.contoDest] || ''}` : (conto[m.conto] || '');
+    const imp = m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m));
+    html += `<button type="button" class="riga" data-id="${esc(m.id)}">
+      <span class="dt num">${dataIt(m.data)}</span>
+      <span class="ds"><b>${esc(m.descrizione)}</b><small class="mobile">${dataIt(m.data)} · ${esc(nomeCat)}</small>${m.documento ? `<small class="dt">${esc(m.documento)}</small>` : ''}</span>
+      <span class="ct">${esc(nomeCat)}</span>
+      <span class="cn ct">${esc(nomeConto)}</span>
+      <span class="imp num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${imp}</span>
+      <span class="pt ${manca ? 'warn' : ''}" title="${manca ? 'Manca documento o categoria' : ''}"></span>
+    </button>`;
+  }
+  fr.innerHTML = html;
+}
+
+function apri(ctx, m) {
+  const { db } = ctx;
+  const nuovo = !m;
+  const mov = m ? { ...m } : { tipo: 'U', data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', conto: db.conti[0]?.id || '', contoDest: '', documento: '', nota: '' };
+  const puoModificare = nuovo ? ctx.puo('scrivi') : ctx.puo('modifica', m);
+  const dis = puoModificare ? '' : 'disabled';
+  const opzConti = sel => db.conti.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
+
+  ctx.apriFinestra(`
+    <form class="modulo" id="modMov" novalidate>
+      <h2>${nuovo ? 'Nuovo movimento' : puoModificare ? 'Modifica movimento' : 'Movimento'}</h2>
+      <div class="seg" role="group" aria-label="Tipo">
+        <button type="button" data-t="E" ${dis}>Entrata</button><button type="button" data-t="U" ${dis}>Uscita</button><button type="button" data-t="G" ${dis}>Giroconto</button>
+      </div>
+      <div class="due">
+        <label class="campo">Data<input type="date" id="mData" value="${esc(mov.data)}" ${dis} required></label>
+        <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="mImp" value="${mov.importo === '' ? '' : String(mov.importo).replace('.', ',')}" placeholder="0,00" ${dis} required></label>
+      </div>
+      <label class="campo">Descrizione<input type="text" id="mDes" value="${esc(mov.descrizione)}" ${dis} required maxlength="200"></label>
+      <div class="due">
+        <label class="campo" id="lCat">Categoria<select id="mCat" ${dis}></select></label>
+        <label class="campo"><span id="lConto">Conto</span><select id="mConto" ${dis}>${opzConti(mov.conto)}</select></label>
+      </div>
+      <label class="campo" id="lDest" hidden>Verso il conto<select id="mDest" ${dis}>${opzConti(mov.contoDest || 'banca')}</select></label>
+      <div class="voce-info" id="mVoce"></div>
+      <label class="campo">Documento (n. fattura o scontrino)<input type="text" id="mDoc" value="${esc(mov.documento)}" placeholder="Es. Fattura 12/2026" ${dis} maxlength="120"></label>
+      <label class="campo">Nota<textarea id="mNota" rows="2" ${dis} maxlength="500">${esc(mov.nota)}</textarea></label>
+      ${nuovo ? '' : `<div class="meta">Inserito da ${esc(m.inseritoDa || '?')}${m.modificatoDa ? ` · ultima modifica di ${esc(m.modificatoDa)}` : ''}</div>`}
+      <div class="err" id="mErr" role="alert"></div>
+      <div class="riga-bottoni">
+        <span>${!nuovo && ctx.puo('elimina') ? '<button type="button" class="b b-peri" id="mElimina">Elimina</button>' : ''}</span>
+        <span class="riga-bottoni"><button type="button" class="b" id="mAnnulla">${puoModificare ? 'Annulla' : 'Chiudi'}</button>
+        ${puoModificare ? '<button type="submit" class="b b-pri">Salva</button>' : ''}</span>
+      </div>
+    </form>`, fin => {
+    const $ = s => fin.querySelector(s);
+    let tipo = mov.tipo;
+    const aggiornaTipo = () => {
+      fin.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === tipo)));
+      const g = tipo === 'G';
+      $('#lCat').hidden = g; $('#lDest').hidden = !g;
+      $('#lConto').textContent = g ? 'Dal conto' : 'Conto';
+      const sel = $('#mCat').value || mov.categoria;
+      $('#mCat').innerHTML = '<option value="">– scegli –</option>' + db.categorie
+        .filter(c => c.tipo === tipo && (c.attiva !== false || c.id === mov.categoria))
+        .sort((a, b) => a.nome.localeCompare(b.nome))
+        .map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
+      aggiornaVoce();
+    };
+    const aggiornaVoce = () => {
+      if (tipo === 'G') { $('#mVoce').textContent = 'Giroconto tra conti della Sezione: non entra nel bilancio.'; return; }
+      const c = db.categorie.find(x => x.id === $('#mCat').value);
+      $('#mVoce').innerHTML = c ? `Nel bilancio finisce in <b>${esc(c.voce)}</b> · ${esc(nomeVoce(c.voce))}` : 'Senza categoria il movimento resta fuori dal bilancio.';
+    };
+    fin.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tipo = b.dataset.t; aggiornaTipo(); });
+    $('#mCat').onchange = aggiornaVoce;
+    $('#mAnnulla').onclick = ctx.chiudiFinestra;
+    aggiornaTipo();
+    if (puoModificare) setTimeout(() => (nuovo ? $('#mImp') : $('#mDes')).focus(), 30);
+
+    const el = $('#mElimina');
+    if (el) el.onclick = () => {
+      if (el.dataset.conferma !== '1') { el.dataset.conferma = '1'; el.textContent = 'Conferma eliminazione'; return; }
+      elimina('movimenti', m.id, ctx.utente.nome, `${m.descrizione} ${euro(m.importo)}`).catch(e => ctx.avviso('Errore: ' + e.message));
+      ctx.chiudiFinestra(); ctx.avviso('Movimento eliminato (resta nel registro modifiche).'); ctx.ridisegna();
+    };
+
+    $('#modMov').onsubmit = e => {
+      e.preventDefault();
+      const importo = leggiImporto($('#mImp').value);
+      const descr = $('#mDes').value.trim();
+      const data = $('#mData').value;
+      const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 25,50).' : !descr ? 'Inserisci una descrizione.'
+        : tipo === 'G' && $('#mConto').value === $('#mDest').value ? 'Il giroconto deve andare tra due conti diversi.' : '';
+      if (err) { $('#mErr').textContent = err; return; }
+      const rec = {
+        ...mov, tipo, data, importo, descrizione: descr,
+        categoria: tipo === 'G' ? '' : $('#mCat').value,
+        conto: $('#mConto').value, contoDest: tipo === 'G' ? $('#mDest').value : '',
+        documento: $('#mDoc').value.trim(), nota: $('#mNota').value.trim(), eliminato: false
+      };
+      if (nuovo) { rec.inseritoDa = ctx.utente.nome; rec.inseritoIl = new Date().toISOString(); }
+      else { rec.modificatoDa = ctx.utente.nome; rec.modificatoIl = new Date().toISOString(); }
+
+      salva('movimenti', rec, ctx.utente.nome, `${descr} ${euro(importo)}`).catch(er => ctx.avviso('Salvataggio non riuscito: ' + er.message));
+      ctx.chiudiFinestra();
+      if (!data.startsWith(String(ctx.anno))) ctx.avviso(`Salvato nell'esercizio ${data.slice(0, 4)}.`);
+      else ctx.avviso(nuovo ? 'Movimento inserito.' : 'Modifica salvata.');
+      ctx.disegnaAnni?.();
+      ctx.ridisegna();
+    };
+  });
+}

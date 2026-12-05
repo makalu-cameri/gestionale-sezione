@@ -1,0 +1,245 @@
+import { datiDiProva, configurazioneIniziale, nuovoId } from './modello.js';
+import { api, foglioId } from './google.js';
+
+const TABELLE = ['movimenti', 'categorie', 'conti', 'registro'];
+export const db = { movimenti: [], categorie: [], conti: [], registro: [], impostazioni: {} };
+
+let magazzino = null;
+export let modalita = 'prova';
+
+const coda = [];
+let lavorando = false, ultimoErrore = '';
+const ascoltatori = new Set();
+export function suStato(fn) { ascoltatori.add(fn); }
+function avvisa() { ascoltatori.forEach(fn => fn({ inCorso: coda.length, ultimoErrore })); }
+export const salvataggiInSospeso = () => coda.length;
+
+function accoda(op) { coda.push(op); avvisa(); svuota(); }
+async function svuota() {
+  if (lavorando) return;
+  lavorando = true;
+  try {
+    while (coda.length) {
+      await magazzino.esegui(coda[0]);
+      coda.shift();
+      ultimoErrore = '';
+      avvisa();
+    }
+  } catch (e) {
+
+    ultimoErrore = e.scaduta ? 'SCADUTA' : (e.message || String(e));
+    avvisa();
+  } finally {
+    lavorando = false;
+  }
+}
+export function riprova() { ultimoErrore = ''; avvisa(); svuota(); }
+
+const CHIAVE_PROVA = 'gestionaleSezione.prova.v1';
+const prova = {
+  async leggi() {
+    const salvato = localStorage.getItem(CHIAVE_PROVA);
+    if (salvato) { try { return JSON.parse(salvato); } catch (e) {  } }
+    const d = datiDiProva();
+    localStorage.setItem(CHIAVE_PROVA, JSON.stringify(d));
+    return d;
+  },
+  async esegui() {
+
+    await new Promise(r => setTimeout(r, 250 + Math.random() * 600));
+    localStorage.setItem(CHIAVE_PROVA, JSON.stringify(db));
+  }
+};
+
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', impostazioni: 'Impostazioni' };
+const COLONNE = {
+  movimenti: ['id', 'data', 'descrizione', 'importo', 'tipo', 'categoria', 'conto', 'contoDest', 'documento', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
+  categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
+  conti: ['id', 'nome', 'tipo', 'saldoIniziale'],
+  registro: ['id', 'quando', 'chi', 'azione', 'tabella', 'rif', 'dettaglio'],
+  impostazioni: ['chiave', 'valore']
+};
+const NUMERI = new Set(['importo', 'saldoIniziale']);
+const SI_NO = new Set(['eliminato', 'attiva']);
+const lettera = n => { let s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+const ultimaColonna = t => lettera(COLONNE[t].length - 1);
+const cella = v => v === undefined || v === null ? '' : v;
+const rigaDi = (t, r) => COLONNE[t].map(c => cella(r[c]));
+
+const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map() };
+
+const google = {
+  async leggi() {
+    const id = foglioId();
+    if (!id) throw new Error('Nessun foglio dei dati collegato.');
+    const nomi = Object.keys(SCHEDE);
+    const qs = nomi.map(t => 'ranges=' + encodeURIComponent(`${SCHEDE[t]}!A:${ultimaColonna(t)}`)).join('&');
+    const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values:batchGet?${qs}&valueRenderOption=UNFORMATTED_VALUE`);
+    const out = {};
+    r.valueRanges.forEach((vr, i) => {
+      const t = nomi[i], valori = vr.values || [];
+      const intest = (valori[0] || []).map(String);
+      const elenco = [];
+      if (righe[t]) righe[t].clear();
+      for (let k = 1; k < valori.length; k++) {
+        const riga = valori[k];
+        const o = {};
+        intest.forEach((c, j) => {
+          let v = riga[j] ?? '';
+          if (NUMERI.has(c)) v = Number(v) || 0;
+          else if (SI_NO.has(c)) v = v === true || String(v).toUpperCase() === 'TRUE';
+          else v = String(v);
+          o[c] = v;
+        });
+        if (t === 'impostazioni') { if (o.chiave) elenco.push(o); continue; }
+        if (!o.id) continue;
+        righe[t].set(o.id, k + 1);
+        elenco.push(o);
+      }
+      out[t] = elenco;
+    });
+    out.impostazioni = Object.fromEntries((out.impostazioni || []).map(x => [x.chiave, /^\d+$/.test(x.valore) ? Number(x.valore) : x.valore]));
+    out.registro.sort((a, b) => b.quando.localeCompare(a.quando));
+    return out;
+  },
+
+  async esegui(op) {
+    const id = encodeURIComponent(foglioId());
+    if (op.tipo === 'impostazioni') {
+      const valori = [COLONNE.impostazioni, ...Object.entries(op.valori).map(([k, v]) => [k, String(v)])];
+      await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`Impostazioni!A1:B${valori.length}`)}?valueInputOption=RAW`, { values: valori });
+      return;
+    }
+    const t = op.tabella, scheda = SCHEDE[t], fine = ultimaColonna(t);
+    const n = righe[t].get(op.id || op.record?.id);
+    if (op.tipo === 'rimuovi') {
+      if (!n) return;
+      await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A${n}:${fine}${n}`)}:clear`, {});
+      righe[t].delete(op.id);
+      return;
+    }
+
+    if (n) {
+      await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A${n}:${fine}${n}`)}?valueInputOption=RAW`, { values: [rigaDi(t, op.record)] });
+    } else {
+      const r = await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A1`)}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`, { values: [rigaDi(t, op.record)] });
+      const m = /![A-Z]+(\d+)/.exec(r?.updates?.updatedRange || '');
+      if (m) righe[t].set(op.record.id, Number(m[1]));
+    }
+  }
+};
+
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const NOME_FOGLIO = 'Gestionale Sezione – dati';
+const ETICHETTA = { gestionale: 'dati' };
+const etichetta = id => api('PATCH', `${DRIVE}/${encodeURIComponent(id)}?fields=id`, { appProperties: ETICHETTA });
+
+export async function trovaFoglio() {
+  const q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and "
+    + "(appProperties has { key='gestionale' and value='dati' } or name='" + NOME_FOGLIO + "')";
+  const r = await api('GET', `${DRIVE}?q=${encodeURIComponent(q)}&fields=files(id,name,createdTime,appProperties)&pageSize=10`);
+  const f = r.files || [];
+  if (!f.length) return '';
+  const etichettati = f.filter(x => x.appProperties?.gestionale === 'dati');
+  const scelti = etichettati.length ? etichettati : f;
+  if (scelti.length > 1) {
+    const e = new Error(`Nel Drive ci sono ${scelti.length} fogli del gestionale: incolla qui sotto il link di quello giusto.`);
+    e.troppi = true;
+    throw e;
+  }
+  if (!etichettati.length) await etichetta(scelti[0].id).catch(() => {});
+  return scelti[0].id;
+}
+
+export async function creaFoglio() {
+  const nomi = Object.keys(SCHEDE);
+  const r = await api('POST', SHEETS, {
+    properties: { title: NOME_FOGLIO },
+    sheets: nomi.map(t => ({ properties: { title: SCHEDE[t], gridProperties: { frozenRowCount: 1 } } }))
+  });
+  const c = configurazioneIniziale();
+  const data = [
+    { range: 'Movimenti!A1', values: [COLONNE.movimenti] },
+    { range: 'Registro!A1', values: [COLONNE.registro] },
+    { range: 'Categorie!A1', values: [COLONNE.categorie, ...c.categorie.map(x => rigaDi('categorie', x))] },
+    { range: 'Conti!A1', values: [COLONNE.conti, ...c.conti.map(x => rigaDi('conti', x))] },
+    { range: 'Impostazioni!A1', values: [COLONNE.impostazioni, ...Object.entries(c.impostazioni).map(([k, v]) => [k, String(v)])] }
+  ];
+  await api('POST', `${SHEETS}/${encodeURIComponent(r.spreadsheetId)}/values:batchUpdate`, { valueInputOption: 'RAW', data });
+  await etichetta(r.spreadsheetId).catch(() => {});
+  return r.spreadsheetId;
+}
+
+export async function accessiFoglio() {
+  const r = await api('GET', `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(foglioId())}/permissions?fields=permissions(type,role,emailAddress,displayName,domain)`);
+  return r.permissions || [];
+}
+
+export async function carica(m) {
+  modalita = m;
+  magazzino = m === 'google' ? google : prova;
+  const d = await magazzino.leggi();
+  for (const t of TABELLE) db[t] = Array.isArray(d[t]) ? d[t] : [];
+  db.impostazioni = d.impostazioni || {};
+  return db;
+}
+
+let chiAttuale = '?';
+export function impostaChi(nome) { chiAttuale = nome || '?'; }
+
+export function salva(tabella, record, chi, descrizione) {
+  const elenco = db[tabella];
+  if (!record.id) record.id = nuovoId(tabella[0]);
+  const i = elenco.findIndex(r => r.id === record.id);
+  if (i >= 0) elenco[i] = record; else elenco.push(record);
+  accoda({ tipo: 'salva', tabella, record: { ...record } });
+  annota(chi, i >= 0 ? 'modifica' : 'inserimento', tabella, record.id, descrizione || '');
+  return Promise.resolve();
+}
+
+export function salvaImpostazioni(valori, chi) {
+  Object.assign(db.impostazioni, valori);
+  accoda({ tipo: 'impostazioni', valori: { ...db.impostazioni } });
+  annota(chi, 'modifica', 'impostazioni', '', Object.keys(valori).join(', '));
+  return Promise.resolve();
+}
+
+export function elimina(tabella, id, chi, descrizione) {
+  const r = db[tabella].find(x => x.id === id);
+  if (!r) return Promise.resolve();
+  r.eliminato = true;
+  accoda({ tipo: 'salva', tabella, record: { ...r } });
+  annota(chi, 'eliminazione', tabella, id, descrizione || '');
+  return Promise.resolve();
+}
+
+export function rimuovi(tabella, id, chi, descrizione) {
+  const i = db[tabella].findIndex(x => x.id === id);
+  if (i < 0) return Promise.resolve();
+  db[tabella].splice(i, 1);
+  accoda({ tipo: 'rimuovi', tabella, id });
+  annota(chi, 'eliminazione', tabella, id, descrizione || '');
+  return Promise.resolve();
+}
+
+function annota(chi, azione, tabella, rif, dettaglio) {
+  const voce = { id: nuovoId('r'), quando: new Date().toISOString(), chi: chi || chiAttuale, azione, tabella, rif, dettaglio };
+  db.registro.unshift(voce);
+  accoda({ tipo: 'salva', tabella: 'registro', record: voce });
+}
+
+export function esporta() {
+  const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `gestionale-sezione-${modalita}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+export async function ripristinaProva() {
+  if (modalita !== 'prova') return;
+  localStorage.removeItem(CHIAVE_PROVA);
+  await carica('prova');
+}

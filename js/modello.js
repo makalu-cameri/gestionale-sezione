@@ -1,0 +1,225 @@
+export const AREE = {
+  A: 'Attività di interesse generale',
+  B: 'Attività diverse',
+  C: 'Attività di raccolta fondi',
+  D: 'Attività finanziarie e patrimoniali',
+  E: 'Supporto generale'
+};
+
+const U_STD = ['Materie prime, sussidiarie, di consumo e di merci', 'Servizi', 'Godimento beni di terzi', 'Personale', 'Uscite diverse di gestione'];
+
+export const VOCI = {
+  A: {
+    U: U_STD,
+    E: ['Entrate da quote associative e apporti dei fondatori', 'Entrate dagli associati per attività mutuali',
+        'Entrate per prestazioni e cessioni ad associati e fondatori', 'Erogazioni liberali', 'Entrate del 5 per mille',
+        'Contributi da soggetti privati', 'Entrate per prestazioni e cessioni a terzi', 'Contributi da enti pubblici',
+        'Entrate da contratti con enti pubblici', 'Altre entrate']
+  },
+  B: {
+    U: U_STD,
+    E: ['Entrate per prestazioni e cessioni ad associati e fondatori', 'Contributi da soggetti privati',
+        'Entrate per prestazioni e cessioni a terzi', 'Contributi da enti pubblici',
+        'Entrate da contratti con enti pubblici', 'Altre entrate']
+  },
+  C: {
+    U: ['Uscite per raccolte fondi abituali', 'Uscite per raccolte fondi occasionali', 'Altre uscite'],
+    E: ['Entrate da raccolte fondi abituali', 'Entrate da raccolte fondi occasionali', 'Altre entrate']
+  },
+  D: {
+    U: ['Su rapporti bancari', 'Su investimenti finanziari', 'Su patrimonio edilizio', 'Su altri beni patrimoniali', 'Altre uscite'],
+    E: ['Da rapporti bancari', 'Da altri investimenti finanziari', 'Da patrimonio edilizio', 'Da altri beni patrimoniali', 'Altre entrate']
+  },
+  E: {
+    U: ['Materie prime, sussidiarie, di consumo e di merci', 'Servizi', 'Godimento beni di terzi', 'Personale', 'Altre uscite'],
+    E: ['Entrate da distacco del personale', 'Altre entrate di supporto generale']
+  }
+};
+
+export function nomeVoce(codice) {
+  if (!codice) return '';
+  const [a, t, n] = codice.split('.');
+  const elenco = VOCI[a] && VOCI[a][t];
+  return elenco ? elenco[Number(n) - 1] || '' : '';
+}
+
+export function elencoVoci(tipo) {
+  const out = [];
+  for (const a of Object.keys(AREE)) {
+    VOCI[a][tipo].forEach((nome, i) => out.push({ codice: `${a}.${tipo}.${i + 1}`, area: a, nome }));
+  }
+  return out;
+}
+
+const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+export const euro = n => EUR.format(n || 0);
+export const dataIt = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '';
+export const oggi = () => new Date().toISOString().slice(0, 10);
+export const MESI = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
+export function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+export function nuovoId(prefisso) {
+  return prefisso + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+export function leggiImporto(testo) {
+  const t = String(testo).trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+  const n = Number(t);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+}
+
+export function valore(m) { return m.tipo === 'E' ? m.importo : m.tipo === 'U' ? -m.importo : 0; }
+
+export function attivi(db) { return db.movimenti.filter(m => !m.eliminato); }
+
+export function saldi(db, finoA) {
+  const s = {};
+  db.conti.forEach(c => { s[c.id] = Number(c.saldoIniziale) || 0; });
+  for (const m of attivi(db)) {
+    if (finoA && m.data > finoA) continue;
+    if (m.tipo === 'E') s[m.conto] = (s[m.conto] || 0) + m.importo;
+    else if (m.tipo === 'U') s[m.conto] = (s[m.conto] || 0) - m.importo;
+    else if (m.tipo === 'G') {
+      s[m.conto] = (s[m.conto] || 0) - m.importo;
+      s[m.contoDest] = (s[m.contoDest] || 0) + m.importo;
+    }
+  }
+  return s;
+}
+
+export function rendiconto(db, anno) {
+  const cat = Object.fromEntries(db.categorie.map(c => [c.id, c]));
+  const perVoce = {}, senzaVoce = [];
+  for (const m of attivi(db)) {
+    if (!m.data.startsWith(String(anno)) || m.tipo === 'G') continue;
+    const c = cat[m.categoria];
+    if (!c || !c.voce) { senzaVoce.push(m); continue; }
+    perVoce[c.voce] = (perVoce[c.voce] || 0) + m.importo;
+  }
+  return { perVoce, senzaVoce };
+}
+
+const CATEGORIE_INIZIALI = [
+    { id: 'quote', nome: 'Quote sociali', tipo: 'E', voce: 'A.E.1' },
+    { id: 'gite', nome: 'Quote gite e corsi (soci)', tipo: 'E', voce: 'A.E.3' },
+    { id: 'pal_soci', nome: 'Palestra – ingressi soci', tipo: 'E', voce: 'A.E.3' },
+    { id: 'pal_terzi', nome: 'Palestra – ingressi non soci', tipo: 'E', voce: 'B.E.3' },
+    { id: 'casa', nome: 'Casa per ferie – soggiorni', tipo: 'E', voce: 'B.E.3' },
+    { id: 'liberali', nome: 'Donazioni', tipo: 'E', voce: 'A.E.4' },
+    { id: 'cinque', nome: '5 per mille', tipo: 'E', voce: 'A.E.5' },
+    { id: 'comune', nome: 'Contributo Comune', tipo: 'E', voce: 'A.E.8' },
+    { id: 'contr_cai', nome: 'Contributi CAI e privati', tipo: 'E', voce: 'A.E.6' },
+    { id: 'interessi', nome: 'Interessi bancari', tipo: 'E', voce: 'D.E.1' },
+    { id: 'bollini', nome: 'Quote da versare alla Sede centrale', tipo: 'U', voce: 'A.U.5' },
+    { id: 'mat_pal', nome: 'Materiale palestra', tipo: 'U', voce: 'A.U.1' },
+    { id: 'spese_gite', nome: 'Spese gite e corsi', tipo: 'U', voce: 'A.U.2' },
+    { id: 'manut_casa', nome: 'Manutenzione casa per ferie', tipo: 'U', voce: 'B.U.2' },
+    { id: 'affitto', nome: 'Affitto sede', tipo: 'U', voce: 'E.U.3' },
+    { id: 'utenze', nome: 'Utenze sede', tipo: 'U', voce: 'E.U.2' },
+    { id: 'assic', nome: 'Assicurazioni', tipo: 'U', voce: 'E.U.2' },
+    { id: 'cancelleria', nome: 'Cancelleria e stampa', tipo: 'U', voce: 'E.U.1' },
+    { id: 'banca_spese', nome: 'Commissioni bancarie', tipo: 'U', voce: 'D.U.1' }
+  ];
+
+export function configurazioneIniziale() {
+  return {
+    categorie: CATEGORIE_INIZIALI.map(c => ({ ...c, attiva: true })),
+    conti: [
+      { id: 'banca', nome: 'Conto corrente', tipo: 'banca', saldoIniziale: 0 },
+      { id: 'cassa', nome: 'Cassa sede', tipo: 'cassa', saldoIniziale: 0 },
+      { id: 'cassa_pal', nome: 'Cassa palestra', tipo: 'cassa', saldoIniziale: 0 }
+    ],
+    impostazioni: { nomeSezione: 'CAI Sezione di Cameri APS-ETS', annoCorrente: new Date().getFullYear(), modello: 'D' }
+  };
+}
+
+export function datiDiProva() {
+  const categorie = CATEGORIE_INIZIALI.map(c => ({ ...c, attiva: true }));
+
+  const conti = [
+    { id: 'banca', nome: 'Conto corrente', tipo: 'banca', saldoIniziale: 11800 },
+    { id: 'cassa', nome: 'Cassa sede', tipo: 'cassa', saldoIniziale: 260 },
+    { id: 'cassa_pal', nome: 'Cassa palestra', tipo: 'cassa', saldoIniziale: 120 }
+  ];
+
+  let seme = 7;
+  const caso = () => { seme = (seme * 16807) % 2147483647; return (seme - 1) / 2147483646; };
+  const scegli = a => a[Math.floor(caso() * a.length)];
+  const piano = [
+
+    ['quote', 'banca', [16, 46], 290, ['Quota socio ordinario', 'Quota socio familiare', 'Quota socio giovane', 'Rinnovo bollino']],
+    ['quote', 'cassa', [16, 46], 70, ['Quota socio in sede']],
+    ['gite', 'banca', [25, 180], 75, ['Iscrizione gita sociale', 'Iscrizione corso escursionismo', 'Quota uscita alpinismo giovanile']],
+    ['pal_soci', 'cassa_pal', [5, 40], 160, ['Ingressi palestra soci', 'Carnet 10 ingressi socio']],
+    ['pal_terzi', 'cassa_pal', [5, 40], 60, ['Ingressi palestra non soci']],
+    ['casa', 'banca', [80, 650], 20, ['Soggiorno casa per ferie', 'Caparra soggiorno gruppo']],
+    ['liberali', 'banca', [20, 500], 6, ['Donazione liberale', 'Erogazione liberale in memoria']],
+    ['cinque', 'banca', [900, 1600], 1, ['Accredito 5 per mille']],
+    ['comune', 'banca', [1000, 2500], 1, ['Contributo comunale attività']],
+    ['contr_cai', 'banca', [300, 1200], 2, ['Contributo per progetto sentieri']],
+    ['interessi', 'banca', [1, 9], 4, ['Interessi trimestrali']],
+    ['bollini', 'banca', [900, 1700], 4, ['Versamento quote alla Sede centrale']],
+    ['mat_pal', 'banca', [40, 700], 8, ['Acquisto prese e volumi', 'Corde e moschettoni', 'Materassi di protezione']],
+    ['spese_gite', 'banca', [60, 900], 16, ['Pullman gita sociale', 'Rifugio – pernottamento gruppo', 'Istruttori corso']],
+    ['manut_casa', 'banca', [80, 1500], 6, ['Manutenzione caldaia casa per ferie', 'Lavori di riparazione tetto']],
+    ['affitto', 'banca', [250, 250], 12, ['Affitto sede mensile']],
+    ['utenze', 'banca', [40, 220], 12, ['Bolletta luce sede', 'Bolletta gas sede']],
+    ['assic', 'banca', [300, 900], 2, ['Polizza responsabilità civile']],
+    ['cancelleria', 'cassa', [8, 120], 10, ['Cancelleria sede', 'Stampa locandine']],
+    ['banca_spese', 'banca', [3, 12], 12, ['Canone e commissioni conto']]
+  ];
+  const catTipo = Object.fromEntries(categorie.map(c => [c.id, c.tipo]));
+  const movimenti = [];
+  let n = 0;
+  for (const anno of [2025, 2026]) {
+    const fineMese = anno === 2026 ? 11 : 12;
+    for (const [cat, conto, [min, max], quante, descr] of piano) {
+      for (let i = 0; i < quante; i++) {
+        const mese = cat === 'affitto' || cat === 'utenze' || cat === 'banca_spese' ? (i % 12) : Math.floor(caso() * 12);
+        if (mese >= fineMese) continue;
+        const giorno = 1 + Math.floor(caso() * 28);
+        const tipo = catTipo[cat];
+        const importo = Math.round((min + caso() * (max - min)) * (max > 100 ? 1 : 100)) / (max > 100 ? 1 : 100);
+        movimenti.push({
+          id: 'm' + (++n), data: `${anno}-${String(mese + 1).padStart(2, '0')}-${String(giorno).padStart(2, '0')}`,
+          descrizione: scegli(descr), importo, tipo, categoria: cat, conto, contoDest: '',
+          documento: tipo === 'U' ? (caso() < 0.88 ? 'Fattura/scontrino n. ' + (100 + n) : '') : '',
+          nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: `${anno}-${String(mese + 1).padStart(2, '0')}-28T18:00`, eliminato: false
+        });
+      }
+    }
+  }
+
+  movimenti.sort((a, b) => a.data.localeCompare(b.data));
+  const cassaSaldo = { cassa: 260, cassa_pal: 120 };
+  const versamenti = [];
+  let i = 0;
+  for (const anno of [2025, 2026]) {
+    for (let mese = 1; mese <= (anno === 2026 ? 11 : 12); mese++) {
+      const fine = `${anno}-${String(mese).padStart(2, '0')}-27`;
+      while (i < movimenti.length && movimenti[i].data <= fine) {
+        const m = movimenti[i++];
+        if (m.conto in cassaSaldo) cassaSaldo[m.conto] += m.tipo === 'E' ? m.importo : -m.importo;
+      }
+      for (const da of ['cassa', 'cassa_pal']) {
+        const imp = Math.floor(cassaSaldo[da] * 0.85 / 10) * 10;
+        if (imp < 50) continue;
+        cassaSaldo[da] -= imp;
+        versamenti.push({
+          id: 'm' + (++n), data: fine, descrizione: 'Versamento contanti in banca', importo: imp, tipo: 'G', categoria: '', conto: da, contoDest: 'banca',
+          documento: 'Distinta di versamento', nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: '', eliminato: false
+        });
+      }
+    }
+  }
+  movimenti.push(...versamenti);
+
+  movimenti.push({ id: 'm' + (++n), data: '2026-10-14', descrizione: 'Bonifico ricevuto – causale da chiarire', importo: 150, tipo: 'E', categoria: '', conto: 'banca', contoDest: '', documento: '', nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: '', eliminato: false });
+  movimenti.push({ id: 'm' + (++n), data: '2026-11-03', descrizione: 'Pagamento POS – da classificare', importo: 64.5, tipo: 'U', categoria: '', conto: 'banca', contoDest: '', documento: '', nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: '', eliminato: false });
+  movimenti.sort((a, b) => a.data.localeCompare(b.data));
+
+  return {
+    movimenti, categorie, conti, registro: [],
+    impostazioni: { nomeSezione: 'CAI Sezione di Cameri APS-ETS', annoCorrente: 2026, modello: 'D' }
+  };
+}
