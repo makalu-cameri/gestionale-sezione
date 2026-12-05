@@ -223,6 +223,15 @@ export async function leggiPonte(id) {
     .map(x => ({ mese: String(x.mese), attivita: String(x.attivita), metodo: String(x.metodo) || 'Non indicato', importo: Number(x.importo) || 0, quantita: Number(x.quantita) || 0, stima: String(x.stima).toUpperCase() === 'SI', aggiornato: String(x.aggiornato) }));
 }
 
+export async function leggiListinoPonte(id) {
+  const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent('Listino!A:D')}?valueRenderOption=UNFORMATTED_VALUE`);
+  const v = r.values || [];
+  const intest = (v[0] || []).map(String);
+  return v.slice(1).map(riga => Object.fromEntries(intest.map((c, j) => [c, riga[j] ?? ''])))
+    .map(x => ({ nome: String(x.voce || '').trim(), prezzo: Number(x.prezzo) || 0, attivita: String(x.attivita || ''), aggiornato: String(x.aggiornato || '') }))
+    .filter(x => x.nome && x.prezzo > 0);
+}
+
 export async function carica(m) {
   modalita = m;
   magazzino = m === 'google' ? google : prova;

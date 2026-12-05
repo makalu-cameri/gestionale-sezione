@@ -127,6 +127,17 @@ export function contiSede(db) {
   return Object.assign({ POS: banca, Contanti: cassa, Bonifico: banca }, r);
 }
 
+export const LISTINO_PALESTRA_BASE = [
+  { nome: 'Abbonamento giovani 1 ora', prezzo: 65, attivita: 'Corsi giovani' },
+  { nome: 'Abbonamento giovani 1 ora e mezza', prezzo: 80, attivita: 'Corsi giovani' },
+  { nome: 'Carnet adulti 10 ingressi', prezzo: 40, attivita: 'Aperture serali adulti' },
+  { nome: 'Ingresso singolo adulti', prezzo: 5, attivita: 'Aperture serali adulti' }
+];
+
+export function categoriePalestra(db) {
+  try { return (JSON.parse(db.impostazioni.palRegole || '{}') || {}).cat || {}; } catch (e) { return {}; }
+}
+
 export const sedeAttive = db => (db.sede || []).filter(r => !r.eliminato);
 
 export function movimentiSede(db, data) {
