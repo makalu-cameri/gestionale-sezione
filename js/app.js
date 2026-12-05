@@ -9,6 +9,7 @@ import bilancio from './schede/bilancio.js';
 import amministrazione from './schede/amministrazione.js';
 import palestra from './schede/palestra.js';
 import sede from './schede/sede.js';
+import banca from './schede/banca.js';
 import { prossima } from './schede/prossimamente.js';
 
 const $ = s => document.querySelector(s);
@@ -17,12 +18,7 @@ const SCHEDE = [
   panoramica,
   primaNota,
   sede,
-  prossima('banca', 'Banca', 'Importazione dell\'estratto conto e abbinamento automatico con la prima nota.', [
-    'Carichi il file dell\'estratto conto (CSV o Excel) scaricato dalla banca.',
-    'Il gestionale riconosce i movimenti già registrati e propone quelli mancanti.',
-    'Le regole di abbinamento (per esempio "causale contiene AFFITTO → Affitto sede") si impostano in Amministrazione.',
-    'Alla fine di ogni mese il saldo della prima nota deve coincidere con quello della banca.'
-  ]),
+  banca,
   prossima('soci', 'Soci e quote', 'Elenco soci dall\'esportazione della piattaforma di tesseramento e controllo delle quote.', [
     'Importazione del file soci scaricato dalla piattaforma CAI.',
     'Chi ha rinnovato, chi no, quote incassate per categoria (ordinari, familiari, giovani).',

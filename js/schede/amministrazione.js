@@ -1,11 +1,12 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE } from '../modello.js';
+import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, POS_TRANSITO } from '../modello.js';
 
 const SEZIONI = [
   ['categorie', 'Categorie e voci di bilancio'],
   ['conti', 'Conti e casse'],
   ['listino', 'Listino sede'],
+  ['regole', 'Regole banca'],
   ['esercizio', 'Esercizio'],
   ['registro', 'Registro modifiche'],
   ['dati', 'Dati e collegamento']
@@ -24,7 +25,7 @@ export default {
       sezione = b.dataset.s; ctx.ridisegna();
     };
     const corpo = el.querySelector('#corpo');
-    ({ categorie, conti, listino, esercizio, registro, dati })[sezione](corpo, ctx);
+    ({ categorie, conti, listino, regole, esercizio, registro, dati })[sezione](corpo, ctx);
   }
 };
 
@@ -179,6 +180,69 @@ function listino(el, ctx) {
     if (e.target.hasAttribute('data-elimina')) {
       const i = L.findIndex(x => x.id === e.target.closest('tr').dataset.id);
       if (i >= 0) { L.splice(i, 1); salvaL('', true); }
+    }
+  };
+}
+
+function regole(el, ctx) {
+  const { db } = ctx;
+  const R = regoleBanca(db);
+  const transito = db.conti.some(c => c.id === POS_TRANSITO);
+  const sedePos = contiSede(db).POS;
+  let pal = {};
+  try { pal = JSON.parse(db.impostazioni.palRegole || '{}') || {}; } catch (e) { pal = {}; }
+  const palPos = (pal.conto || {}).POS;
+  const ordinate = [...db.categorie].filter(c => c.attiva !== false).sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome));
+  const opz = g => `<option value="">Scegli…</option>
+    <optgroup label="Entrata o uscita">${ordinate.map(c => `<option value="cat:${esc(c.id)}"${g.categoria === c.id && !g.conto ? ' selected' : ''}>${c.tipo === 'E' ? '+ ' : '− '}${esc(c.nome)}</option>`).join('')}</optgroup>
+    <optgroup label="Giroconto con">${db.conti.filter(c => c.tipo !== 'banca').map(c => `<option value="conto:${esc(c.id)}"${g.conto === c.id ? ' selected' : ''}>↔ Giroconto con ${esc(c.nome)}</option>`).join('')}</optgroup>`;
+  el.innerHTML = `
+    <div class="spiega" style="margin-bottom:12px">Quando incolli l'estratto conto, le righe che corrispondono a una regola si sistemano da sole.
+      Si controllano dall'alto: vale la prima regola adatta (una categoria di entrata vale solo per gli importi positivi, una di uscita per i negativi).</div>
+    <div class="carta" style="margin-bottom:16px">
+      <h2 style="font-size:16px;margin:0 0 6px">Incassi POS</h2>
+      ${transito ? `<p class="muto" style="margin:0">Attivo il conto di passaggio <b>POS da accreditare</b>: gli incassi col POS di sede e palestra vanno lì e, quando arriva l'accredito in banca, un giroconto li sposta sul conto corrente.
+        ${sedePos !== POS_TRANSITO || palPos !== POS_TRANSITO ? `<br><span class="u">Attenzione: ${sedePos !== POS_TRANSITO ? 'la Serata in sede' : ''}${sedePos !== POS_TRANSITO && palPos !== POS_TRANSITO ? ' e ' : ''}${palPos !== POS_TRANSITO ? 'la palestra' : ''} non lo usa ancora.</span> <button type="button" class="link" id="attivaPos">Usalo anche lì</button>` : ''}</p>`
+      : `<p class="muto" style="margin:0 0 10px">Il POS è unico per sede e palestra e la banca accredita gli incassi tutti insieme. Con un conto di passaggio "POS da accreditare" ogni incasso viene segnato la sera stessa
+        e l'accredito in banca si sistema da solo con un giroconto: il saldo del conto di passaggio mostra ciò che deve ancora arrivare.</p>
+        <button type="button" class="b b-pri" id="attivaPos">Attiva il conto POS da accreditare</button>`}
+    </div>
+    <table class="tab-dati">
+      <tr><th style="width:110px">Causale</th><th style="width:28%">La descrizione contiene</th><th>Cosa fare</th><th style="width:70px"></th></tr>
+      ${R.map(g => `<tr data-id="${esc(g.id)}">
+        <td><input type="text" data-campo="causale" value="${esc(g.causale)}" maxlength="10" aria-label="Causale"></td>
+        <td><input type="text" data-campo="testo" value="${esc(g.testo)}" maxlength="60" placeholder="qualsiasi" aria-label="Testo nella descrizione"></td>
+        <td><select data-campo="azione" aria-label="Cosa fare"${!g.categoria && !g.conto ? ' style="border-color:var(--warn)"' : ''}>${opz(g)}</select>${g.conto && !db.conti.some(c => c.id === g.conto) ? '<small class="u">conto non attivo</small>' : ''}</td>
+        <td><button type="button" class="link" data-elimina>Elimina</button></td>
+      </tr>`).join('')}
+    </table>
+    <div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px"><button type="button" class="b" id="nuovaRegola">+ Regola</button></div>`;
+  const salvaR = (msg, ridisegna) => {
+    salvaImpostazioni({ bancaRegole: JSON.stringify(R) }, chi(ctx)).catch(errore(ctx));
+    if (ridisegna) ctx.ridisegna(); else ctx.avviso(msg || 'Salvato.');
+  };
+  el.onchange = e => {
+    const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+    const g = R.find(x => x.id === tr.dataset.id), campo = e.target.dataset.campo;
+    if (campo === 'azione') {
+      const [k, v] = e.target.value.split(':');
+      g.categoria = k === 'cat' ? v : ''; g.conto = k === 'conto' ? v : '';
+      salvaR('', true);
+    } else { g[campo] = e.target.value.trim(); salvaR(); }
+  };
+  el.onclick = e => {
+    if (e.target.id === 'nuovaRegola') { R.push({ id: nuovoId('rb'), causale: '', testo: '', categoria: '', conto: '' }); salvaR('', true); }
+    if (e.target.hasAttribute('data-elimina')) {
+      const i = R.findIndex(x => x.id === e.target.closest('tr').dataset.id);
+      if (i >= 0) { R.splice(i, 1); salvaR('', true); }
+    }
+    if (e.target.id === 'attivaPos') {
+      if (!transito) salva('conti', { id: POS_TRANSITO, nome: 'POS da accreditare', tipo: 'cassa', saldoIniziale: 0 }, chi(ctx), 'nuovo conto POS da accreditare').catch(errore(ctx));
+      const K = contiSede(db); K.POS = POS_TRANSITO;
+      const P = { cat: pal.cat || {}, conto: { ...(pal.conto || {}), POS: POS_TRANSITO }, stime: !!pal.stime };
+      salvaImpostazioni({ sedeConti: JSON.stringify(K), palRegole: JSON.stringify(P) }, chi(ctx)).catch(errore(ctx));
+      ctx.avviso('Conto POS da accreditare attivo per sede e palestra.');
+      ctx.ridisegna();
     }
   };
 }

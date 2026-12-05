@@ -1,8 +1,8 @@
 import { datiDiProva, configurazioneIniziale, nuovoId } from './modello.js';
 import { api, foglioId } from './google.js';
 
-const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede'];
-export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], impostazioni: {} };
+const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca'];
+export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], impostazioni: {} };
 
 let magazzino = null;
 export let modalita = 'prova';
@@ -43,6 +43,7 @@ const prova = {
       try {
         const d = JSON.parse(salvato);
         if (!Array.isArray(d.sede)) d.sede = [];
+        if (!Array.isArray(d.banca)) d.banca = [];
         return d;
       } catch (e) {  }
     }
@@ -58,13 +59,14 @@ const prova = {
 };
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
-const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', impostazioni: 'Impostazioni' };
+const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', impostazioni: 'Impostazioni' };
 const COLONNE = {
   movimenti: ['id', 'data', 'descrizione', 'importo', 'tipo', 'categoria', 'conto', 'contoDest', 'documento', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
   conti: ['id', 'nome', 'tipo', 'saldoIniziale'],
   registro: ['id', 'quando', 'chi', 'azione', 'tabella', 'rif', 'dettaglio'],
   sede: ['id', 'visita', 'data', 'nome', 'voce', 'descrizione', 'categoria', 'importo', 'metodo', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
+  banca: ['id', 'data', 'valuta', 'importo', 'causale', 'descrizione', 'impronta', 'collegati', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   impostazioni: ['chiave', 'valore']
 };
 const NUMERI = new Set(['importo', 'saldoIniziale']);
@@ -74,7 +76,7 @@ const ultimaColonna = t => lettera(COLONNE[t].length - 1);
 const cella = v => v === undefined || v === null ? '' : v;
 const rigaDi = (t, r) => COLONNE[t].map(c => cella(r[c]));
 
-const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map() };
+const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map() };
 
 async function assicuraSchede(id) {
   const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}?fields=sheets.properties.title`);
@@ -180,6 +182,7 @@ export async function creaFoglio() {
     { range: 'Movimenti!A1', values: [COLONNE.movimenti] },
     { range: 'Registro!A1', values: [COLONNE.registro] },
     { range: 'Sede!A1', values: [COLONNE.sede] },
+    { range: 'Banca!A1', values: [COLONNE.banca] },
     { range: 'Categorie!A1', values: [COLONNE.categorie, ...c.categorie.map(x => rigaDi('categorie', x))] },
     { range: 'Conti!A1', values: [COLONNE.conti, ...c.conti.map(x => rigaDi('conti', x))] },
     { range: 'Impostazioni!A1', values: [COLONNE.impostazioni, ...Object.entries(c.impostazioni).map(([k, v]) => [k, String(v)])] }
