@@ -43,7 +43,7 @@ export default {
               <div class="coppia"><div class="bar e" style="height:${x.e / max * 100}%"></div><div class="bar u" style="height:${x.u / max * 100}%"></div></div>
               <small>${MESI[i]}</small></div>`).join('')}
           </div>
-          <div class="legenda"><span><i style="background:var(--in)"></i>Entrate</span><span><i style="background:#d08a7d"></i>Uscite</span></div>
+          <div class="legenda"><span><i style="background:var(--in)"></i>Entrate</span><span><i style="background:var(--out-bar)"></i>Uscite</span></div>
         </div>
 
         <div class="carta">
