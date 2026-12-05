@@ -2,6 +2,7 @@ import { CONFIG } from './config.js';
 import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFoglio, impostaChi } from './dati.js';
 import { accedi, clientId, foglioId, ricordaClientId, ricordaFoglio, sessioneValida, emailCollegata } from './google.js';
 import { esc } from './modello.js';
+import { icona } from './icone.js';
 import panoramica from './schede/panoramica.js';
 import primaNota from './schede/primanota.js';
 import bilancio from './schede/bilancio.js';
@@ -79,7 +80,7 @@ function disegnaMenu() {
   $('#menu').innerHTML = SCHEDE.map(s =>
     (s.id === 'social' ? '<div class="sep"></div>' : '') +
     `<button type="button" data-id="${s.id}" ${s.id === attuale ? 'aria-current="page"' : ''}>
-      <span>${esc(s.titolo)}</span>${s.prossima ? '<small>in arrivo</small>' : ''}</button>`
+      ${icona(s.id)}<span>${esc(s.titolo)}</span>${s.prossima ? '<small>in arrivo</small>' : ''}</button>`
   ).join('');
 }
 $('#menu').addEventListener('click', e => {
