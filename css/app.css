@@ -229,6 +229,23 @@ dialog::backdrop{background:rgba(24,33,47,.38)}
 .seg.sino button[data-val="si"][aria-pressed="true"]{background:var(--in);color:#fff}
 .seg.sino button[data-val="no"][aria-pressed="true"]{background:var(--out);color:#fff}
 .pillola.no{background:var(--out-soft);color:var(--out)}
+.cat-ordinario{color:var(--ink)} .cat-familiare{color:var(--out)} .cat-giovane{color:#1a7fd6} .cat-juniores{color:var(--muted)} .cat-nessuna{color:var(--warn)}
+.cat-ordinario::before,.cat-familiare::before,.cat-giovane::before,.cat-juniores::before,.cat-nessuna::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
+.so-cat-tot{display:flex;flex-direction:column;gap:2px;font-weight:600;font-size:14px;margin-top:4px}
+.so-elenco{display:flex;flex-direction:column}
+.so-blocco{border-bottom:1px solid var(--line)}
+.so-blocco:last-child{border-bottom:0}
+.so-blocco.aperto{background:#f7f9fc}
+.so-riga{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:11px 18px;font:inherit;color:inherit}
+.so-riga:hover{background:#f7f9fc}
+.so-chi{display:flex;flex-direction:column;gap:2px;min-width:0}
+.so-chi b{font-weight:600;font-size:14.5px}
+.so-chi small{font-size:12.5px;color:var(--muted)}
+.so-chi small span{font-weight:600}
+.so-stato{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.so-dett{padding:4px 18px 16px}
+.so-cons{display:flex;gap:24px;flex-wrap:wrap}
+.warn-testo{color:var(--warn)}
 .voce-info{font-size:13px;background:var(--bg);border-radius:8px;padding:8px 10px;color:var(--muted)}
 .meta{font-size:12px;color:var(--muted)}
 .modulo .riga-bottoni{justify-content:space-between}

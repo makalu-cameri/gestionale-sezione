@@ -1,10 +1,10 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, nomeCompleto } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const MESI_L = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-const nuova = () => ({ visita: '', nome: '', voci: {}, metodo: 'POS', nota: '', consegna: {} });
+const nuova = () => ({ visita: '', nome: '', cognome: '', voci: {}, metodo: 'POS', nota: '', consegna: {} });
 const cifra = n => n ? String(n).replace('.', ',') : '';
 const tonda = n => Math.round(n * 100) / 100;
 
@@ -60,7 +60,7 @@ function disegna(el, ctx) {
   const visite = [];
   for (const r of delGiorno) {
     let v = visite.find(x => x.visita === r.visita);
-    if (!v) { v = { visita: r.visita, nome: r.nome, metodo: r.metodo, nota: r.nota, righe: [], tot: 0, ora: r.inseritoIl }; visite.push(v); }
+    if (!v) { v = { visita: r.visita, nome: nomeCompleto(r), soloNome: r.nome, cognome: r.cognome || '', metodo: r.metodo, nota: r.nota, righe: [], tot: 0, ora: r.inseritoIl }; visite.push(v); }
     v.righe.push(r); v.tot += Number(r.importo) || 0;
   }
   const perMet = Object.fromEntries(METODI_SEDE.map(m => [m, 0]));
@@ -68,12 +68,13 @@ function disegna(el, ctx) {
   const totale = delGiorno.reduce((t, r) => t + (Number(r.importo) || 0), 0);
   const st = confronto(db, giorno);
   const nomiConti = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
-  const nomi = [...new Set(sedeAttive(db).map(r => r.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const nomi = [...new Set(sedeAttive(db).filter(r => r.cognome).map(r => r.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const cognomi = [...new Set(sedeAttive(db).map(r => r.cognome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const daConsegnare = Object.keys(CONSEGNA).filter(k => listino.some(v => bozza.voci[v.id] && consegnaDi(v) === k));
   const pillConsegna = v => Object.keys(CONSEGNA).map(k => {
     const r = v.righe.find(x => { const voce = listino.find(l => l.id === x.voce); return voce && consegnaDi(voce) === k; });
     if (!r) return '';
-    return r.consegnato === 'si' ? `<span class="pillola ok">${CONSEGNA[k].breve} consegnato</span>` : r.consegnato === 'no' ? `<span class="pillola no">${CONSEGNA[k].breve} da consegnare</span>` : '';
+    return r.consegnato === 'si' ? `<span class="pillola ok">${CONSEGNA[k].breve} ${k === 'tessera' ? 'consegnata' : 'consegnato'}</span>` : r.consegnato === 'no' ? `<span class="pillola no">${CONSEGNA[k].breve} da consegnare</span>` : '';
   }).join('');
   const totBozza = tonda(Object.values(bozza.voci).reduce((t, x) => t + (leggiImporto(x.importo) || 0), 0));
 
@@ -111,8 +112,13 @@ function disegna(el, ctx) {
     <div class="sede-corpo">
       <form class="carta modulo" id="fSede" autocomplete="off">
         <h2>${bozza.visita ? 'Modifica registrazione' : 'Chi è passato'}</h2>
-        <label class="campo">Nome e cognome<input type="text" id="sNome" list="sNomi" value="${esc(bozza.nome)}" maxlength="80" autocomplete="off"></label>
+        <div class="due">
+          <label class="campo">Nome<input type="text" id="sNome" list="sNomi" value="${esc(bozza.nome)}" maxlength="60" autocomplete="off"></label>
+          <label class="campo">Cognome<input type="text" id="sCognome" list="sCognomi" value="${esc(bozza.cognome)}" maxlength="60" autocomplete="off"></label>
+        </div>
         <datalist id="sNomi">${nomi.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        <datalist id="sCognomi">${cognomi.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        ${bozza.visita && !bozza.cognome ? '<div class="spiega warn" style="margin-bottom:10px">Registrazione fatta con nome e cognome insieme: separali nei due campi.</div>' : ''}
         <div class="campo"><span>Cosa fa</span>
           <div class="sede-voci">${attive.map(v => `<button type="button" class="chip" data-voce="${esc(v.id)}" aria-pressed="${!!bozza.voci[v.id]}">${esc(v.nome)}${v.prezzo ? ` <small>${euro(v.prezzo)}</small>` : ''}</button>`).join('')}</div>
         </div>
@@ -126,7 +132,7 @@ function disegna(el, ctx) {
         <label class="campo">Nota (facoltativa)<input type="text" id="sNota" value="${esc(bozza.nota)}" maxlength="200"></label>
         <div class="err" id="sErr" role="alert"></div>
         <div class="riga-bottoni">
-          ${bozza.visita || bozza.nome || Object.keys(bozza.voci).length ? '<button type="button" class="link" id="annulla">Annulla</button>' : '<span></span>'}
+          ${bozza.visita || bozza.nome || bozza.cognome || Object.keys(bozza.voci).length ? '<button type="button" class="link" id="annulla">Annulla</button>' : '<span></span>'}
           <button class="b b-pri" id="registra">${bozza.visita ? 'Salva le modifiche' : 'Registra'}${totBozza ? ` · ${euro(totBozza)}` : ''}</button>
         </div>
       </form>
@@ -156,7 +162,7 @@ function disegna(el, ctx) {
   const $ = s => el.querySelector(s);
   const ridisegna = () => disegna(el, ctx);
   const leggiModulo = () => {
-    bozza.nome = $('#sNome').value; bozza.nota = $('#sNota').value;
+    bozza.nome = $('#sNome').value; bozza.cognome = $('#sCognome').value; bozza.nota = $('#sNota').value;
     el.querySelectorAll('[data-imp]').forEach(i => { bozza.voci[i.dataset.imp].importo = i.value; });
     el.querySelectorAll('[data-dett]').forEach(i => { bozza.voci[i.dataset.dett].dett = i.value; });
   };
@@ -195,8 +201,10 @@ function disegna(el, ctx) {
     e.preventDefault();
     leggiModulo();
     const err = $('#sErr');
-    const nome = bozza.nome.trim().replace(/\s+/g, ' ');
+    const nome = bozza.nome.trim().replace(/\s+/g, ' '), cognome = bozza.cognome.trim().replace(/\s+/g, ' ');
     if (!nome) { err.textContent = 'Scrivi il nome di chi è passato.'; $('#sNome').focus(); return; }
+    if (!cognome) { err.textContent = 'Scrivi il cognome di chi è passato.'; $('#sCognome').focus(); return; }
+    const intero = `${nome} ${cognome}`;
     const scelte = listino.filter(v => bozza.voci[v.id]);
     if (!scelte.length) { err.textContent = 'Scegli almeno una cosa tra quelle in "Cosa fa".'; return; }
     const righe = [];
@@ -212,17 +220,17 @@ function disegna(el, ctx) {
     const visita = bozza.visita || nuovoId('v');
     const vecchie = bozza.visita ? db.sede.filter(r => r.visita === bozza.visita && !r.eliminato) : [];
     const inizio = vecchie.length ? vecchie[0] : null;
-    for (const r of vecchie) elimina('sede', r.id, chi, `${r.nome}: ${r.descrizione} (modificata)`);
+    for (const r of vecchie) elimina('sede', r.id, chi, `${nomeCompleto(r)}: ${r.descrizione} (modificata)`);
     for (const r of righe) {
       salva('sede', {
-        id: nuovoId('s'), visita, data: giorno, nome, ...r, metodo: bozza.metodo, nota: bozza.nota.trim(),
+        id: nuovoId('s'), visita, data: giorno, nome, cognome, ...r, metodo: bozza.metodo, nota: bozza.nota.trim(),
         inseritoDa: inizio ? inizio.inseritoDa : chi, inseritoIl: inizio ? inizio.inseritoIl : ora,
         modificatoDa: inizio ? chi : '', modificatoIl: inizio ? ora : '', eliminato: false
-      }, chi, `${nome}: ${r.descrizione} ${euro(r.importo)} ${bozza.metodo}`);
+      }, chi, `${intero}: ${r.descrizione} ${euro(r.importo)} ${bozza.metodo}`);
     }
     allinea(ctx, giorno);
     const tot = tonda(righe.reduce((t, r) => t + r.importo, 0));
-    ctx.avviso(`${bozza.visita ? 'Modificato' : 'Registrato'}: ${nome} · ${euro(tot)} ${bozza.metodo}`);
+    ctx.avviso(`${bozza.visita ? 'Modificato' : 'Registrato'}: ${intero} · ${euro(tot)} ${bozza.metodo}`);
     bozza = nuova();
     ridisegna();
     $('#sNome').focus();
@@ -230,7 +238,7 @@ function disegna(el, ctx) {
 
   el.querySelectorAll('[data-modifica]').forEach(b => b.onclick = () => {
     const v = visite.find(x => x.visita === b.dataset.modifica);
-    bozza = { visita: v.visita, nome: v.nome, metodo: v.metodo, nota: v.nota || '', voci: {}, consegna: {} };
+    bozza = { visita: v.visita, nome: v.soloNome, cognome: v.cognome, metodo: v.metodo, nota: v.nota || '', voci: {}, consegna: {} };
     for (const r of v.righe) {
       const voce = listino.find(x => x.id === r.voce);
       const k = voce ? consegnaDi(voce) : '';
@@ -247,10 +255,10 @@ function disegna(el, ctx) {
     if (b.dataset.conferma !== '1') { b.dataset.conferma = '1'; b.textContent = 'Conferma eliminazione'; return; }
     const chi = ctx.utente.nome;
     const rr = db.sede.filter(r => r.visita === b.dataset.elimina && !r.eliminato);
-    for (const r of rr) elimina('sede', r.id, chi, `${r.nome}: ${r.descrizione} ${euro(r.importo)}`);
+    for (const r of rr) elimina('sede', r.id, chi, `${nomeCompleto(r)}: ${r.descrizione} ${euro(r.importo)}`);
     if (bozza.visita === b.dataset.elimina) bozza = nuova();
     allinea(ctx, giorno);
-    ctx.avviso(`Eliminata la registrazione di ${rr[0]?.nome || ''}.`);
+    ctx.avviso(`Eliminata la registrazione di ${rr[0] ? nomeCompleto(rr[0]) : ''}.`);
     ridisegna();
   });
   const al = $('#allinea');

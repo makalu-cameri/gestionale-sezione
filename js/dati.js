@@ -65,7 +65,7 @@ const COLONNE = {
   categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
   conti: ['id', 'nome', 'tipo', 'saldoIniziale'],
   registro: ['id', 'quando', 'chi', 'azione', 'tabella', 'rif', 'dettaglio'],
-  sede: ['id', 'visita', 'data', 'nome', 'voce', 'descrizione', 'categoria', 'importo', 'metodo', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'consegnato'],
+  sede: ['id', 'visita', 'data', 'nome', 'voce', 'descrizione', 'categoria', 'importo', 'metodo', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'consegnato', 'cognome'],
   banca: ['id', 'data', 'valuta', 'importo', 'causale', 'descrizione', 'impronta', 'collegati', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   impostazioni: ['chiave', 'valore']
 };

@@ -1,11 +1,12 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio, leggiListinoPonte, svuotaRegistro } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt } from '../modello.js';
+import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale } from '../modello.js';
 
 const SEZIONI = [
   ['categorie', 'Categorie e voci di bilancio'],
   ['conti', 'Conti e casse'],
   ['listino', 'Listino'],
+  ['centrale', 'Quote Sede centrale'],
   ['regole', 'Regole banca'],
   ['esercizio', 'Esercizio'],
   ['registro', 'Registro modifiche'],
@@ -26,7 +27,7 @@ export default {
       sezione = b.dataset.s; ctx.ridisegna();
     };
     const corpo = el.querySelector('#corpo');
-    ({ categorie, conti, listino, regole, esercizio, registro, dati })[sezione](corpo, ctx);
+    ({ categorie, conti, listino, centrale, regole, esercizio, registro, dati })[sezione](corpo, ctx);
   }
 };
 
@@ -208,6 +209,34 @@ function listino(el, ctx) {
       const i = L.findIndex(x => x.id === e.target.closest('tr').dataset.id);
       if (i >= 0) { L.splice(i, 1); salvaL('', true); }
     }
+  };
+}
+
+function centrale(el, ctx) {
+  const { db } = ctx;
+  const Q = quoteCentrale(db);
+  const voci = listinoSede(db).filter(v => v.categoria === 'quote' && (v.attiva !== false || Q[v.id]));
+  const cifra = n => n ? String(n).replace('.', ',') : '';
+  el.innerHTML = `
+    <div class="spiega" style="margin-bottom:12px">Quanto va versato al CAI centrale per ogni voce venduta in sede. Serve a Soci e quote per calcolare quanto la Sezione deve alla Sede centrale.
+      Si aggiorna ogni anno, quando il CAI centrale comunica le quote.</div>
+    <table class="tab-dati" style="max-width:820px">
+      <tr><th style="width:40%">Voce del listino sede</th><th class="num" style="width:120px">Prezzo in sede</th><th style="width:150px">Alla Sede centrale (€)</th><th class="num">Resta alla Sezione</th></tr>
+      ${voci.map(v => `<tr data-id="${esc(v.id)}">
+        <td>${esc(v.nome)}</td>
+        <td class="num">${v.prezzo ? euro(v.prezzo) : '<span class="muto">libero</span>'}</td>
+        <td><input type="text" inputmode="decimal" data-quota value="${cifra(Q[v.id])}" placeholder="da scrivere" aria-label="Quota alla Sede centrale per ${esc(v.nome)}"></td>
+        <td class="num">${v.prezzo && Q[v.id] !== undefined && Q[v.id] !== '' ? euro(Math.round((v.prezzo - Number(Q[v.id])) * 100) / 100) : '<span class="muto">–</span>'}</td>
+      </tr>`).join('')}
+    </table>
+    <p class="muto" style="margin-bottom:0">Compaiono le voci del listino sede con categoria "Quote sociali". Lascia vuoto se una voce resta tutta alla Sezione.</p>`;
+  el.onchange = e => {
+    const tr = e.target.closest('tr[data-id]'); if (!tr || !e.target.hasAttribute('data-quota')) return;
+    const t = e.target.value.trim(), n = t ? leggiImporto(t) : NaN;
+    if (t && (!Number.isFinite(n) || n < 0)) { e.target.value = cifra(Q[tr.dataset.id]); ctx.avviso('Importo non valido.'); return; }
+    if (t) Q[tr.dataset.id] = n; else delete Q[tr.dataset.id];
+    salvaImpostazioni({ quoteCentrale: JSON.stringify(Q) }, chi(ctx)).catch(errore(ctx));
+    ctx.ridisegna();
   };
 }
 

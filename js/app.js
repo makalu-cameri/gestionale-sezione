@@ -10,6 +10,7 @@ import amministrazione from './schede/amministrazione.js';
 import palestra from './schede/palestra.js';
 import sede from './schede/sede.js';
 import banca from './schede/banca.js';
+import soci from './schede/soci.js';
 import { prossima } from './schede/prossimamente.js';
 
 const $ = s => document.querySelector(s);
@@ -19,11 +20,7 @@ const SCHEDE = [
   sede,
   primaNota,
   banca,
-  prossima('soci', 'Soci e quote', 'Elenco soci dall\'esportazione della piattaforma di tesseramento e controllo delle quote.', [
-    'Importazione del file soci scaricato dalla piattaforma CAI.',
-    'Chi ha rinnovato, chi no, quote incassate per categoria (ordinari, familiari, giovani).',
-    'Quote da versare alla Sede centrale calcolate in automatico.'
-  ]),
+  soci,
   palestra,
   prossima('contributi', 'Contributi e donazioni', 'Contributi di Comune, CAI e privati, donazioni, 5 per mille.', [
     'Scadenze di rendicontazione dei contributi ricevuti.',
