@@ -1,8 +1,8 @@
-import { datiDiProva, configurazioneIniziale, nuovoId } from './modello.js';
+import { datiDiProva, configurazioneIniziale, nuovoId, attivitaPalestra } from './modello.js';
 import { api, foglioId } from './google.js';
 
-const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi'];
-export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], impostazioni: {} };
+const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi', 'contributi', 'conte'];
+export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], impostazioni: {} };
 
 let magazzino = null;
 export let modalita = 'prova';
@@ -59,7 +59,7 @@ const prova = {
 };
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
-const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', piattaforma: 'Piattaforma', anticipi: 'Anticipi', impostazioni: 'Impostazioni' };
+const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', piattaforma: 'Piattaforma', anticipi: 'Anticipi', contributi: 'Contributi', conte: 'Conte cassa', impostazioni: 'Impostazioni' };
 const COLONNE = {
   movimenti: ['id', 'data', 'descrizione', 'importo', 'tipo', 'categoria', 'conto', 'contoDest', 'documento', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'tipoDoc', 'allegato'],
   categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
@@ -69,16 +69,18 @@ const COLONNE = {
   banca: ['id', 'data', 'valuta', 'importo', 'causale', 'descrizione', 'impronta', 'collegati', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   piattaforma: ['id', 'anno', 'idCai', 'uuid', 'cognome', 'nome', 'categoria', 'capoNucleo', 'annoPrima', 'dataPagamento', 'dataRegistrazione', 'caricatoIl'],
   anticipi: ['id', 'data', 'socio', 'descrizione', 'categoria', 'importo', 'tipoDoc', 'documento', 'allegato', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
+  contributi: ['id', 'movimento', 'da', 'progetto', 'scadenza', 'spese', 'ricevuta', 'ricevutaIl', 'rendicontatoIl', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
+  conte: ['id', 'data', 'conto', 'contato', 'atteso', 'tagli', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'eliminato'],
   impostazioni: ['chiave', 'valore']
 };
-const NUMERI = new Set(['importo', 'saldoIniziale']);
+const NUMERI = new Set(['importo', 'saldoIniziale', 'contato', 'atteso']);
 const SI_NO = new Set(['eliminato', 'attiva']);
 const lettera = n => { let s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 const ultimaColonna = t => lettera(COLONNE[t].length - 1);
 const cella = v => v === undefined || v === null ? '' : v;
 const rigaDi = (t, r) => COLONNE[t].map(c => cella(r[c]));
 
-const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map(), piattaforma: new Map(), anticipi: new Map() };
+const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map(), piattaforma: new Map(), anticipi: new Map(), contributi: new Map(), conte: new Map() };
 
 async function assicuraSchede(id) {
   const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}?fields=sheets.properties.title`);
@@ -140,6 +142,19 @@ const google = {
       righe[t].clear();
       if (op.record.length) await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A2:${ultimaColonna(t)}${op.record.length + 1}`)}?valueInputOption=RAW`, { values: op.record.map(r => rigaDi(t, r)) });
       op.record.forEach((r, i) => righe[t].set(r.id, i + 2));
+      return;
+    }
+    if (op.tipo === 'molti') {
+      const t = op.tabella, scheda = SCHEDE[t], fine = ultimaColonna(t);
+      const vecchi = op.record.filter(r => righe[t].has(r.id)), nuovi = op.record.filter(r => !righe[t].has(r.id));
+      for (let i = 0; i < vecchi.length; i += 500) {
+        await api('POST', `${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: vecchi.slice(i, i + 500).map(r => { const n = righe[t].get(r.id); return { range: `${scheda}!A${n}:${fine}${n}`, values: [rigaDi(t, r)] }; }) });
+      }
+      if (nuovi.length) {
+        const r = await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A1`)}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`, { values: nuovi.map(x => rigaDi(t, x)) });
+        const m = /![A-Z]+(\d+)/.exec(r?.updates?.updatedRange || '');
+        if (m) nuovi.forEach((x, i) => righe[t].set(x.id, Number(m[1]) + i));
+      }
       return;
     }
     if (op.tipo === 'svuotaRegistro') {
@@ -285,37 +300,55 @@ function giornoPonte(x) {
   return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
 }
 
+const METODI_PONTE = { pos: 'POS', contanti: 'Contanti', bonifico: 'Bonifico' };
+const metodoPonte = x => METODI_PONTE[String(x || '').trim().toLowerCase()] || 'Non indicato';
+
 const totaliPonte = v => oggetti(v)
   .filter(x => /^\d{4}-\d{2}$/.test(String(x.mese)))
-  .map(x => ({ mese: String(x.mese), attivita: String(x.attivita), metodo: String(x.metodo) || 'Non indicato', importo: Number(x.importo) || 0, quantita: Number(x.quantita) || 0, stima: String(x.stima).toUpperCase() === 'SI', aggiornato: String(x.aggiornato) }));
+  .map(x => ({ mese: String(x.mese), attivita: attivitaPalestra(x.attivita) || 'Palestra', metodo: String(x.metodo) || 'Non indicato', importo: Number(x.importo) || 0, quantita: Number(x.quantita) || 0, stima: String(x.stima).toUpperCase() === 'SI', aggiornato: String(x.aggiornato) }));
 
 const seratePonte = v => oggetti(v)
-  .map(x => ({ data: giornoPonte(x.data), attivita: String(x.attivita || '').trim(), voce: String(x.voce || '').trim() || 'Incasso senza dettaglio', metodo: String(x.metodo || '').trim() || 'Non indicato', importo: Math.round((Number(x.importo) || 0) * 100) / 100, quantita: Number(x.quantita) || 0, aggiornato: String(x.aggiornato || '') }))
+  .map(x => ({ data: giornoPonte(x.data), attivita: attivitaPalestra(x.attivita), voce: String(x.voce || '').trim() || 'Incasso senza dettaglio', metodo: String(x.metodo || '').trim() || 'Non indicato', importo: Math.round((Number(x.importo) || 0) * 100) / 100, quantita: Number(x.quantita) || 0, aggiornato: String(x.aggiornato || '') }))
   .filter(x => x.data && x.importo)
   .map(x => ({ ...x, mese: x.data.slice(0, 7) }));
 
-export async function leggiPonte(id) {
-  const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent('A:G')}?valueRenderOption=UNFORMATTED_VALUE`);
-  return totaliPonte(r.values || []);
+function transazioniPonte(v) {
+  const visti = new Set();
+  return oggetti(v)
+    .map(x => ({ id: String(x.id ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80), data: giornoPonte(x.data), attivita: attivitaPalestra(x.attivita) || 'Palestra', voce: String(x.voce || '').trim() || 'Incasso', metodo: metodoPonte(x.metodo), importo: Math.round((Number(x.importo) || 0) * 100) / 100, aggiornato: String(x.aggiornato || '') }))
+    .filter(x => x.id && x.data && x.importo > 0 && !visti.has(x.id) && visti.add(x.id))
+    .map(x => ({ ...x, mese: x.data.slice(0, 7) }));
 }
 
-export async function leggiPonteSerate(id) {
-  const q = ['Totali!A:G', "'Vendite serate'!A:H"].map(x => 'ranges=' + encodeURIComponent(x)).join('&');
+async function intervalloPonte(id, range) {
   try {
-    const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values:batchGet?${q}&valueRenderOption=UNFORMATTED_VALUE`);
-    const [t, s] = r.valueRanges || [];
-    const sv = (s && s.values) || [];
-    return { totali: totaliPonte((t && t.values) || []), serate: (sv[0] || []).map(c => String(c).trim()).includes('data') ? seratePonte(sv) : null };
+    const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`);
+    return r.values || [];
   } catch (e) {
-    if (!/Vendite serate|parse range/i.test(e.message)) throw e;
-    return { totali: await leggiPonte(id), serate: null };
+    if (e.status === 400 && /parse range/i.test(e.message)) return null;
+    throw e;
   }
+}
+
+const conIntestazione = (v, c) => v && (v[0] || []).map(x => String(x).trim()).includes(c);
+
+export async function leggiPonte(id) {
+  return totaliPonte((await intervalloPonte(id, 'A:G')) || []);
+}
+
+export async function leggiPonteTutto(id) {
+  const [t, s, x] = await Promise.all(['Totali!A:G', "'Vendite serate'!A:H", 'Transazioni!A:G'].map(r => intervalloPonte(id, r)));
+  return {
+    totali: t ? totaliPonte(t) : await leggiPonte(id),
+    serate: conIntestazione(s, 'data') ? seratePonte(s) : null,
+    transazioni: conIntestazione(x, 'id') ? transazioniPonte(x) : null
+  };
 }
 
 export async function leggiListinoPonte(id) {
   const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent('Listino!A:D')}?valueRenderOption=UNFORMATTED_VALUE`);
   return oggetti(r.values || [])
-    .map(x => ({ nome: String(x.voce || '').trim(), prezzo: Number(x.prezzo) || 0, attivita: String(x.attivita || ''), aggiornato: String(x.aggiornato || '') }))
+    .map(x => ({ nome: String(x.voce || '').trim(), prezzo: Number(x.prezzo) || 0, attivita: attivitaPalestra(x.attivita), aggiornato: String(x.aggiornato || '') }))
     .filter(x => x.nome && x.prezzo > 0);
 }
 
@@ -338,6 +371,20 @@ export function salva(tabella, record, chi, descrizione) {
   if (i >= 0) elenco[i] = record; else elenco.push(record);
   accoda({ tipo: 'salva', tabella, record: { ...record } });
   annota(chi, i >= 0 ? 'modifica' : 'inserimento', tabella, record.id, descrizione || '');
+  return Promise.resolve();
+}
+
+export function salvaMolti(tabella, record, chi, descrizione) {
+  if (!record.length) return Promise.resolve();
+  const elenco = db[tabella];
+  const pos = new Map(elenco.map((r, i) => [r.id, i]));
+  for (const r of record) {
+    if (!r.id) r.id = nuovoId(tabella[0]);
+    const i = pos.get(r.id);
+    if (i === undefined) { pos.set(r.id, elenco.length); elenco.push(r); } else elenco[i] = r;
+  }
+  accoda({ tipo: 'molti', tabella, record: record.map(r => ({ ...r })) });
+  annota(chi, 'importazione', tabella, '', descrizione || '');
   return Promise.resolve();
 }
 

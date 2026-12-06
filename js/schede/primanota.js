@@ -1,5 +1,6 @@
 import { salva, elimina } from '../dati.js';
 import { attivi, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, oggi, leggiImporto, valore } from '../modello.js';
+import { origine } from '../origine.js';
 
 const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '' };
 let f = { ...VUOTO };
@@ -150,33 +151,38 @@ function apri(ctx, m) {
   const { db } = ctx;
   const nuovo = !m;
   const mov = m ? { ...m } : { tipo: 'U', data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', conto: db.conti[0]?.id || '', contoDest: '', documento: '', nota: '' };
-  const puoModificare = nuovo ? ctx.puo('scrivi') : ctx.puo('modifica', m);
+  const o = origine(db, m);
+  const puoModificare = (nuovo ? ctx.puo('scrivi') : ctx.puo('modifica', m)) && !(o && o.soloLettura);
   const dis = puoModificare ? '' : 'disabled';
+  const fissi = !!(o && o.fissi);
+  const fis = fissi ? 'disabled' : dis;
+  const eliminabile = !nuovo && ctx.puo('elimina') && !(o && o.eliminabile === false);
   const opzConti = sel => db.conti.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
 
   ctx.apriFinestra(`
     <form class="modulo" id="modMov" novalidate>
       <h2>${nuovo ? 'Nuovo movimento' : puoModificare ? 'Modifica movimento' : 'Movimento'}</h2>
+      ${o ? `<div class="voce-info">${o.testo} <button type="button" class="link" id="mVai">Apri ${esc(o.nome)}</button></div>` : ''}
       <div class="seg" role="group" aria-label="Tipo">
-        <button type="button" data-t="E" ${dis}>Entrata</button><button type="button" data-t="U" ${dis}>Uscita</button><button type="button" data-t="G" ${dis}>Giroconto</button>
+        <button type="button" data-t="E" ${fis}>Entrata</button><button type="button" data-t="U" ${fis}>Uscita</button><button type="button" data-t="G" ${fis}>Giroconto</button>
       </div>
       <div class="due">
-        <label class="campo">Data<input type="date" id="mData" value="${esc(mov.data)}" ${dis} required></label>
-        <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="mImp" value="${mov.importo === '' ? '' : String(mov.importo).replace('.', ',')}" placeholder="0,00" ${dis} required></label>
+        <label class="campo">Data<input type="date" id="mData" value="${esc(mov.data)}" ${fis} required></label>
+        <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="mImp" value="${mov.importo === '' ? '' : esc(String(mov.importo).replace('.', ','))}" placeholder="0,00" ${fis} required></label>
       </div>
       <label class="campo">Descrizione<input type="text" id="mDes" value="${esc(mov.descrizione)}" ${dis} required maxlength="200"></label>
       <div class="due">
         <label class="campo" id="lCat">Categoria<select id="mCat" ${dis}></select></label>
-        <label class="campo"><span id="lConto">Conto</span><select id="mConto" ${dis}>${opzConti(mov.conto)}</select></label>
+        <label class="campo"><span id="lConto">Conto</span><select id="mConto" ${fis}>${opzConti(mov.conto)}</select></label>
       </div>
-      <label class="campo" id="lDest" hidden>Verso il conto<select id="mDest" ${dis}>${opzConti(mov.contoDest || 'banca')}</select></label>
+      <label class="campo" id="lDest" hidden>Verso il conto<select id="mDest" ${fis}>${opzConti(mov.contoDest || 'banca')}</select></label>
       <div class="voce-info" id="mVoce"></div>
       <label class="campo">Documento (n. fattura o scontrino)<input type="text" id="mDoc" value="${esc(mov.documento)}" placeholder="Es. Fattura 12/2026" ${dis} maxlength="120"></label>
       <label class="campo">Nota<textarea id="mNota" rows="2" ${dis} maxlength="500">${esc(mov.nota)}</textarea></label>
       ${nuovo ? '' : `<div class="meta">Inserito da ${esc(m.inseritoDa || '?')}${m.modificatoDa ? ` · ultima modifica di ${esc(m.modificatoDa)}` : ''}</div>`}
       <div class="err" id="mErr" role="alert"></div>
       <div class="riga-bottoni">
-        <span>${!nuovo && ctx.puo('elimina') ? '<button type="button" class="b b-peri" id="mElimina">Elimina</button>' : ''}</span>
+        <span>${eliminabile ? '<button type="button" class="b b-peri" id="mElimina">Elimina</button>' : ''}</span>
         <span class="riga-bottoni"><button type="button" class="b" id="mAnnulla">${puoModificare ? 'Annulla' : 'Chiudi'}</button>
         ${puoModificare ? '<button type="submit" class="b b-pri">Salva</button>' : ''}</span>
       </div>
@@ -203,6 +209,8 @@ function apri(ctx, m) {
     fin.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tipo = b.dataset.t; aggiornaTipo(); });
     $('#mCat').onchange = aggiornaVoce;
     $('#mAnnulla').onclick = ctx.chiudiFinestra;
+    const vai = $('#mVai');
+    if (vai) vai.onclick = () => { ctx.chiudiFinestra(); ctx.vai(o.pagina); };
     aggiornaTipo();
     if (puoModificare) setTimeout(() => (nuovo ? $('#mImp') : $('#mDes')).focus(), 30);
 
@@ -215,16 +223,19 @@ function apri(ctx, m) {
 
     $('#modMov').onsubmit = e => {
       e.preventDefault();
-      const importo = leggiImporto($('#mImp').value);
+      if (fissi) tipo = mov.tipo;
+      const importo = fissi ? Number(mov.importo) : leggiImporto($('#mImp').value);
       const descr = $('#mDes').value.trim();
-      const data = $('#mData').value;
+      const data = fissi ? mov.data : $('#mData').value;
+      const conto = fissi ? mov.conto : $('#mConto').value;
+      const contoDest = fissi ? mov.contoDest : tipo === 'G' ? $('#mDest').value : '';
       const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 25,50).' : !descr ? 'Inserisci una descrizione.'
-        : tipo === 'G' && $('#mConto').value === $('#mDest').value ? 'Il giroconto deve andare tra due conti diversi.' : '';
+        : !fissi && tipo === 'G' && conto === contoDest ? 'Il giroconto deve andare tra due conti diversi.' : '';
       if (err) { $('#mErr').textContent = err; return; }
       const rec = {
         ...mov, tipo, data, importo, descrizione: descr,
         categoria: tipo === 'G' ? '' : $('#mCat').value,
-        conto: $('#mConto').value, contoDest: tipo === 'G' ? $('#mDest').value : '',
+        conto, contoDest,
         documento: $('#mDoc').value.trim(), nota: $('#mNota').value.trim(), eliminato: false
       };
       if (nuovo) { rec.inseritoDa = ctx.utente.nome; rec.inseritoIl = new Date().toISOString(); }

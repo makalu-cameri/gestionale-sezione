@@ -8,7 +8,7 @@ const SEZIONI = [
   ['listino', 'Listino'],
   ['centrale', 'Quote Sede centrale'],
   ['regole', 'Regole banca'],
-  ['esercizio', 'Esercizio'],
+  ['esercizio', 'Ente ed esercizio'],
   ['registro', 'Registro modifiche'],
   ['dati', 'Dati e collegamento']
 ];
@@ -287,6 +287,12 @@ function esercizio(el, ctx) {
   el.innerHTML = `<form class="carta modulo" id="fEs" style="max-width:560px">
     <label class="campo">Nome dell'ente (compare sul rendiconto)<input type="text" id="eNome" value="${esc(imp.nomeSezione || '')}" maxlength="120"></label>
     <div class="due">
+      <label class="campo">Codice fiscale dell'ente<input type="text" id="eCf" value="${esc(imp.cfSezione || '')}" maxlength="16"></label>
+      <label class="campo">Iscrizione RUNTS (numero)<input type="text" id="eRunts" value="${esc(imp.runts || '')}" maxlength="40"></label>
+    </div>
+    <label class="campo">Sede (indirizzo)<input type="text" id="eSede" value="${esc(imp.sedeSezione || '')}" maxlength="160"></label>
+    <label class="campo">Chi firma le ricevute (presidente o delegato)<input type="text" id="eFirma" value="${esc(imp.firmaRicevute || '')}" maxlength="80"></label>
+    <div class="due">
       <label class="campo">Esercizio proposto all'apertura<input type="number" id="eAnno" value="${esc(imp.annoCorrente || '')}" min="2000" max="2100"></label>
       <label class="campo">Modello di rendiconto<select id="eMod"><option value="D" ${imp.modello !== 'E' ? 'selected' : ''}>Modello D (per cassa)</option><option value="E" ${imp.modello === 'E' ? 'selected' : ''}>Modello E aggregato (in valutazione)</option></select></label>
     </div>
@@ -294,7 +300,7 @@ function esercizio(el, ctx) {
     <div class="riga-bottoni"><span></span><button class="b b-pri">Salva</button></div></form>`;
   el.querySelector('#fEs').onsubmit = e => {
     e.preventDefault();
-    salvaImpostazioni({ nomeSezione: el.querySelector('#eNome').value.trim(), annoCorrente: Number(el.querySelector('#eAnno').value), modello: el.querySelector('#eMod').value }, chi(ctx)).catch(errore(ctx));
+    salvaImpostazioni({ nomeSezione: el.querySelector('#eNome').value.trim(), cfSezione: el.querySelector('#eCf').value.trim().toUpperCase(), runts: el.querySelector('#eRunts').value.trim(), sedeSezione: el.querySelector('#eSede').value.trim(), firmaRicevute: el.querySelector('#eFirma').value.trim(), annoCorrente: Number(el.querySelector('#eAnno').value), modello: el.querySelector('#eMod').value }, chi(ctx)).catch(errore(ctx));
     ctx.disegnaAnni?.();
     ctx.avviso('Impostazioni salvate.');
   };

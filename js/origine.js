@@ -1,0 +1,30 @@
+import { collegatiDi, dataIt } from './modello.js';
+
+const FONTI = {
+  sed: { pagina: 'sede', nome: 'Serata in sede', tutto: true },
+  pal: { pagina: 'palestra', nome: 'Palestra', tutto: true },
+  cnt: { pagina: 'cassa', nome: 'Cassa', tutto: true },
+  bnk: { pagina: 'banca', nome: 'Banca', tutto: false },
+  rim: { pagina: 'spese', nome: 'Spese', tutto: false }
+};
+
+export function origine(db, m) {
+  if (!m || !m.id) return null;
+  const f = FONTI[String(m.id).split('-')[0]];
+  const riga = (db.banca || []).find(r => !r.eliminato && collegatiDi(r).includes(m.id));
+  if (!f && !riga) return null;
+  const parti = [];
+  if (f && f.pagina === 'spese') parti.push(`Rimborso di una spesa anticipata da un socio: data, importo e conto sono bloccati. Se è sbagliato, usa <b>Annulla rimborso</b> nella pagina Spese.`);
+  else if (f) parti.push(f.tutto
+    ? `Creato da <b>${f.nome}</b>: si modifica o si toglie solo lì.`
+    : `Creato da <b>${f.nome}</b>: data, importo e conto si cambiano solo lì.`);
+  if (riga) parti.push(`Abbinato alla riga dell'estratto conto del ${dataIt(riga.data)}: per cambiare data, importo o conto, o per eliminarlo, prima togli l'abbinamento in <b>Banca</b>.`);
+  return {
+    pagina: f ? f.pagina : 'banca',
+    nome: f ? f.nome : 'Banca',
+    soloLettura: !!(f && f.tutto),
+    fissi: true,
+    eliminabile: false,
+    testo: parti.join(' ')
+  };
+}

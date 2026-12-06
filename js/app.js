@@ -12,19 +12,13 @@ import sede from './schede/sede.js';
 import banca from './schede/banca.js';
 import soci from './schede/soci.js';
 import spese from './schede/spese.js';
+import contributi from './schede/contributi.js';
+import cassa from './schede/cassa.js';
 import { prossima } from './schede/prossimamente.js';
 
 const $ = s => document.querySelector(s);
 
 const prossime = {
-  contributi: prossima('contributi', 'Contributi e donazioni', 'Contributi di Comune, CAI e privati, donazioni, 5 per mille.', [
-    'Scadenze di rendicontazione dei contributi ricevuti.',
-    'Ricevute per le erogazioni liberali.'
-  ]),
-  cassa: prossima('cassa', 'Cassa', 'Conta dei contanti e confronto con il gestionale.', [
-    'Scrivi quanti contanti ci sono in cassa: il gestionale ti dice se tornano.',
-    'Storico delle conte, per la cassa sede e la cassa palestra.'
-  ]),
   social: prossima('social', 'Social', 'Secondo passo del progetto: Instagram e Facebook.', [
     'Calendario dei post e bozze.',
     'Pubblicazione programmata tramite uno script privato: la chiave di Meta non sta mai nel codice.'
@@ -33,9 +27,9 @@ const prossime = {
 
 const GRUPPI = [
   ['', [panoramica]],
-  ['Entrate', [sede, palestra, prossime.contributi]],
+  ['Entrate', [sede, palestra, contributi]],
   ['Uscite', [spese]],
-  ['Controllo', [primaNota, banca, prossime.cassa]],
+  ['Controllo', [primaNota, banca, cassa]],
   ['Soci', [soci]],
   ['Risultati', [bilancio]],
   ['-', [prossime.social, amministrazione]]

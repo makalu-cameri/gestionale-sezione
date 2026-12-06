@@ -1,5 +1,6 @@
 import { salva, elimina, caricaDocumento, linkDocumento } from '../dati.js';
-import { attivi, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto } from '../modello.js';
+import { attivi, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi } from '../modello.js';
+import { origine } from '../origine.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const ANTICIPATA = '__socio';
@@ -97,18 +98,29 @@ function apri(ctx, m, ant) {
   const soci = [...new Set([...sedeAttive(db).map(nomeCompleto), ...(db.anticipi || []).map(a => a.socio)].filter(Boolean))].sort();
   const categorie = db.categorie.filter(c => c.tipo === 'U' && (c.attiva !== false || c.id === r.categoria)).sort((a, b) => a.nome.localeCompare(b.nome));
   const opzPagata = [...db.conti.map(c => [c.id, c.nome]), ...(m ? [] : [[ANTICIPATA, 'Anticipata da un socio']])];
+  const o = m ? origine(db, m) : null;
+  const sola = !!(o && o.soloLettura);
+  const fissi = !!(o && o.fissi);
+  const movAnt = ant && ant.movimento ? db.movimenti.find(x => x.id === ant.movimento && !x.eliminato) : null;
+  const bloccati = fissi || !!movAnt;
+  const inBanca = !!m && (db.banca || []).some(x => !x.eliminato && collegatiDi(x).includes(m.id));
+  const annullaRim = !!m && String(m.id).startsWith('rim-') && !inBanca && !sola;
+  const eliminabile = !nuovo && !o && !movAnt;
+  const blocco = bloccati ? 'disabled' : '';
 
   ctx.apriFinestra(`
     <form class="modulo" id="spMod" novalidate>
-      <h2>${nuovo ? 'Nuova spesa' : ant ? 'Spesa anticipata' : 'Modifica spesa'}</h2>
+      <h2>${nuovo ? 'Nuova spesa' : ant ? 'Spesa anticipata' : sola ? 'Spesa' : 'Modifica spesa'}</h2>
+      ${o ? `<div class="voce-info">${o.testo}${o.pagina !== 'spese' ? ` <button type="button" class="link" id="spVai">Apri ${esc(o.nome)}</button>` : ''}</div>` : ''}
+      ${movAnt ? `<div class="voce-info">Già rimborsata il ${dataIt(movAnt.data)}: data e importo sono bloccati. Per correggerla annulla prima il rimborso.</div>` : ''}
       <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([id, n]) => `<button type="button" data-doc="${id}">${n}</button>`).join('')}</div></div>
       <div class="due">
-        <label class="campo">Data del documento<input type="date" id="spData" value="${esc(r.data)}" required></label>
-        <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="spImp" value="${r.importo === '' ? '' : String(r.importo).replace('.', ',')}" placeholder="0,00" required></label>
+        <label class="campo">Data del documento<input type="date" id="spData" value="${esc(r.data)}" required ${blocco}></label>
+        <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="spImp" value="${r.importo === '' ? '' : String(r.importo).replace('.', ',')}" placeholder="0,00" required ${blocco}></label>
       </div>
       <label class="campo">Cosa e a chi<input type="text" id="spDes" value="${esc(r.descrizione)}" placeholder="Es. Corde palestra – Negozio Rossi" maxlength="200" required></label>
       <label class="campo">Categoria<select id="spCat"><option value="">– scegli –</option>${categorie.map(c => `<option value="${esc(c.id)}" ${c.id === r.categoria ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
-      ${ant ? `<div class="voce-info">Anticipata da <b>${esc(ant.socio)}</b>: per pagarla usa <b>Rimborsa</b> nella pagina Spese.</div>` : `<div class="campo">Pagata con<div class="seg sp-pagata" role="group" aria-label="Pagata con">${opzPagata.map(([id, n]) => `<button type="button" data-pag="${esc(id)}">${esc(n)}</button>`).join('')}</div></div>
+      ${ant ? movAnt ? '' : `<div class="voce-info">Anticipata da <b>${esc(ant.socio)}</b>: per pagarla usa <b>Rimborsa</b> nella pagina Spese.</div>` : `<div class="campo">Pagata con<div class="seg sp-pagata" role="group" aria-label="Pagata con">${opzPagata.map(([id, n]) => `<button type="button" data-pag="${esc(id)}">${esc(n)}</button>`).join('')}</div></div>
       <label class="campo" id="spSocioL" hidden>Chi l'ha anticipata<input type="text" id="spSocio" list="spSoci" placeholder="Nome e cognome" maxlength="80"><datalist id="spSoci">${soci.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>`}
       <label class="campo">Numero del documento<input type="text" id="spNum" value="${esc(r.documento)}" placeholder="Es. 123/2026" maxlength="120"></label>
       <div class="campo">Foto o PDF del documento<div id="spAll"></div></div>
@@ -116,8 +128,8 @@ function apri(ctx, m, ant) {
       ${nuovo ? '' : `<div class="meta">Inserita da ${esc(r.inseritoDa || '?')}${r.modificatoDa ? ` · ultima modifica di ${esc(r.modificatoDa)}` : ''}</div>`}
       <div class="err" id="spErr" role="alert"></div>
       <div class="riga-bottoni">
-        <span>${nuovo ? '' : '<button type="button" class="b b-peri" id="spElimina">Elimina</button>'}</span>
-        <span class="riga-bottoni"><button type="button" class="b" id="spAnnulla">Annulla</button><button type="submit" class="b b-pri" id="spSalva">Salva</button></span>
+        <span>${eliminabile ? '<button type="button" class="b b-peri" id="spElimina">Elimina</button>' : annullaRim ? '<button type="button" class="b b-peri" id="spAnnullaRim">Annulla rimborso</button>' : ''}</span>
+        <span class="riga-bottoni"><button type="button" class="b" id="spAnnulla">${sola ? 'Chiudi' : 'Annulla'}</button>${sola ? '' : '<button type="submit" class="b b-pri" id="spSalva">Salva</button>'}</span>
       </div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
@@ -129,6 +141,7 @@ function apri(ctx, m, ant) {
     };
     const disegnaAll = () => {
       const url = linkDocumento(allegato);
+      if (sola) { $('#spAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (prova)'}</span>` : '<span class="muto">Nessun documento allegato.</span>'; return; }
       $('#spAll').innerHTML = file ? `<span class="sp-file">📎 ${esc(file.name)} <button type="button" class="link" id="spTogli">togli</button></span>`
         : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (prova)'} <button type="button" class="link" id="spTogli">togli</button></span>`
         : `<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="spFile" accept="image/*,application/pdf" hidden></label>`;
@@ -138,8 +151,22 @@ function apri(ctx, m, ant) {
     fin.querySelectorAll('[data-doc]').forEach(b => b.onclick = () => { tipoDoc = b.dataset.doc; segna(); });
     fin.querySelectorAll('[data-pag]').forEach(b => b.onclick = () => { pagata = b.dataset.pag; segna(); if (pagata === ANTICIPATA) $('#spSocio').focus(); });
     $('#spAnnulla').onclick = ctx.chiudiFinestra;
+    const vai = $('#spVai');
+    if (vai) vai.onclick = () => { ctx.chiudiFinestra(); ctx.vai(o.pagina); };
+    if (fissi) fin.querySelectorAll('[data-pag]').forEach(b => b.disabled = true);
+    if (sola) fin.querySelectorAll('#spMod input, #spMod select, #spMod textarea, [data-doc]').forEach(x => x.disabled = true);
     segna(); disegnaAll();
     if (nuovo) setTimeout(() => $('#spImp').focus(), 30);
+
+    const ann = $('#spAnnullaRim');
+    if (ann) ann.onclick = () => {
+      if (ann.dataset.conferma !== '1') { ann.dataset.conferma = '1'; ann.textContent = 'Conferma annullamento'; return; }
+      const chi = ctx.utente.nome, ora = new Date().toISOString();
+      const a = (db.anticipi || []).find(x => x.movimento === m.id);
+      elimina('movimenti', m.id, chi, `Rimborso annullato: ${m.descrizione} ${euro(m.importo)}`);
+      if (a) salva('anticipi', { ...a, movimento: '', modificatoDa: chi, modificatoIl: ora }, chi, `Rimborso annullato a ${a.socio}: ${a.descrizione}`);
+      ctx.chiudiFinestra(); ctx.avviso('Rimborso annullato: la spesa torna in Da rimborsare.'); ctx.disegnaAnni?.(); ctx.ridisegna();
+    };
 
     const del = $('#spElimina');
     if (del) del.onclick = () => {
@@ -150,7 +177,9 @@ function apri(ctx, m, ant) {
 
     $('#spMod').onsubmit = async e => {
       e.preventDefault();
-      const importo = leggiImporto($('#spImp').value), data = $('#spData').value, descr = $('#spDes').value.trim(), categoria = $('#spCat').value;
+      if (sola) return;
+      const fonte = m || ant;
+      const importo = bloccati ? Number(fonte.importo) : leggiImporto($('#spImp').value), data = bloccati ? fonte.data : $('#spData').value, descr = $('#spDes').value.trim(), categoria = $('#spCat').value;
       const socio = $('#spSocio') ? $('#spSocio').value.trim() : '';
       const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 25,50).' : !descr ? 'Scrivi cosa è stato comprato e da chi.'
         : !categoria ? 'Scegli la categoria: serve per il bilancio.' : !ant && pagata === ANTICIPATA && !socio ? 'Scrivi chi ha anticipato la spesa.' : '';
@@ -164,7 +193,7 @@ function apri(ctx, m, ant) {
       const comune = { data, importo, descrizione: descr, categoria, tipoDoc, documento: $('#spNum').value.trim(), allegato, nota: $('#spNota').value.trim(), eliminato: false };
       const firma = nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora };
       if (ant || pagata === ANTICIPATA) salva('anticipi', { ...(ant || { movimento: '' }), ...comune, socio: ant ? ant.socio : socio, ...firma }, chi, `Anticipata da ${ant ? ant.socio : socio}: ${descr} ${euro(importo)}`);
-      else salva('movimenti', { ...(m || { contoDest: '' }), ...comune, tipo: 'U', conto: pagata, ...firma }, chi, `${descr} ${euro(importo)}`);
+      else salva('movimenti', { ...(m || { contoDest: '' }), ...comune, tipo: 'U', conto: fissi ? m.conto : pagata, ...firma }, chi, `${descr} ${euro(importo)}`);
       ctx.chiudiFinestra();
       ctx.avviso(pagata === ANTICIPATA && !ant ? `Spesa anticipata da ${socio}: la trovi in Da rimborsare.` : !data.startsWith(String(ctx.anno)) ? `Salvata nell'esercizio ${data.slice(0, 4)}.` : nuovo ? 'Spesa registrata.' : 'Modifica salvata.');
       ctx.disegnaAnni?.();
