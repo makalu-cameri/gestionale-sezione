@@ -145,6 +145,7 @@ function apri(ctx, m) {
   let contoSel = r.conto;
   let allegato = r.allegato || '';
   let file = null;
+  let aggiungiAperta = false;
   const collegate = new Set(c0 && c0.spese ? String(c0.spese).split(',').filter(Boolean) : []);
   const occupate = new Set((db.contributi || []).filter(c => !c.eliminato && c !== c0).flatMap(c => String(c.spese || '').split(',').filter(Boolean)));
   const catDi = t => db.categorie.filter(c => c.tipo === 'E' && c.voce === TIPI_CONTRIBUTO.find(x => x.id === t).voce && (c.attiva !== false || c.id === r.categoria));
@@ -190,12 +191,13 @@ function apri(ctx, m) {
         .sort((a, b) => b.data.localeCompare(a.data)).slice(0, 40);
       $('#ctSpese').innerHTML = `${scelte.length ? `<div class="ct-spese">${scelte.map(x => `<div><span>${dataIt(x.data)} · ${esc(x.descrizione)}</span><b class="num">${euro(x.importo)}</b><button type="button" class="link" data-togli="${esc(x.id)}" aria-label="Togli">✕</button></div>`).join('')}</div>` : '<span class="muto">Nessuna spesa collegata.</span>'}
         <span class="ct-somma">Spesi <b>${euro(tot)}</b> su ${euro(ric)}${ric ? ` · ${tot >= ric ? (tot > ric ? `oltre il contributo di ${euro(tot - ric)}` : 'tutto speso') : `mancano ${euro(ric - tot)}`}` : ''}</span>
-        <details class="ct-aggiungi"${cerca ? ' open' : ''}><summary>Collega una spesa</summary>
+        <details class="ct-aggiungi"${cerca || aggiungiAperta ? ' open' : ''}><summary>Collega una spesa</summary>
           <input type="search" id="ctCerca" placeholder="Cerca tra le spese…" value="${esc(cerca)}">
           <div class="ct-spese">${lista.map(x => `<div><span>${dataIt(x.data)} · ${esc(x.descrizione)}</span><b class="num">${euro(x.importo)}</b><button type="button" class="link" data-aggiungi="${esc(x.id)}">collega</button></div>`).join('') || '<span class="muto">Nessuna spesa trovata.</span>'}</div>
         </details>`;
       fin.querySelectorAll('[data-togli]').forEach(b => b.onclick = () => { collegate.delete(b.dataset.togli); disegnaSpese(); });
-      fin.querySelectorAll('[data-aggiungi]').forEach(b => b.onclick = () => { collegate.add(b.dataset.aggiungi); disegnaSpese(); });
+      fin.querySelectorAll('[data-aggiungi]').forEach(b => b.onclick = () => { collegate.add(b.dataset.aggiungi); aggiungiAperta = true; disegnaSpese(); });
+      const dt = fin.querySelector('.ct-aggiungi'); dt.ontoggle = () => { aggiungiAperta = dt.open; };
       const ce = $('#ctCerca');
       ce.oninput = () => { const p = ce.selectionStart; disegnaSpese(); const n = $('#ctCerca'); n.focus(); n.setSelectionRange(p, p); };
     };
@@ -274,12 +276,17 @@ function apri(ctx, m) {
   });
 }
 
+function numeroRicevuta(db, c) {
+  if (c && c.ricevuta) return c.ricevuta;
+  const anno = oggi().slice(0, 4);
+  return `${Math.max(0, ...(db.contributi || []).filter(x => !x.eliminato && String(x.ricevuta).endsWith('/' + anno)).map(x => parseInt(x.ricevuta, 10) || 0)) + 1}/${anno}`;
+}
+
 function ricevuta(ctx, m, c) {
   const { db } = ctx;
   const imp = db.impostazioni;
-  const anno = (c && c.ricevutaIl ? c.ricevutaIl : oggi()).slice(0, 4);
-  const prossimo = Math.max(0, ...(db.contributi || []).filter(x => !x.eliminato && String(x.ricevuta).endsWith('/' + anno)).map(x => parseInt(x.ricevuta, 10) || 0)) + 1;
-  const numero = c && c.ricevuta ? c.ricevuta : `${prossimo}/${anno}`;
+  const numero = numeroRicevuta(db, c);
+  const singolo = righeSede(db, m).length <= 1;
   let metodo = (db.conti.find(x => x.id === m.conto) || {}).tipo === 'cassa' ? 'contanti' : 'bonifico';
   ctx.apriFinestra(`
     <form class="modulo" id="rcMod" novalidate>
@@ -317,11 +324,14 @@ function ricevuta(ctx, m, c) {
       const chi = ctx.utente.nome;
       if (Object.entries(ente).some(([k, v]) => (imp[k] || '') !== v)) salvaImpostazioni(ente, chi);
       const ora = new Date().toISOString();
-      const base = c || { id: 'ctb-' + m.id, movimento: m.id, da: '', progetto: '', scadenza: '', spese: '', rendicontatoIl: '', inseritoDa: chi, inseritoIl: ora, eliminato: false };
-      if (!base.ricevuta) salva('contributi', { ...base, da: base.da || donatore, ricevuta: numero, ricevutaIl: oggi(), ...(c ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, `Ricevuta ${numero} a ${donatore}`);
+      const ca = info(db, m);
+      const num = numeroRicevuta(db, ca);
+      const base = ca || { id: 'ctb-' + m.id, movimento: m.id, da: '', progetto: '', scadenza: '', spese: '', rendicontatoIl: '', inseritoDa: chi, inseritoIl: ora, eliminato: false };
+      const nome = singolo ? donatore : base.da || donatore;
+      if (!base.ricevuta || nome !== base.da) salva('contributi', { ...base, da: nome, ricevuta: num, ricevutaIl: base.ricevutaIl || oggi(), ...(ca ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, base.ricevuta ? `Ricevuta ${num}: donatore ${nome}` : `Ricevuta ${num} a ${donatore}`);
       const nomeMetodo = METODI.find(x => x[0] === metodo)[1].toLowerCase();
-      stampa(ctx, `Ricevuta ${numero}`, `${enteHtml({ ...imp, ...ente })}
-        <h1>Ricevuta per erogazione liberale n. ${esc(numero)}</h1>
+      stampa(ctx, `Ricevuta ${num}`, `${enteHtml({ ...imp, ...ente })}
+        <h1>Ricevuta per erogazione liberale n. ${esc(num)}</h1>
         <p>${esc(imp.nomeSezione || 'La Sezione')}, codice fiscale ${esc(ente.cfSezione)}, con sede in ${esc(ente.sedeSezione)}, ente del Terzo settore${ente.runts ? ` iscritto al Registro unico nazionale del Terzo settore (RUNTS) con il n. ${esc(ente.runts)}` : ' iscritto al Registro unico nazionale del Terzo settore (RUNTS)'},</p>
         <p><b>dichiara di aver ricevuto</b> da <b>${esc(donatore)}</b>${cf ? `, codice fiscale ${esc(cf)}` : ''}${ind ? `, residente in ${esc(ind)}` : ''},</p>
         <p>la somma di <b>${euro(m.importo)}</b> il ${dataIt(m.data)}, pagata con ${esc(nomeMetodo)}, a titolo di erogazione liberale per lo svolgimento delle attività istituzionali dell'ente. Per questa somma l'ente non ha fornito beni o servizi in cambio.</p>
@@ -330,6 +340,7 @@ function ricevuta(ctx, m, c) {
         <div class="firma">${ente.firmaRicevute ? esc(ente.firmaRicevute) + '<br>' : ''}_____________________________<br><small>firma</small></div>`);
       apri(ctx, m);
       ctx.ridisegna();
+      if (num !== numero) ctx.avviso(`Il numero ${numero} era già stato usato: la ricevuta ha il n. ${num}.`);
     };
   });
 }

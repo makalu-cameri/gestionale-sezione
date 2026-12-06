@@ -7,8 +7,9 @@ import {
 
 let f = { stato: 'da', mese: '', q: '' };
 const scelte = new Set();
-let palestra = { voci: null, letto: false, quando: '' };
-let incassiPal = { righe: null, letto: false };
+let palestra = { voci: null, letto: false, chiave: '', quando: 0 };
+let incassiPal = { righe: null, letto: false, chiave: '', quando: 0 };
+const DURATA = 5 * 60e3;
 const CESTINO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M10 4.5h4M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6"/></svg>';
 const segno = n => (n > 0 ? '+' : n < 0 ? '−' : '') + euro(Math.abs(n));
 const incassoPos = m => /^(pal|sed)-/.test(String(m.id)) && (/-pos$/.test(String(m.id)) || / · POS$/.test(m.descrizione || ''));
@@ -125,7 +126,8 @@ function disegna(el, ctx, azioni) {
     if (f.stato === 'da' && s.fatto) return false;
     if (f.stato === 'fatti' && !s.fatto) return false;
     if (f.mese && r.data.slice(5, 7) !== f.mese) return false;
-    if (q && !`${r.descrizione} ${r.causale} ${String(Math.abs(r.importo)).replace('.', ',')}`.toLowerCase().includes(q)) return false;
+    const imp = Math.abs(r.importo);
+    if (q && !`${r.descrizione} ${r.causale} ${String(imp).replace('.', ',')} ${imp.toFixed(2)} ${imp.toFixed(2).replace('.', ',')} ${euro(imp)}`.toLowerCase().includes(q)) return false;
     return true;
   });
 
@@ -209,6 +211,7 @@ function disegna(el, ctx, azioni) {
 function apriIncolla(ctx) {
   const { db } = ctx;
   let righe = [], scartate = 0;
+  const spunte = new Map(), rifiutati = new Set();
   ctx.apriFinestra(`<div class="modulo bk-incolla">
       <h2>Incolla l'estratto conto</h2>
       <p class="muto" style="margin:0">Copia dal file le colonne da <b>Data contabile</b> a <b>Descrizione</b> e incollale qui. Va bene anche con la riga dei titoli o con colonne in più a sinistra.</p>
@@ -236,12 +239,13 @@ function apriIncolla(ctx) {
       letto.righe.forEach((r, i) => { if (esistenti.has(k[i])) { const l = simili[simKey(r)] || []; const p = l.findIndex(a => improntaBanca(a) === improntaBanca(r)); if (p >= 0) l.splice(p, 1); } });
       const prese = new Set();
       righe = letto.righe.map((r, i) => {
-        if (esistenti.has(k[i])) return { r, stato: 'uguale', scelta: false };
+        const scelta = d => spunte.has(k[i]) ? spunte.get(k[i]) : d;
+        if (esistenti.has(k[i])) return { r, k: k[i], stato: 'uguale', scelta: false };
         const l = simili[simKey(r)] || [];
-        if (l.length) return { r, stato: 'simile', con: l.shift(), scelta: false };
+        if (l.length) return { r, k: k[i], stato: 'simile', con: l.shift(), scelta: scelta(false) };
         const gemella = Number(k[i].split('#')[1]) > 1;
-        const pn = db.movimenti.filter(m => !m.eliminato && !usati.has(m.id) && !prese.has(m.id) && Math.abs(effettoSuBanca(m, banca) - r.importo) < 0.005 && Math.abs(giorni(m.data, r.data)) <= 3);
-        const x = { r, stato: gemella ? 'ripetuta' : 'nuova', scelta: true };
+        const pn = db.movimenti.filter(m => !m.eliminato && !usati.has(m.id) && !prese.has(m.id) && !rifiutati.has(k[i] + '>' + m.id) && Math.abs(effettoSuBanca(m, banca) - r.importo) < 0.005 && Math.abs(giorni(m.data, r.data)) <= 3);
+        const x = { r, k: k[i], stato: gemella ? 'ripetuta' : 'nuova', scelta: scelta(true) };
         if (pn.length === 1) { x.pn = pn[0]; prese.add(pn[0].id); }
         return x;
       });
@@ -252,7 +256,7 @@ function apriIncolla(ctx) {
         uguale: () => '<span class="pillola">già caricata</span>',
         simile: x => `<span class="pillola warn" title="${esc(x.con.descrizione)}">simile a una già caricata</span>`,
         ripetuta: () => '<span class="pillola warn">uguale a un\'altra riga incollata</span>',
-        nuova: x => x.pn ? '<span class="pillola ok">già nei movimenti: la collego</span>' : '<span class="pillola ok">nuova</span>'
+        nuova: x => x.pn ? `<span class="pillola ok" title="${esc(x.pn.descrizione)}">già nei movimenti: la collego</span><br><small class="muto">${dataIt(x.pn.data)} · ${esc(x.pn.descrizione.slice(0, 40))}</small> <button type="button" class="link" data-nopn="${esc(x.k + '>' + x.pn.id)}">non collegare</button>` : '<span class="pillola ok">nuova</span>'
       };
       $('#anteprima').innerHTML = !righe.length ? (scartate ? `<div class="spiega warn">Non riconosco nessuna riga. Controlla di aver copiato anche le colonne con le date e l'importo.</div>` : '') : `
         <div class="spiega">Riconosciute <b>${righe.length}</b> righe dal ${dataIt(date[0])} al ${dataIt(date[date.length - 1])}:
@@ -261,7 +265,8 @@ function apriIncolla(ctx) {
           <td style="width:28px">${x.stato === 'uguale' ? '' : `<input type="checkbox" data-i="${i}"${x.scelta ? ' checked' : ''} aria-label="Importa questa riga">`}</td>
           <td class="num">${dataIt(x.r.data)}</td><td>${esc(x.r.descrizione.slice(0, 44))}</td>
           <td class="num ${x.r.importo > 0 ? 'e' : 'u'}">${segno(x.r.importo)}</td><td>${STATO[x.stato](x)}</td></tr>`).join('')}</table></div>`;
-      fin.querySelectorAll('[data-i]').forEach(c => c.onchange = () => { righe[Number(c.dataset.i)].scelta = c.checked; conta(); });
+      fin.querySelectorAll('[data-i]').forEach(c => c.onchange = () => { const x = righe[Number(c.dataset.i)]; x.scelta = c.checked; spunte.set(x.k, c.checked); conta(); });
+      fin.querySelectorAll('[data-nopn]').forEach(b => b.onclick = () => { rifiutati.add(b.dataset.nopn); aggiorna(); });
       conta();
     };
     $('#testo').oninput = aggiorna;
@@ -294,13 +299,15 @@ function apriIncolla(ctx) {
 
 function apriRiga(ctx, id) {
   const { db } = ctx;
-  const r0 = db.banca.find(x => x.id === id);
+  const r0 = db.banca.find(x => x.id === id && !x.eliminato);
+  if (!r0) { ctx.avviso('Questa riga dell\'estratto non c\'è più: forse è stata eliminata.'); ctx.ridisegna(); return; }
   let modo = /^(90|92)$/.test(String(r0.causale)) || dataPos(r0) ? (db.conti.some(c => c.id === POS_TRANSITO) ? 'giro' : 'abbina') : 'voce';
   let doc = { tipo: '', file: null, allegato: '' };
   ctx.apriFinestra('<div class="modulo bk-finestra" id="bk"></div>', fin => {
     const box = fin.querySelector('#bk');
     const disegnaF = () => {
       const r = db.banca.find(x => x.id === id);
+      if (!r) { ctx.chiudiFinestra(); return; }
       const banca = contoBanca(db);
       const perId = Object.fromEntries(db.movimenti.map(m => [m.id, m]));
       const st = statoBanca(db, r, perId);
@@ -406,7 +413,7 @@ function apriRiga(ctx, id) {
       const err = t => { $('#pErr').textContent = t; };
       const leggi = (campo) => { const n = leggiImporto($(campo).value); return Number.isFinite(n) && n > 0 && n <= resto + 0.005 ? n : NaN; };
       const firma = verso === 'E' ? 1 : -1;
-      $('#chiudi').onclick = () => { ctx.chiudiFinestra(); ctx.ridisegna(); };
+      $('#chiudi').onclick = () => ctx.chiudiFinestra();
       box.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; disegnaF(); });
       const ur = $('#usaRegola');
       if (ur) ur.onclick = () => { collega(ctx, r, movimentoBanca(db, r, prossimoN(db, r), { categoria: regola.categoria, conto: regola.conto }), true); disegnaF(); };
@@ -508,17 +515,30 @@ function apriRiga(ctx, id) {
       if (tr) tr.onclick = () => {
         if (tr.dataset.conferma !== '1') { tr.dataset.conferma = '1'; tr.textContent = 'Conferma: elimina la riga'; return; }
         elimina('banca', r.id, ctx.utente.nome, `Estratto ${dataIt(r.data)} ${euro(r.importo)} ${r.descrizione.slice(0, 40)}`);
-        ctx.chiudiFinestra(); ctx.avviso('Riga dell\'estratto eliminata.'); ctx.ridisegna();
+        ctx.chiudiFinestra(); ctx.avviso('Riga dell\'estratto eliminata.');
       };
     };
+    const pid = String(db.impostazioni.ponteId || ''), chiave = ctx.modalita + '|' + pid, ora = Date.now();
+    if (palestra.chiave !== chiave) palestra = { voci: null, letto: false, chiave, quando: 0 };
+    if (incassiPal.chiave !== chiave) incassiPal = { righe: null, letto: false, chiave, quando: 0 };
+    if (ctx.modalita !== 'google' && !incassiPal.letto) incassiPal = { righe: transazioniDiProva(), letto: true, chiave, quando: ora };
     disegnaF();
-    const pid = String(db.impostazioni.ponteId || '');
-    if (ctx.modalita === 'google' && pid && !palestra.letto) {
-      leggiListinoPonte(pid).then(v => { palestra = { voci: v.length ? v : null, letto: true }; }).catch(() => { palestra = { voci: null, letto: true }; }).then(() => { if (fin.open && box.isConnected) disegnaF(); });
+    const ridisegnaSe = (prima, dopo) => { if (prima !== dopo && fin.open && box.isConnected) disegnaF(); };
+    if (ctx.modalita === 'google' && pid && ora - palestra.quando > DURATA) {
+      const prima = JSON.stringify(palestra.voci);
+      palestra.quando = ora;
+      leggiListinoPonte(pid)
+        .then(v => { if (palestra.chiave === chiave) palestra = { voci: v.length ? v : null, letto: true, chiave, quando: ora }; })
+        .catch(() => { if (palestra.chiave === chiave) palestra = { ...palestra, letto: true, quando: 0 }; })
+        .then(() => ridisegnaSe(prima, JSON.stringify(palestra.voci)));
     }
-    if (!incassiPal.letto) {
-      if (ctx.modalita !== 'google') incassiPal = { righe: transazioniDiProva(), letto: true };
-      else if (pid) leggiPonteTutto(pid).then(p => { incassiPal = { righe: p.transazioni && p.transazioni.length ? p.transazioni : p.serate, letto: true }; }).catch(() => { incassiPal = { righe: null, letto: true }; }).then(() => { if (fin.open && box.isConnected) disegnaF(); });
+    if (ctx.modalita === 'google' && pid && ora - incassiPal.quando > DURATA) {
+      const prima = JSON.stringify(incassiPal.righe);
+      incassiPal.quando = ora;
+      leggiPonteTutto(pid)
+        .then(p => { if (incassiPal.chiave === chiave) incassiPal = { righe: p.transazioni && p.transazioni.length ? p.transazioni : p.serate, letto: true, chiave, quando: ora }; })
+        .catch(() => { if (incassiPal.chiave === chiave) incassiPal = { ...incassiPal, letto: true, quando: 0 }; })
+        .then(() => ridisegnaSe(prima, JSON.stringify(incassiPal.righe)));
     }
     fin.addEventListener('close', () => ctx.ridisegna(), { once: true });
   });

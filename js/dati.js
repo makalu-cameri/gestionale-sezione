@@ -74,6 +74,8 @@ const COLONNE = {
   impostazioni: ['chiave', 'valore']
 };
 const NUMERI = new Set(['importo', 'saldoIniziale', 'contato', 'atteso']);
+const DATE = new Set(['data', 'valuta', 'scadenza', 'ricevutaIl', 'rendicontatoIl', 'dataPagamento', 'dataRegistrazione']);
+const giornoFoglio = v => new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10);
 const SI_NO = new Set(['eliminato', 'attiva']);
 const lettera = n => { let s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 const ultimaColonna = t => lettera(COLONNE[t].length - 1);
@@ -112,6 +114,7 @@ const google = {
         intest.forEach((c, j) => {
           let v = riga[j] ?? '';
           if (NUMERI.has(c)) v = Number(v) || 0;
+          else if (DATE.has(c) && typeof v === 'number' && v > 20000 && v < 80000) v = giornoFoglio(v);
           else if (SI_NO.has(c)) v = v === true || String(v).toUpperCase() === 'TRUE';
           else v = String(v);
           o[c] = v;

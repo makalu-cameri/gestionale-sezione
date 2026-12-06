@@ -1,6 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio, leggiListinoPonte, svuotaRegistro } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, attivi, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale } from '../modello.js';
+import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi } from '../modello.js';
 
 const SEZIONI = [
   ['categorie', 'Categorie e voci di bilancio'],
@@ -13,7 +13,8 @@ const SEZIONI = [
   ['dati', 'Dati e collegamento']
 ];
 let sezione = 'categorie';
-let palestra = { voci: null, letto: false, errore: false };
+const PALESTRA_VUOTA = { chiave: '', voci: null, letto: false, errore: false, inCorso: false, quando: 0 };
+let palestra = { ...PALESTRA_VUOTA };
 
 export default {
   id: 'amministrazione',
@@ -33,11 +34,54 @@ export default {
 
 const chi = ctx => ctx.utente.nome;
 const errore = ctx => e => ctx.avviso('Salvataggio non riuscito: ' + e.message);
+const elencoUsi = u => u.map(([n, uno, molti]) => `${n} ${n === 1 ? uno : molti}`).join(', ');
+const BLOCCO = '<div class="spiega warn blocco" role="alert" hidden style="margin-top:12px"></div>';
+
+function blocco(el, testo) {
+  const b = el.querySelector('.blocco'); if (!b) return;
+  b.textContent = testo; b.hidden = false;
+  b.scrollIntoView?.({ block: 'nearest' });
+}
+
+function chiediConferma(b) {
+  if (b.dataset.conferma === '1') return true;
+  b.dataset.conferma = '1'; b.classList.add('rosso'); b.textContent = 'Conferma eliminazione';
+  return false;
+}
+
+function contiPalestra(db) {
+  try { return (JSON.parse(db.impostazioni.palRegole || '{}') || {}).conto || {}; } catch (e) { return {}; }
+}
+
+function usiCategoria(db, id) {
+  return [
+    [db.movimenti.filter(m => m.categoria === id).length, 'movimento', 'movimenti'],
+    [(db.sede || []).filter(r => r.categoria === id).length, 'incasso della Serata in sede', 'incassi della Serata in sede'],
+    [(db.anticipi || []).filter(a => a.categoria === id).length, 'anticipo', 'anticipi'],
+    [listinoSede(db).filter(v => v.categoria === id).length, 'voce del listino sede', 'voci del listino sede'],
+    [regoleBanca(db).filter(g => g.categoria === id && !g.conto).length, 'regola banca', 'regole banca'],
+    [Object.values(categoriePalestra(db)).filter(x => x === id).length, 'attività della palestra', 'attività della palestra']
+  ].filter(u => u[0]);
+}
+
+function usiConto(db, id) {
+  const K = contiSede(db);
+  return [
+    [db.movimenti.filter(m => m.conto === id || m.contoDest === id).length, 'movimento', 'movimenti'],
+    [(db.conte || []).filter(c => c.conto === id).length, 'conta di cassa', 'conte di cassa'],
+    [regoleBanca(db).filter(g => g.conto === id).length, 'regola banca', 'regole banca'],
+    [METODI_SEDE.filter(m => K[m] === id).length, 'modo di pagamento della Serata in sede', 'modi di pagamento della Serata in sede'],
+    [Object.values(contiPalestra(db)).filter(x => x === id).length, 'modo di pagamento della palestra', 'modi di pagamento della palestra']
+  ].filter(u => u[0]);
+}
+
+const descrSocio = v => [(CATEGORIE_SOCIO.find(c => c.id === categoriaDi(v)) || {}).nome, (CONSEGNA[consegnaDi(v)] || {}).breve].filter(Boolean).join(', ') || 'nessuna categoria di socio';
 
 function categorie(el, ctx) {
   const { db } = ctx;
   const uso = {};
-  attivi(db).forEach(m => { uso[m.categoria] = (uso[m.categoria] || 0) + 1; });
+  db.movimenti.forEach(m => { uso[m.categoria] = (uso[m.categoria] || 0) + 1; });
+  const usi = Object.fromEntries(db.categorie.map(c => [c.id, usiCategoria(db, c.id)]));
   const opzVoci = (tipo, sel) => elencoVoci(tipo).map(v =>
     `<option value="${v.codice}" ${v.codice === sel ? 'selected' : ''}>${v.codice} · ${esc(v.nome)}</option>`).join('');
   const ordinate = [...db.categorie].sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome));
@@ -48,13 +92,14 @@ function categorie(el, ctx) {
       <tr><th style="width:30%">Nome</th><th style="width:110px">Tipo</th><th>Voce di bilancio</th><th style="width:80px">Movimenti</th><th style="width:90px">Attiva</th><th style="width:70px"></th></tr>
       ${ordinate.map(c => `<tr data-id="${esc(c.id)}" class="${c.attiva === false ? 'spenta' : ''}">
         <td><input type="text" data-campo="nome" value="${esc(c.nome)}" maxlength="80" aria-label="Nome categoria"></td>
-        <td><select data-campo="tipo" aria-label="Tipo" ${uso[c.id] ? 'disabled title="Già usata: il tipo non si cambia"' : ''}><option value="E" ${c.tipo === 'E' ? 'selected' : ''}>Entrata</option><option value="U" ${c.tipo === 'U' ? 'selected' : ''}>Uscita</option></select></td>
+        <td><select data-campo="tipo" aria-label="Tipo" ${usi[c.id].length ? 'disabled title="Già usata: il tipo non si cambia"' : ''}><option value="E" ${c.tipo === 'E' ? 'selected' : ''}>Entrata</option><option value="U" ${c.tipo === 'U' ? 'selected' : ''}>Uscita</option></select></td>
         <td><select data-campo="voce" aria-label="Voce di bilancio">${opzVoci(c.tipo, c.voce)}</select></td>
         <td class="num">${uso[c.id] || 0}</td>
         <td><input type="checkbox" data-campo="attiva" ${c.attiva !== false ? 'checked' : ''} aria-label="Attiva"></td>
-        <td>${uso[c.id] ? '' : '<button type="button" class="link" data-elimina>Elimina</button>'}</td>
+        <td><button type="button" class="link" data-elimina>Elimina</button></td>
       </tr>`).join('')}
     </table>
+    ${BLOCCO}
     <div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px">
       <button type="button" class="b" data-nuova="E">+ Categoria di entrata</button>
       <button type="button" class="b" data-nuova="U">+ Categoria di uscita</button>
@@ -80,8 +125,15 @@ function categorie(el, ctx) {
       ctx.ridisegna();
     }
     if (e.target.hasAttribute('data-elimina')) {
-      const id = e.target.closest('tr').dataset.id;
-      rimuovi('categorie', id, chi(ctx), db.categorie.find(x => x.id === id)?.nome).catch(errore(ctx));
+      const id = e.target.closest('tr').dataset.id, c = db.categorie.find(x => x.id === id);
+      if (!c) return;
+      const u = usiCategoria(db, id);
+      if (u.length) {
+        blocco(el, `«${c.nome}» non si può eliminare: la usano ${elencoUsi(u)}. ${c.attiva !== false ? 'Togli invece la spunta «Attiva»: sparisce dai nuovi inserimenti e il bilancio resta giusto.' : 'È già disattivata: non compare nei nuovi inserimenti.'}`);
+        return;
+      }
+      if (!chiediConferma(e.target)) return;
+      rimuovi('categorie', id, chi(ctx), c.nome).catch(errore(ctx));
       ctx.ridisegna();
     }
   };
@@ -90,19 +142,21 @@ function categorie(el, ctx) {
 function conti(el, ctx) {
   const { db } = ctx;
   const K = contiSede(db);
-  const uso = {};
-  attivi(db).forEach(m => { uso[m.conto] = 1; if (m.contoDest) uso[m.contoDest] = 1; });
+  const usi = Object.fromEntries(db.conti.map(c => [c.id, usiConto(db, c.id)]));
+  const banche = db.conti.filter(c => c.tipo === 'banca').length;
+  const bloccaTipo = c => usi[c.id].length ? 'disabled title="Già usato: il tipo non si cambia"' : c.tipo === 'banca' && banche === 1 ? 'disabled title="È l\'unico conto corrente"' : '';
   el.innerHTML = `
     <div class="spiega" style="margin-bottom:12px">Il saldo iniziale è quello all'inizio del primo anno registrato nel gestionale. Il conto corrente della Sezione è unico: le casse sono i contanti in sede e in palestra.</div>
     <table class="tab-dati">
       <tr><th>Nome</th><th style="width:140px">Tipo</th><th style="width:170px">Saldo iniziale (€)</th><th style="width:70px"></th></tr>
       ${db.conti.map(c => `<tr data-id="${esc(c.id)}">
         <td><input type="text" data-campo="nome" value="${esc(c.nome)}" maxlength="60" aria-label="Nome conto"></td>
-        <td><select data-campo="tipo" aria-label="Tipo"><option value="banca" ${c.tipo === 'banca' ? 'selected' : ''}>Banca</option><option value="cassa" ${c.tipo === 'cassa' ? 'selected' : ''}>Cassa</option></select></td>
+        <td><select data-campo="tipo" aria-label="Tipo" ${bloccaTipo(c)}><option value="banca" ${c.tipo === 'banca' ? 'selected' : banche ? 'disabled' : ''}>Banca</option><option value="cassa" ${c.tipo === 'cassa' ? 'selected' : ''}>Cassa</option></select></td>
         <td><input type="text" inputmode="decimal" data-campo="saldoIniziale" value="${String(c.saldoIniziale).replace('.', ',')}" aria-label="Saldo iniziale"></td>
-        <td>${uso[c.id] ? '' : '<button type="button" class="link" data-elimina>Elimina</button>'}</td>
+        <td><button type="button" class="link" data-elimina>Elimina</button></td>
       </tr>`).join('')}
     </table>
+    ${BLOCCO}
     <div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px"><button type="button" class="b" id="nuovoConto">+ Conto o cassa</button></div>
     <h2 style="font-size:16px;margin:26px 0 8px">Dove finiscono gli incassi della Serata in sede</h2>
     <div class="spiega" style="margin-bottom:12px">Per ogni modo di pagamento, il conto o la cassa su cui la Serata in sede registra l'incasso.</div>
@@ -124,8 +178,14 @@ function conti(el, ctx) {
       if (!Number.isFinite(n)) { e.target.value = String(c.saldoIniziale).replace('.', ','); ctx.avviso('Importo non valido.'); return; }
       c.saldoIniziale = n;
     } else if (campo === 'nome') { const n = e.target.value.trim(); if (!n) { e.target.value = c.nome; return; } c.nome = n; }
+    else if (campo === 'tipo') {
+      if (e.target.value === 'banca' && db.conti.some(x => x.tipo === 'banca' && x.id !== c.id)) { e.target.value = c.tipo; ctx.avviso('Il conto corrente della Sezione è uno solo.'); return; }
+      if (usiConto(db, c.id).length || (c.tipo === 'banca' && e.target.value !== 'banca')) { e.target.value = c.tipo; ctx.avviso('Il tipo di questo conto non si può cambiare.'); return; }
+      c.tipo = e.target.value;
+    }
     else c[campo] = e.target.value;
     salva('conti', c, chi(ctx), `${c.nome}: ${campo}`).catch(errore(ctx));
+    if (campo === 'tipo') { ctx.ridisegna(); return; }
     ctx.avviso(campo === 'saldoIniziale' ? `Saldo iniziale: ${euro(c.saldoIniziale)}` : 'Salvato.');
   };
   el.onclick = e => {
@@ -134,8 +194,20 @@ function conti(el, ctx) {
       ctx.ridisegna();
     }
     if (e.target.hasAttribute('data-elimina')) {
-      const id = e.target.closest('tr').dataset.id;
-      rimuovi('conti', id, chi(ctx), db.conti.find(x => x.id === id)?.nome).catch(errore(ctx));
+      const id = e.target.closest('tr').dataset.id, c = db.conti.find(x => x.id === id);
+      if (!c) return;
+      const u = usiConto(db, id);
+      const unico = c.tipo === 'banca' && db.conti.filter(x => x.tipo === 'banca').length === 1;
+      if (u.length || unico) {
+        const perche = [unico ? 'è l\'unico conto corrente della Sezione' : '', u.length ? `è in uso (${elencoUsi(u)})` : ''].filter(Boolean).join(' ed ');
+        blocco(el, `«${c.nome}» non si può eliminare: ${perche}. Un conto non si può ancora disattivare: se non serve più, rinominalo (per esempio «${c.nome} – chiuso») e portalo a saldo zero con un giroconto.`);
+        return;
+      }
+      if (!chiediConferma(e.target)) {
+        if (Number(c.saldoIniziale)) blocco(el, `Attenzione: «${c.nome}» ha un saldo iniziale di ${euro(c.saldoIniziale)}. Eliminandolo, quella cifra sparisce dai saldi.`);
+        return;
+      }
+      rimuovi('conti', id, chi(ctx), c.nome).catch(errore(ctx));
       ctx.ridisegna();
     }
   };
@@ -146,24 +218,28 @@ function listino(el, ctx) {
   const L = listinoSede(db);
   const uso = {};
   (db.sede || []).forEach(r => { uso[r.voce] = (uso[r.voce] || 0) + 1; });
-  const catE = db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
-  const opzCat = sel => `<option value="">Senza categoria</option>` + catE.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.nome)}</option>`).join('');
+  const opzCat = sel => `<option value="">Senza categoria</option>` + db.categorie.filter(c => c.tipo === 'E' && (c.attiva !== false || c.id === sel)).map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.nome)}${c.attiva === false ? ' (disattivata)' : ''}</option>`).join('');
   const pid = String(db.impostazioni.ponteId || '');
   const google = ctx.modalita === 'google';
+  const chiave = `${ctx.modalita}|${pid}`;
+  if (palestra.chiave !== chiave) palestra = { ...PALESTRA_VUOTA, chiave };
+  else if (palestra.letto && !palestra.inCorso && Date.now() - palestra.quando > 600000) palestra.letto = false;
   const catPal = categoriePalestra(db);
   const nomeCat = id => db.categorie.find(c => c.id === id)?.nome || 'Senza categoria';
-  const vociPal = palestra.voci || LISTINO_PALESTRA_BASE;
-  const aggPal = (palestra.voci || []).map(v => v.aggiornato).filter(Boolean).sort().pop() || '';
-  const statoPal = palestra.voci
-    ? `Letti dal gestionale della palestra${aggPal ? `, aggiornati il ${dataIt(aggPal)} alle ${aggPal.slice(11, 16)}` : ''}. Per cambiare un prezzo modificalo nel gestionale della palestra: qui arriva entro un'ora.`
-    : !google ? 'In modalità prova il gestionale della palestra non viene letto: questi sono i prezzi di base.'
+  const vociPal = (google && palestra.voci) || LISTINO_PALESTRA_BASE;
+  const aggPal = (google && palestra.voci || []).map(v => v.aggiornato).filter(Boolean).sort().pop() || '';
+  const statoPal = !google ? 'In modalità prova il gestionale della palestra non viene letto: questi sono i prezzi di base.'
+    : palestra.voci ? `Letti dal gestionale della palestra${aggPal ? `, aggiornati il ${dataIt(aggPal)} alle ${aggPal.slice(11, 16)}` : ''}. Per cambiare un prezzo modificalo nel gestionale della palestra: qui arriva entro un'ora.`
     : !pid ? 'Il ponte con la palestra non è collegato: questi sono i prezzi di base.'
     : !palestra.letto ? 'Lettura dal gestionale della palestra in corso…'
-    : 'Non riesco a leggere i prezzi dal gestionale della palestra: questi sono i prezzi di base.';
+    : palestra.errore ? 'Non riesco a leggere i prezzi dal gestionale della palestra: questi sono i prezzi di base.'
+    : 'Il gestionale della palestra non ha ancora pubblicato il listino: questi sono i prezzi di base.';
+  const avvisoPal = google && !palestra.voci && (palestra.letto || !pid);
   el.innerHTML = `
     <h2 style="font-size:16px;margin:0 0 8px">Listino sede</h2>
     <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite, donazioni).
-      Le modifiche valgono per le registrazioni nuove: quelle già fatte restano come sono.</div>
+      Le modifiche valgono per le registrazioni nuove: quelle già fatte restano come sono.
+      Attenzione al nome delle quote: Soci e quote riconosce ordinari, familiari, giovani, juniores e nuove iscrizioni anche dal nome.</div>
     <table class="tab-dati">
       <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria nei movimenti</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:70px"></th></tr>
       ${L.map(v => `<tr data-id="${esc(v.id)}" class="${v.attiva === false ? 'spenta' : ''}">
@@ -172,20 +248,25 @@ function listino(el, ctx) {
         <td><select data-campo="categoria" aria-label="Categoria">${opzCat(v.categoria)}</select></td>
         <td class="num">${uso[v.id] || 0}</td>
         <td><input type="checkbox" data-campo="attiva" ${v.attiva !== false ? 'checked' : ''} aria-label="Attiva"></td>
-        <td>${uso[v.id] ? '' : '<button type="button" class="link" data-elimina>Elimina</button>'}</td>
+        <td><button type="button" class="link" data-elimina>Elimina</button></td>
       </tr>`).join('')}
     </table>
+    ${BLOCCO}
     <div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px"><button type="button" class="b" id="nuovaVoce">+ Voce</button></div>
     <h2 style="font-size:16px;margin:26px 0 8px">Listino palestra</h2>
-    <div class="spiega${google && !palestra.voci && (palestra.letto || !pid) ? ' warn' : ''}" style="margin-bottom:12px">${esc(statoPal)}</div>
+    <div class="spiega${avvisoPal ? ' warn' : ''}" style="margin-bottom:12px">${esc(statoPal)}${avvisoPal && pid ? ' <button type="button" class="link" id="rileggiPal">Riprova</button>' : ''}</div>
     <table class="tab-dati" style="max-width:760px">
       <tr><th style="width:42%">Voce</th><th style="width:110px">Prezzo</th><th>Attività</th><th>Categoria nei movimenti</th></tr>
       ${vociPal.map(v => `<tr><td>${esc(v.nome)}</td><td class="num">${euro(v.prezzo)}</td><td>${esc(v.attivita)}</td><td>${esc(nomeCat(catPal[v.attivita]))}</td></tr>`).join('')}
     </table>`;
-  if (google && pid && !palestra.letto) {
-    leggiListinoPonte(pid).then(v => { palestra = { voci: v.length ? v : null, letto: true, errore: false }; })
-      .catch(() => { palestra = { voci: null, letto: true, errore: true }; })
-      .then(() => { if (sezione === 'listino' && el.isConnected) ctx.ridisegna(); });
+  if (google && pid && !palestra.letto && !palestra.inCorso) {
+    palestra.inCorso = true;
+    leggiListinoPonte(pid).then(v => ({ voci: v.length ? v : null, errore: false }), () => ({ voci: null, errore: true }))
+      .then(r => {
+        if (palestra.chiave !== chiave) return;
+        Object.assign(palestra, r, { letto: true, inCorso: false, quando: Date.now() });
+        if (sezione === 'listino' && document.querySelector('.schede-int [data-s="listino"][aria-selected="true"]')) ctx.ridisegna();
+      });
   }
   const salvaL = (descr, ridisegna) => {
     salvaImpostazioni({ sedeListino: JSON.stringify(L) }, chi(ctx)).catch(errore(ctx));
@@ -194,9 +275,17 @@ function listino(el, ctx) {
   el.onchange = e => {
     const tr = e.target.closest('tr[data-id]'); if (!tr) return;
     const v = L.find(x => x.id === tr.dataset.id), campo = e.target.dataset.campo;
+    if (!v) return;
     if (campo === 'attiva') { v.attiva = e.target.checked; salvaL('', true); return; }
-    if (campo === 'nome') { const n = e.target.value.trim(); if (!n) { e.target.value = v.nome; return; } v.nome = n; }
-    else if (campo === 'prezzo') {
+    if (campo === 'nome') {
+      const n = e.target.value.trim(); if (!n) { e.target.value = v.nome; return; }
+      const prima = descrSocio(v);
+      v.nome = n;
+      salvaL('Salvato.');
+      if (descrSocio(v) !== prima) blocco(el, `Attenzione: con il nuovo nome Soci e quote conta «${n}» in modo diverso (prima: ${prima}; ora: ${descrSocio(v)}). Se non era voluto, rimetti il nome di prima.`);
+      return;
+    }
+    if (campo === 'prezzo') {
       const t = e.target.value.trim(), n = t ? leggiImporto(t) : 0;
       if (!Number.isFinite(n) || n < 0) { e.target.value = v.prezzo ? String(v.prezzo).replace('.', ',') : ''; ctx.avviso('Prezzo non valido.'); return; }
       v.prezzo = n;
@@ -204,10 +293,21 @@ function listino(el, ctx) {
     salvaL(campo === 'prezzo' ? `${v.nome}: ${v.prezzo ? euro(v.prezzo) : 'importo libero'}` : 'Salvato.');
   };
   el.onclick = e => {
+    if (e.target.id === 'rileggiPal') { palestra = { ...PALESTRA_VUOTA, chiave }; ctx.ridisegna(); return; }
     if (e.target.id === 'nuovaVoce') { L.push({ id: nuovoId('l'), nome: 'Nuova voce', prezzo: 0, categoria: '', attiva: true }); salvaL('', true); }
     if (e.target.hasAttribute('data-elimina')) {
-      const i = L.findIndex(x => x.id === e.target.closest('tr').dataset.id);
-      if (i >= 0) { L.splice(i, 1); salvaL('', true); }
+      const id = e.target.closest('tr').dataset.id, i = L.findIndex(x => x.id === id);
+      if (i < 0) return;
+      if (uso[id]) {
+        blocco(el, `«${L[i].nome}» non si può eliminare: la usano ${elencoUsi([[uso[id], 'incasso della Serata in sede', 'incassi della Serata in sede']])}. ${L[i].attiva !== false ? 'Togli invece la spunta «Attiva»: sparisce dalla Serata in sede e gli incassi già fatti restano.' : 'È già disattivata: non compare nella Serata in sede.'}`);
+        return;
+      }
+      if (!chiediConferma(e.target)) return;
+      L.splice(i, 1);
+      const Q = quoteCentrale(db), conQuota = id in Q;
+      delete Q[id];
+      salvaImpostazioni(conQuota ? { sedeListino: JSON.stringify(L), quoteCentrale: JSON.stringify(Q) } : { sedeListino: JSON.stringify(L) }, chi(ctx)).catch(errore(ctx));
+      ctx.ridisegna();
     }
   };
 }
@@ -243,9 +343,9 @@ function centrale(el, ctx) {
 function regole(el, ctx) {
   const { db } = ctx;
   const R = regoleBanca(db);
-  const ordinate = [...db.categorie].filter(c => c.attiva !== false).sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome));
+  const ordinate = [...db.categorie].sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome));
   const opz = g => `<option value="">Scegli…</option>
-    <optgroup label="Entrata o uscita">${ordinate.map(c => `<option value="cat:${esc(c.id)}"${g.categoria === c.id && !g.conto ? ' selected' : ''}>${c.tipo === 'E' ? '+ ' : '− '}${esc(c.nome)}</option>`).join('')}</optgroup>
+    <optgroup label="Entrata o uscita">${ordinate.filter(c => c.attiva !== false || (g.categoria === c.id && !g.conto)).map(c => `<option value="cat:${esc(c.id)}"${g.categoria === c.id && !g.conto ? ' selected' : ''}>${c.tipo === 'E' ? '+ ' : '− '}${esc(c.nome)}${c.attiva === false ? ' (disattivata)' : ''}</option>`).join('')}</optgroup>
     <optgroup label="Giroconto con">${db.conti.filter(c => c.tipo !== 'banca').map(c => `<option value="conto:${esc(c.id)}"${g.conto === c.id ? ' selected' : ''}>↔ Giroconto con ${esc(c.nome)}</option>`).join('')}</optgroup>`;
   el.innerHTML = `
     <div class="spiega" style="margin-bottom:12px">Quando incolli l'estratto conto, le righe che corrispondono a una regola si sistemano da sole.
@@ -267,6 +367,7 @@ function regole(el, ctx) {
   el.onchange = e => {
     const tr = e.target.closest('tr[data-id]'); if (!tr) return;
     const g = R.find(x => x.id === tr.dataset.id), campo = e.target.dataset.campo;
+    if (!g) return;
     if (campo === 'azione') {
       const [k, v] = e.target.value.split(':');
       g.categoria = k === 'cat' ? v : ''; g.conto = k === 'conto' ? v : '';
@@ -277,7 +378,8 @@ function regole(el, ctx) {
     if (e.target.id === 'nuovaRegola') { R.push({ id: nuovoId('rb'), causale: '', testo: '', categoria: '', conto: '' }); salvaR('', true); }
     if (e.target.hasAttribute('data-elimina')) {
       const i = R.findIndex(x => x.id === e.target.closest('tr').dataset.id);
-      if (i >= 0) { R.splice(i, 1); salvaR('', true); }
+      if (i < 0 || !chiediConferma(e.target)) return;
+      R.splice(i, 1); salvaR('', true);
     }
   };
 }
@@ -297,10 +399,18 @@ function esercizio(el, ctx) {
       <label class="campo">Modello di rendiconto<select id="eMod"><option value="D" ${imp.modello !== 'E' ? 'selected' : ''}>Modello D (per cassa)</option><option value="E" ${imp.modello === 'E' ? 'selected' : ''}>Modello E aggregato (in valutazione)</option></select></label>
     </div>
     <div class="spiega">Il Modello E aggregato vale per gli enti con entrate sotto i 60.000 €: è da confermare con il commercialista. Per ora il bilancio usa sempre lo schema del Modello D.</div>
-    <div class="riga-bottoni"><span></span><button class="b b-pri">Salva</button></div></form>`;
+    <div class="riga-bottoni"><div class="err" id="eErr" role="alert"></div><button class="b b-pri">Salva</button></div></form>`;
   el.querySelector('#fEs').onsubmit = e => {
     e.preventDefault();
-    salvaImpostazioni({ nomeSezione: el.querySelector('#eNome').value.trim(), cfSezione: el.querySelector('#eCf').value.trim().toUpperCase(), runts: el.querySelector('#eRunts').value.trim(), sedeSezione: el.querySelector('#eSede').value.trim(), firmaRicevute: el.querySelector('#eFirma').value.trim(), annoCorrente: Number(el.querySelector('#eAnno').value), modello: el.querySelector('#eMod').value }, chi(ctx)).catch(errore(ctx));
+    const err = el.querySelector('#eErr');
+    const nome = el.querySelector('#eNome').value.trim();
+    const cf = el.querySelector('#eCf').value.replace(/\s+/g, '').toUpperCase();
+    const anno = Number(el.querySelector('#eAnno').value);
+    if (!nome) { err.textContent = 'Scrivi il nome dell\'ente: compare sul rendiconto e sulle ricevute.'; return; }
+    if (cf && !/^(\d{11}|[A-Z0-9]{16})$/.test(cf)) { err.textContent = 'Il codice fiscale dell\'ente ha 11 cifre (o 16 caratteri): controllalo.'; return; }
+    if (!Number.isInteger(anno) || anno < 2000 || anno > 2100) { err.textContent = 'Scrivi un esercizio valido, per esempio ' + new Date().getFullYear() + '.'; return; }
+    err.textContent = '';
+    salvaImpostazioni({ nomeSezione: nome, cfSezione: cf, runts: el.querySelector('#eRunts').value.trim(), sedeSezione: el.querySelector('#eSede').value.trim(), firmaRicevute: el.querySelector('#eFirma').value.trim(), annoCorrente: anno, modello: el.querySelector('#eMod').value }, chi(ctx)).catch(errore(ctx));
     ctx.disegnaAnni?.();
     ctx.avviso('Impostazioni salvate.');
   };
@@ -308,12 +418,15 @@ function esercizio(el, ctx) {
 
 function registro(el, ctx) {
   const voci = ctx.db.registro.slice(0, 300);
+  let svuotato = null;
+  try { svuotato = JSON.parse(ctx.db.impostazioni.registroSvuotato || 'null'); } catch (e) { svuotato = null; }
   const fmt = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }); };
   el.innerHTML = `<div class="spiega" style="margin-bottom:12px">Ogni inserimento, modifica ed eliminazione fatta dall'app viene annotata qui (ultime 300).
     Le modifiche fatte aprendo direttamente il foglio Google non passano di qui: per quelle resta la cronologia delle versioni di Google.</div>
     ${voci.length ? `<table class="tab-dati"><tr><th style="width:140px">Quando</th><th style="width:170px">Chi</th><th style="width:110px">Azione</th><th style="width:110px">Cosa</th><th>Dettaglio</th></tr>
     ${voci.map(r => `<tr><td class="num">${fmt(r.quando)}</td><td>${esc(r.chi)}</td><td>${esc(r.azione)}</td><td>${esc(r.tabella)}</td><td>${esc(r.dettaglio)}</td></tr>`).join('')}</table>`
     : '<div class="vuoto">Ancora nessuna modifica registrata. Prova a inserire un movimento.</div>'}
+    ${svuotato && svuotato.quando ? `<p class="muto" style="margin:10px 0 0">Ultimo svuotamento del registro: ${fmt(svuotato.quando)}${svuotato.chi ? ` da ${esc(svuotato.chi)}` : ''}${svuotato.voci ? ` (${esc(svuotato.voci)} voci tolte)` : ''}.</p>` : ''}
     ${ctx.db.registro.length ? `<div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px">
       <button type="button" class="b" id="svuotaReg">Svuota il registro (${ctx.db.registro.length} ${ctx.db.registro.length === 1 ? 'voce' : 'voci'})</button>
       <span class="muto" id="svuotaSpiega" hidden>Le voci spariscono dall'app e dal foglio: non si possono recuperare dall'app, solo dalla cronologia delle versioni di Google.</span></div>` : ''}`;
@@ -324,7 +437,9 @@ function registro(el, ctx) {
       el.querySelector('#svuotaSpiega').hidden = false;
       return;
     }
+    const tolte = ctx.db.registro.length;
     svuotaRegistro();
+    salvaImpostazioni({ registroSvuotato: JSON.stringify({ quando: new Date().toISOString(), chi: chi(ctx), voci: tolte }) }, chi(ctx)).catch(errore(ctx));
     ctx.avviso('Registro modifiche svuotato.');
     ctx.ridisegna();
   };
@@ -345,7 +460,7 @@ function dati(el, ctx) {
       <div id="accessi">${google ? '<span class="muto">Controllo in corso…</span>' : '<span class="muto">Disponibile con i dati veri.</span>'}</div></div>
     <div class="carta"><h2>Copia di sicurezza</h2>
       <p class="muto" style="margin-top:0">Scarica tutti i dati in un unico file. Serve come copia di sicurezza e per un eventuale trasloco su un altro account.
-      Il file contiene dati: conservalo in un posto sicuro.</p>
+      Il file contiene nomi, importi e indirizzi email: conservalo in un posto sicuro e non inoltrarlo.</p>
       <button class="b" id="esporta" type="button">Scarica tutti i dati</button></div>
     ${google ? '' : `<div class="carta"><h2>Dati di prova</h2>
       <p class="muto" style="margin-top:0">Cancella le modifiche fatte durante le prove e rigenera i dati inventati iniziali.</p>
@@ -373,6 +488,8 @@ async function controllaAccessi(box) {
   } catch (e) {
     box.innerHTML = /Drive API|drive\.googleapis|not been used|disabled/i.test(e.message)
       ? '<span class="muto">Per vedere l\'elenco va attivata la <b>Google Drive API</b> nel progetto Google Cloud.</span>'
+      : e.status === 404 || e.status === 403 || /not found|insufficient/i.test(e.message)
+      ? '<div class="spiega warn">Il gestionale non può leggere chi ha accesso a questo foglio (succede se il foglio non è stato creato dall\'app). Controlla a mano: apri il foglio, premi Condividi e verifica che sia "Con restrizioni".</div>'
       : `<span class="muto">Elenco non disponibile: ${esc(e.message)}</span>`;
   }
 }

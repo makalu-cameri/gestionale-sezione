@@ -1,11 +1,15 @@
 import { salva, elimina } from '../dati.js';
-import { attivi, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, oggi, leggiImporto, valore } from '../modello.js';
+import { attivi, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore } from '../modello.js';
 import { origine } from '../origine.js';
 
 const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '' };
 let f = { ...VUOTO };
 let ord = 'data', verso = -1;
 let righe = [];
+let ridimensiona = null;
+const oggiQui = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const fuoriBilancio = (m, cat) => m.tipo !== 'G' && !cat[m.categoria]?.voce;
+const giorno = m => String(m.data || '');
 
 export default {
   id: 'prima-nota',
@@ -32,7 +36,7 @@ export default {
         <select id="fCat" aria-label="Categoria"><option value="">Tutte le categorie</option>${opzCat}</select>
         <select id="fMese" aria-label="Mese"><option value="">Tutto l'anno</option>${MESI.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('')}</select>
         <button type="button" class="chip" id="fDoc" aria-pressed="false">Senza documento</button>
-        <button type="button" class="chip" id="fSenzaCat" aria-pressed="false">Senza categoria</button>
+        <button type="button" class="chip" id="fSenzaCat" aria-pressed="false" title="Senza categoria, o con una categoria senza voce di bilancio">Fuori dal bilancio</button>
         <span id="fVoce"></span>
         <button type="button" class="link" id="azzera">Azzera filtri</button>
       </div>
@@ -80,7 +84,13 @@ export default {
       const r = e.target.closest('.riga'); if (!r) return;
       apri(ctx, db.movimenti.find(m => m.id === r.dataset.id));
     };
-    window.onresize = () => disegnaRighe(el, ctx, true);
+    if (ridimensiona) window.removeEventListener('resize', ridimensiona);
+    const suResize = () => {
+      if (ridimensiona !== suResize || !el.querySelector('#finestraRighe')) { window.removeEventListener('resize', suResize); if (ridimensiona === suResize) ridimensiona = null; return; }
+      disegnaRighe(el, ctx, true);
+    };
+    ridimensiona = suResize;
+    window.addEventListener('resize', suResize);
     aggiorna();
   }
 };
@@ -90,30 +100,36 @@ function calcola(ctx) {
   const cat = Object.fromEntries(db.categorie.map(c => [c.id, c]));
   const q = f.q.trim().toLowerCase();
   righe = attivi(db).filter(m => {
-    if (!m.data.startsWith(String(anno))) return false;
+    if (!giorno(m).startsWith(String(anno))) return false;
     if (f.tipo && m.tipo !== f.tipo) return false;
     if (f.conto && m.conto !== f.conto && m.contoDest !== f.conto) return false;
     if (f.categoria && m.categoria !== f.categoria) return false;
-    if (f.mese && m.data.slice(5, 7) !== f.mese) return false;
+    if (f.mese && giorno(m).slice(5, 7) !== f.mese) return false;
     if (f.senzaDoc && !senzaDocumento(m)) return false;
-    if (f.senzaCat && !(m.tipo !== 'G' && !m.categoria)) return false;
+    if (f.senzaCat && !fuoriBilancio(m, cat)) return false;
     if (f.voce && (cat[m.categoria]?.voce !== f.voce)) return false;
     if (q && !(`${m.descrizione} ${m.documento} ${m.nota} ${cat[m.categoria]?.nome || ''}`.toLowerCase().includes(q))) return false;
     return true;
   });
   const chiave = {
-    data: m => m.data, importo: m => valore(m) || m.importo, descrizione: m => m.descrizione.toLowerCase(),
+    data: giorno, importo: m => valore(m), descrizione: m => String(m.descrizione || '').toLowerCase(),
     categoria: m => (cat[m.categoria]?.nome || '').toLowerCase()
   }[ord];
-  righe.sort((a, b) => { const x = chiave(a), y = chiave(b); return (x < y ? -1 : x > y ? 1 : 0) * verso; });
+  const confronta = (x, y) => x < y ? -1 : x > y ? 1 : 0;
+  righe.sort((a, b) => confronta(chiave(a), chiave(b)) * verso || (ord === 'data' ? 0 : confronta(giorno(b), giorno(a))));
 }
 
 function disegnaTotali(el) {
-  let e = 0, u = 0;
-  for (const m of righe) { if (m.tipo === 'E') e += m.importo; else if (m.tipo === 'U') u += m.importo; }
+  let e = 0, u = 0, g = 0, nG = 0;
+  for (const m of righe) {
+    if (m.tipo === 'E') e += m.importo;
+    else if (m.tipo === 'U') u += m.importo;
+    else if (m.tipo === 'G' && f.conto && m.conto !== m.contoDest) { nG++; g += m.contoDest === f.conto ? m.importo : -m.importo; }
+  }
   el.querySelector('#totali').innerHTML =
     `<span><b>${righe.length}</b> movimenti</span><span>Entrate <b class="num e">${euro(e)}</b></span>
-     <span>Uscite <b class="num u">${euro(u)}</b></span><span>Differenza <b class="num">${euro(e - u)}</b></span>`;
+     <span>Uscite <b class="num u">${euro(u)}</b></span><span>Differenza <b class="num">${euro(e - u)}</b></span>
+     ${nG ? `<span title="Entrate meno uscite, più i giroconti da e verso questo conto">Giroconti <b class="num">${euro(g)}</b> · Variazione del conto <b class="num">${euro(e - u + g)}</b></span>` : ''}`;
 }
 
 function disegnaRighe(el, ctx, daCapo) {
@@ -124,6 +140,7 @@ function disegnaRighe(el, ctx, daCapo) {
   const da = Math.max(0, Math.floor(sc.scrollTop / rh) - 8);
   const a = Math.min(righe.length, Math.ceil((sc.scrollTop + sc.clientHeight) / rh) + 8);
   const cat = Object.fromEntries(ctx.db.categorie.map(c => [c.id, c.nome]));
+  const catInt = Object.fromEntries(ctx.db.categorie.map(c => [c.id, c]));
   const conto = Object.fromEntries(ctx.db.conti.map(c => [c.id, c.nome]));
   const fr = el.querySelector('#finestraRighe');
   fr.style.transform = `translateY(${da * rh}px)`;
@@ -131,17 +148,17 @@ function disegnaRighe(el, ctx, daCapo) {
   let html = '';
   for (let i = da; i < a; i++) {
     const m = righe[i];
-    const manca = senzaDocumento(m) || (m.tipo !== 'G' && !m.categoria);
+    const manca = senzaDocumento(m) || fuoriBilancio(m, catInt);
     const nomeCat = m.tipo === 'G' ? 'Giroconto' : (cat[m.categoria] || 'Senza categoria');
     const nomeConto = m.tipo === 'G' ? `${conto[m.conto] || ''} → ${conto[m.contoDest] || ''}` : (conto[m.conto] || '');
     const imp = m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m));
     html += `<button type="button" class="riga" data-id="${esc(m.id)}">
-      <span class="dt num">${dataIt(m.data)}</span>
-      <span class="ds"><b>${esc(m.descrizione)}</b><small class="mobile">${dataIt(m.data)} · ${esc(nomeCat)}</small>${m.documento ? `<small class="dt">${esc(m.documento)}</small>` : ''}</span>
+      <span class="dt num">${esc(dataIt(giorno(m)))}</span>
+      <span class="ds"><b>${esc(m.descrizione)}</b><small class="mobile">${esc(dataIt(giorno(m)))} · ${esc(nomeCat)}</small>${m.documento ? `<small class="dt">${esc(m.documento)}</small>` : ''}</span>
       <span class="ct">${esc(nomeCat)}</span>
       <span class="cn ct">${esc(nomeConto)}</span>
       <span class="imp num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${imp}</span>
-      <span class="pt ${manca ? 'warn' : ''}" title="${manca ? 'Manca documento o categoria' : ''}"></span>
+      <span class="pt ${manca ? 'warn' : ''}" title="${manca ? 'Manca il documento, oppure il movimento resta fuori dal bilancio' : ''}"></span>
     </button>`;
   }
   fr.innerHTML = html;
@@ -150,7 +167,7 @@ function disegnaRighe(el, ctx, daCapo) {
 function apri(ctx, m) {
   const { db } = ctx;
   const nuovo = !m;
-  const mov = m ? { ...m } : { tipo: 'U', data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', conto: db.conti[0]?.id || '', contoDest: '', documento: '', nota: '' };
+  const mov = m ? { ...m } : { tipo: 'U', data: oggiQui().startsWith(String(ctx.anno)) ? oggiQui() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', conto: db.conti[0]?.id || '', contoDest: '', documento: '', nota: '' };
   const o = origine(db, m);
   const puoModificare = (nuovo ? ctx.puo('scrivi') : ctx.puo('modifica', m)) && !(o && o.soloLettura);
   const dis = puoModificare ? '' : 'disabled';
@@ -204,7 +221,9 @@ function apri(ctx, m) {
     const aggiornaVoce = () => {
       if (tipo === 'G') { $('#mVoce').textContent = 'Giroconto tra conti della Sezione: non entra nel bilancio.'; return; }
       const c = db.categorie.find(x => x.id === $('#mCat').value);
-      $('#mVoce').innerHTML = c ? `Nel bilancio finisce in <b>${esc(c.voce)}</b> · ${esc(nomeVoce(c.voce))}` : 'Senza categoria il movimento resta fuori dal bilancio.';
+      $('#mVoce').innerHTML = !c ? 'Senza categoria il movimento resta fuori dal bilancio.'
+        : !c.voce ? 'Questa categoria non ha una voce di bilancio: il movimento resta fuori dal bilancio. Si sistema in Amministrazione.'
+        : `Nel bilancio finisce in <b>${esc(c.voce)}</b> · ${esc(nomeVoce(c.voce))}`;
     };
     fin.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tipo = b.dataset.t; aggiornaTipo(); });
     $('#mCat').onchange = aggiornaVoce;
@@ -216,7 +235,12 @@ function apri(ctx, m) {
 
     const el = $('#mElimina');
     if (el) el.onclick = () => {
-      if (el.dataset.conferma !== '1') { el.dataset.conferma = '1'; el.textContent = 'Conferma eliminazione'; return; }
+      if (el.dataset.conferma !== '1') {
+        el.dataset.conferma = '1'; el.textContent = 'Conferma eliminazione';
+        const legati = (db.contributi || []).filter(c => !c.eliminato && (c.movimento === m.id || String(c.spese || '').split(',').includes(m.id)));
+        if (legati.length) $('#mErr').textContent = `Attenzione: è collegato a ${legati.length === 1 ? 'un contributo' : legati.length + ' contributi'} in Contributi (${legati.map(c => c.da || 'senza nome').join(', ')}). Se lo elimini, controlla poi quella pagina.`;
+        return;
+      }
       elimina('movimenti', m.id, ctx.utente.nome, `${m.descrizione} ${euro(m.importo)}`).catch(e => ctx.avviso('Errore: ' + e.message));
       ctx.chiudiFinestra(); ctx.avviso('Movimento eliminato (resta nel registro modifiche).'); ctx.ridisegna();
     };

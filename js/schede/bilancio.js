@@ -1,4 +1,4 @@
-import { AREE, VOCI, rendiconto, saldi, euro, esc } from '../modello.js';
+import { AREE, VOCI, rendiconto, saldi, valore, nomeVoce, euro, esc } from '../modello.js';
 
 export default {
   id: 'bilancio',
@@ -8,6 +8,10 @@ export default {
     const prec = anno - 1;
     const r = rendiconto(db, anno), p = rendiconto(db, prec);
     const v = (rr, cod) => rr.perVoce[cod] || 0;
+    let negative = 0;
+    const cifra = n => n < 0
+      ? `<td class="v num warn-testo" title="Cifra negativa: rimborsi o storni registrati in questa voce superano gli importi">${euro(n)}</td>`
+      : `<td class="v num">${euro(n)}</td>`;
 
     azioni.innerHTML = '<button class="b" type="button" id="stampa">Stampa o salva PDF</button>';
     azioni.querySelector('#stampa').onclick = () => window.print();
@@ -19,8 +23,9 @@ export default {
         const righe = VOCI[a][tipo].map((nome, i) => {
           const cod = `${a}.${tipo}.${i + 1}`, x = v(r, cod), y = v(p, cod);
           ta += x; tp += y;
+          if (x < 0 || y < 0) negative++;
           return `<tr class="${x || y ? '' : 'zero'}"><td>${i + 1}) ${x ? `<a class="voce-link" href="#/prima-nota" data-voce="${cod}">${esc(nome)}</a>` : esc(nome)}</td>
-            <td class="v num">${euro(x)}</td><td class="v num">${euro(y)}</td></tr>`;
+            ${cifra(x)}${cifra(y)}</tr>`;
         }).join('');
         return { html: righe, ta, tp };
       };
@@ -40,6 +45,19 @@ export default {
     const sFine = saldi(db, `${anno}-12-31`), sFineP = saldi(db, `${prec}-12-31`);
     const somma = (s, tipo) => db.conti.filter(c => c.tipo === tipo).reduce((t, c) => t + (s[c.id] || 0), 0);
     const senza = r.senzaVoce.length;
+    const cbFine = somma(sFine, 'cassa') + somma(sFine, 'banca'), cbFineP = somma(sFineP, 'cassa') + somma(sFineP, 'banca');
+    const esclusi = r.senzaVoce.reduce((t, m) => t + valore(m), 0);
+    const avanzo = totEa - totUa, avanzoP = totEp - totUp;
+    const atteso = cbFineP + avanzo + esclusi, scarto = Math.round((cbFine - atteso) * 100) / 100;
+    const fuoriSchema = Object.keys(r.perVoce).filter(c => !nomeVoce(c) && r.perVoce[c]).length;
+    const quadra = Math.abs(scarto) <= 0.01;
+    const controllo = `<div class="spiega${quadra ? '' : ' warn'} no-stampa" style="margin:0 16px 12px">
+      <b>Controllo di quadratura ${quadra ? 'superato' : 'non superato'}.</b>
+      Cassa e banca al 31/12/${prec} ${euro(cbFineP)} + avanzo/disavanzo ${euro(avanzo)} + movimenti esclusi dal rendiconto ${euro(esclusi)}
+      = ${euro(atteso)}; cassa e banca al 31/12/${anno} ${euro(cbFine)}.
+      ${quadra ? '' : `<br>Differenza: <b>${euro(scarto)}</b>. Possibili cause: ${fuoriSchema ? `${fuoriSchema} voci delle categorie non esistono nello schema del Modello D; ` : ''}movimenti o giroconti su conti eliminati o mancanti;
+        saldi iniziali dei conti (Amministrazione › Conti) da ricontrollare.`}
+    </div>`;
 
     el.innerHTML = `<div class="bil">
       <div class="spiega warn no-stampa">Bozza calcolata dai movimenti. Le voci seguono lo schema del Modello D
@@ -47,6 +65,8 @@ export default {
         e si cambia in Amministrazione › Categorie.</div>
       ${senza ? `<div class="spiega warn no-stampa">${senza} movimenti del ${anno} non hanno una categoria e sono esclusi dal rendiconto.
         <button class="link" id="vediSenza">Sistemali nei movimenti</button></div>` : ''}
+      ${negative ? `<div class="spiega warn no-stampa">${negative === 1 ? 'Una voce ha' : `${negative} voci hanno`} una cifra negativa (in arancione): i rimborsi o gli storni registrati con quella categoria superano gli importi.
+        Clicca la voce per controllare i movimenti.</div>` : ''}
       <div class="carta" style="padding:12px 16px">
         <b>${esc(db.impostazioni.nomeSezione || 'Sezione')}</b> · Rendiconto per cassa dell'esercizio ${anno}
       </div>
@@ -57,14 +77,18 @@ export default {
           <tr><th>Voce</th><th>${anno}</th><th>${prec}</th></tr>
           <tr><td>Totale uscite della gestione</td><td class="v num">${euro(totUa)}</td><td class="v num">${euro(totUp)}</td></tr>
           <tr><td>Totale entrate della gestione</td><td class="v num">${euro(totEa)}</td><td class="v num">${euro(totEp)}</td></tr>
-          <tr class="tot"><td>Avanzo/disavanzo d'esercizio prima di investimenti e disinvestimenti patrimoniali, e imposte</td><td class="v num">${euro(totEa - totUa)}</td><td class="v num">${euro(totEp - totUp)}</td></tr>
+          <tr class="tot"><td>Avanzo/disavanzo d'esercizio prima di investimenti e disinvestimenti patrimoniali, e imposte</td><td class="v num">${euro(avanzo)}</td><td class="v num">${euro(avanzoP)}</td></tr>
           <tr><td>Imposte</td><td class="v num muto">–</td><td class="v num muto">–</td></tr>
           <tr><td>Investimenti/disinvestimenti patrimoniali e finanziamenti</td><td class="v num muto">–</td><td class="v num muto">–</td></tr>
-          <tr class="tot"><td>Cassa e banca al 31/12</td><td class="v num">${euro(somma(sFine, 'cassa') + somma(sFine, 'banca'))}</td><td class="v num">${euro(somma(sFineP, 'cassa') + somma(sFineP, 'banca'))}</td></tr>
+          <tr class="tot"><td>Avanzo/disavanzo complessivo</td><td class="v num">${euro(avanzo)}</td><td class="v num">${euro(avanzoP)}</td></tr>
+          <tr class="tot"><td>Cassa e banca al 31/12</td><td class="v num">${euro(cbFine)}</td><td class="v num">${euro(cbFineP)}</td></tr>
           <tr><td style="padding-left:24px">Cassa</td><td class="v num">${euro(somma(sFine, 'cassa'))}</td><td class="v num">${euro(somma(sFineP, 'cassa'))}</td></tr>
           <tr><td style="padding-left:24px">Depositi bancari e postali</td><td class="v num">${euro(somma(sFine, 'banca'))}</td><td class="v num">${euro(somma(sFineP, 'banca'))}</td></tr>
+          <tr><td>Costi e proventi figurativi</td><td class="v num muto">–</td><td class="v num muto">–</td></tr>
         </table>
-        <p class="muto no-stampa" style="padding:0 16px 12px;font-size:13px">Imposte, investimenti e costi/proventi figurativi saranno gestiti quando avremo i vostri bilanci passati come riferimento.</p>
+        <p class="muto no-stampa" style="padding:10px 16px 12px;font-size:13px">Imposte, investimenti, disinvestimenti, finanziamenti e costi/proventi figurativi non sono ancora gestiti: per ora valgono zero,
+          quindi l'avanzo/disavanzo complessivo coincide con quello della gestione. Li aggiungeremo quando avremo i vostri bilanci passati come riferimento.</p>
+        ${controllo}
       </section>
     </div>`;
 

@@ -7,11 +7,12 @@ const ANTICIPATA = '__socio';
 let q = '', senzaDoc = false;
 
 const nomeDoc = t => (TIPI_DOC.find(x => x[0] === t) || [, ''])[1];
+window.addEventListener('hashchange', () => { if (location.hash !== '#/spese') { q = ''; senzaDoc = false; } });
 
 function doc(r) {
   if (r.allegato) {
     const url = linkDocumento(r.allegato);
-    return url ? `<a class="sp-clip" href="${esc(url)}" target="_blank" rel="noopener" title="Apri il documento" data-ferma>📎</a>` : '<span class="sp-clip" title="In prova il file non viene caricato">📎</span>';
+    return url ? `<span class="sp-clip" title="Apri il documento" data-apri="${esc(url)}">📎</span>` : '<span class="sp-clip" title="In prova il file non viene caricato">📎</span>';
   }
   return r.documento ? '' : '<span class="pillola warn">manca documento</span>';
 }
@@ -36,7 +37,7 @@ export default {
     const daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
 
     const testo = q.trim().toLowerCase();
-    const visibili = uscite.filter(m => (!senzaDoc || senzaDocumento(m)) && (!testo || `${m.descrizione} ${m.documento} ${m.nota} ${cat[m.categoria] || ''}`.toLowerCase().includes(testo)));
+    const visibili = uscite.filter(m => (!senzaDoc || senzaDocumento(m)) && (!testo || [m.descrizione, m.documento, nomeDoc(m.tipoDoc), m.nota, cat[m.categoria]].filter(Boolean).join(' ').toLowerCase().includes(testo)));
     const mesi = [];
     visibili.forEach(m => { const k = Number(m.data.slice(5, 7)) - 1; let g = mesi.find(x => x.k === k); if (!g) mesi.push(g = { k, righe: [], tot: 0 }); g.righe.push(m); g.tot += m.importo; });
 
@@ -81,7 +82,7 @@ export default {
     campo.oninput = () => { q = campo.value; const p = campo.selectionStart; ctx.ridisegna(); const c = el.querySelector('#spQ'); c.focus(); c.setSelectionRange(p, p); };
     el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { senzaDoc = b.dataset.f === 'doc'; ctx.ridisegna(); });
     el.querySelector('[data-senzadoc]').onclick = () => { senzaDoc = true; ctx.ridisegna(); };
-    el.querySelectorAll('[data-ferma]').forEach(a => a.onclick = e => e.stopPropagation());
+    el.querySelectorAll('[data-apri]').forEach(a => a.onclick = e => { e.stopPropagation(); window.open(a.dataset.apri, '_blank', 'noopener'); });
     el.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => apri(ctx, db.movimenti.find(m => m.id === b.dataset.mov), null));
     el.querySelectorAll('[data-anticipo]').forEach(b => b.onclick = () => apri(ctx, null, db.anticipi.find(a => a.id === b.dataset.anticipo)));
     el.querySelectorAll('[data-rimborsa]').forEach(b => b.onclick = () => rimborsa(ctx, perSocio[b.dataset.rimborsa], b.dataset.rimborsa));

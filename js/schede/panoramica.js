@@ -1,4 +1,4 @@
-import { attivi, saldi, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti } from '../modello.js';
+import { attivi, saldi, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -6,8 +6,9 @@ export default {
   disegna(el, ctx) {
     const { db, anno } = ctx;
     const annoInCorso = anno === new Date().getFullYear();
-    const finoA = annoInCorso ? undefined : `${anno}-12-31`;
+    const finoA = annoInCorso ? oggi() : `${anno}-12-31`;
     const s = saldi(db, finoA);
+    const futuri = annoInCorso ? attivi(db).filter(m => m.data > finoA).length : 0;
     const totaleLiquidita = db.conti.reduce((t, c) => t + (s[c.id] || 0), 0);
     const delAnno = attivi(db).filter(m => m.data.startsWith(String(anno)));
     let ent = 0, usc = 0;
@@ -21,16 +22,16 @@ export default {
     const max = Math.max(1, ...mesi.map(x => Math.max(x.e, x.u)));
     const senzaDoc = delAnno.filter(senzaDocumento).length;
     const aperti = anticipiAperti(db), daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
-    const senzaCat = delAnno.filter(m => m.tipo !== 'G' && !m.categoria).length;
+    const fuori = rendiconto(db, anno).senzaVoce.length;
     const nomeCat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
     const topUscite = Object.entries(perCat).sort((a, b) => b[1] - a[1]).slice(0, 6);
-    const ultimi = [...delAnno].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 8);
+    const ultimi = [...delAnno].sort((a, b) => b.data.localeCompare(a.data) || String(b.inseritoIl || '').localeCompare(String(a.inseritoIl || '')) || String(b.id).localeCompare(String(a.id))).slice(0, 8);
     const nomeConto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
 
     el.innerHTML = `
     <div class="griglia" style="gap:16px">
       <div class="griglia g4">
-        <div class="carta cifra"><span class="et">Liquidità ${annoInCorso ? 'oggi' : 'al 31/12/' + anno}</span><span class="val num">${euro(totaleLiquidita)}</span><span class="nota">${db.conti.length} conti e casse</span></div>
+        <div class="carta cifra"><span class="et">Liquidità ${annoInCorso ? 'oggi' : 'al 31/12/' + anno}</span><span class="val num">${euro(totaleLiquidita)}</span><span class="nota">${db.conti.length} conti e casse${futuri ? ` · esclusi ${futuri} movimenti con data futura` : ''}</span></div>
         <div class="carta cifra"><span class="et">Entrate ${anno}</span><span class="val num e">${euro(ent)}</span></div>
         <div class="carta cifra"><span class="et">Uscite ${anno}</span><span class="val num u">${euro(usc)}</span></div>
         <div class="carta cifra"><span class="et">${ent - usc >= 0 ? 'Avanzo' : 'Disavanzo'} ${anno}</span><span class="val num">${euro(ent - usc)}</span><span class="nota">entrate meno uscite, giroconti esclusi</span></div>
@@ -51,8 +52,8 @@ export default {
           <h2>Da sistemare</h2>
           <ul class="elenco">
             <li><button class="link" data-vai="senzaDoc">Uscite senza scontrino o fattura</button><span class="pillola ${senzaDoc ? 'warn' : ''}">${senzaDoc}</span></li>
-            <li><button class="link" data-vai="senzaCat">Movimenti senza categoria (fuori dal bilancio)</button><span class="pillola ${senzaCat ? 'warn' : ''}">${senzaCat}</span></li>
-            <li><button class="link" data-vai="rimborsi">Spese da rimborsare ai soci</button><span class="pillola ${aperti.length ? 'warn' : ''}">${aperti.length ? euro(daRimb) : 0}</span></li>
+            <li><button class="link" data-vai="senzaCat">Movimenti fuori dal bilancio</button><span class="pillola ${fuori ? 'warn' : ''}">${fuori}</span></li>
+            <li><button class="link" data-vai="rimborsi">Spese da rimborsare ai soci (tutti gli anni)</button><span class="pillola ${aperti.length ? 'warn' : ''}">${aperti.length ? euro(daRimb) : 0}</span></li>
           </ul>
           <h2 style="margin-top:16px">Saldi per conto</h2>
           <ul class="elenco">${db.conti.map(c => `<li><button class="link" data-conto="${esc(c.id)}">${esc(c.nome)}</button><b class="num">${euro(s[c.id])}</b></li>`).join('')}</ul>
@@ -62,7 +63,7 @@ export default {
       <div class="griglia g2">
         <div class="carta">
           <h2>Dove vanno le uscite</h2>
-          <ul class="elenco">${topUscite.map(([id, v]) => `<li><button class="link" data-cat="${esc(id)}">${esc(nomeCat[id] || 'Senza categoria')}</button><span class="num">${euro(v)} <span class="muto">· ${usc ? Math.round(v / usc * 100) : 0}%</span></span></li>`).join('') || '<li class="muto">Nessuna uscita</li>'}</ul>
+          <ul class="elenco">${topUscite.map(([id, v]) => `<li><button class="link" data-cat="${esc(nomeCat[id] ? id : '-')}">${esc(nomeCat[id] || 'Senza categoria')}</button><span class="num">${euro(v)} <span class="muto">· ${usc ? Math.round(v / usc * 100) : 0}%</span></span></li>`).join('') || '<li class="muto">Nessuna uscita</li>'}</ul>
         </div>
         <div class="carta">
           <h2>Ultimi movimenti</h2>
@@ -78,7 +79,8 @@ export default {
       else if (b.dataset.vai === 'senzaDoc') ctx.vai('spese', { senzaDoc: true });
       else if (b.dataset.vai) ctx.vai('prima-nota', { [b.dataset.vai]: true });
       if (b.dataset.conto) ctx.vai('prima-nota', { conto: b.dataset.conto });
-      if (b.dataset.cat) ctx.vai('prima-nota', { categoria: b.dataset.cat });
+      if (b.dataset.cat === '-') ctx.vai('prima-nota', { tipo: 'U', senzaCat: true });
+      else if (b.dataset.cat) ctx.vai('prima-nota', { categoria: b.dataset.cat });
     };
   }
 };

@@ -433,3 +433,36 @@ dialog:has(.ca-mod){width:min(640px,calc(100% - 28px))}
 .campo input:disabled,.campo select:disabled,.campo textarea:disabled{background:#f1f3f6;color:#5b6475;cursor:not-allowed}
 .seg button:disabled{opacity:.55;cursor:not-allowed}
 .seg button[aria-pressed="true"]:disabled{opacity:.75}
+@media print{
+  .bil-col{grid-template-columns:1fr 1fr}
+  .bil-col>div+div{border-left:1px solid var(--line);border-top:0}
+  .bil table{font-size:11.5px}
+  .bil th,.bil td{padding:4px 6px}
+  .bil td.v{width:84px}
+}
+.salita{position:fixed;inset:0;z-index:60;background:#12203a;color:#fff;display:flex;flex-direction:column;align-items:center;padding-top:8vh;overflow:hidden;transition:opacity .45s ease,background-color 1.2s ease}
+.salita[hidden]{display:none}
+.salita.arrivo{background:#22305a}
+.salita.via{opacity:0}
+.sl-simbolo{width:72px;height:72px;border-radius:50%;background:#fff;position:relative;z-index:1}
+.sl-alt{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:16px;position:relative;z-index:1;transition:opacity .4s}
+.sl-alt span{font:600 56px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.sl-alt small{font-size:14px;color:#b9c6de}
+.salita.arrivo .sl-alt small{opacity:0}
+.sl-benv{position:absolute;top:calc(8vh + 168px);display:flex;flex-direction:column;align-items:center;gap:4px;font-size:22px;font-weight:600;opacity:0;transform:translateY(8px);transition:opacity .4s ease,transform .4s ease;z-index:1}
+.sl-benv small{font-size:14px;font-weight:400;color:#f6c4cc}
+.salita.arrivo .sl-benv{opacity:1;transform:none}
+.sl-monti{position:absolute;left:0;bottom:0;width:100%;height:66vh}
+.sl-lontani{fill:#1b2b4b}
+.sl-rosa{fill:#2b4068}
+.sl-neve{fill:#e6edf7;transition:fill 1.2s ease}
+.salita.arrivo .sl-neve{fill:#f6c4cc}
+.sl-colline{fill:#0e1830}
+.sl-via{fill:none;stroke:rgba(255,255,255,.22);stroke-width:2;stroke-dasharray:3 7}
+.sl-traccia{fill:none;stroke:#f2a65a;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.sl-omino{fill:#f2a65a;stroke:#fff;stroke-width:2}
+.sl-capanna rect,.sl-capanna path{fill:#b98a5e}
+.sl-bandiera{transform:scaleY(0);transform-origin:610px 128px;transition:transform .35s ease .1s}
+.salita.arrivo .sl-bandiera{transform:scaleY(1)}
+.sl-bandiera line{stroke:#fff;stroke-width:2.5}
+.sl-bandiera path{fill:#d22b2b}

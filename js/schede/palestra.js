@@ -7,11 +7,14 @@ const METODI = ['Contanti', 'POS', 'Bonifico', 'Non indicato'];
 const MESI_LUNGHI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const TOLTO = 'Ponte palestra (tolto)';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const VUOTO = { nuovi: [], aggiornati: [], obsoleti: [], registrati: 0, bloccato: false, mancano: false, inBanca: 0, daFare: 0 };
+const VUOTO = { nuovi: [], aggiornati: [], obsoleti: [], registrati: 0, senza: 0, bloccato: false, mancano: false, inBanca: 0, daFare: 0 };
 const codice = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 const codiceAtt = a => a === GIOVANI ? 'corsigiovani' : codice(a);
 const metodoDi = r => METODI.includes(r.metodo) ? r.metodo : 'Non indicato';
+const CON_CONTO = ['Contanti', 'POS', 'Bonifico'];
+const senzaMetodo = r => !CON_CONTO.includes(metodoDi(r));
 const due = n => String(n).padStart(2, '0');
+const stimato = m => /^pal-\d{4}-\d{2}-.+-s$/.test(String(m.id));
 
 function totaliDiProva() {
   const out = [];
@@ -34,11 +37,9 @@ function regole(ctx) {
   const banca = (conti.find(c => c.tipo === 'banca') || {}).id || '';
   const cat = Object.fromEntries(ATTIVITA.map(a => [a, '']));
   for (const [k, v] of Object.entries(r.cat || {})) if (v && (k === attivitaPalestra(k) || !cat[attivitaPalestra(k)])) cat[attivitaPalestra(k)] = v;
-  return {
-    cat,
-    conto: Object.assign({ Contanti: cassaPal, POS: banca, Bonifico: banca, 'Non indicato': '' }, r.conto),
-    stime: !!r.stime
-  };
+  const conto = Object.assign({ Contanti: cassaPal, POS: banca, Bonifico: banca }, r.conto);
+  delete conto['Non indicato'];
+  return { cat, conto };
 }
 
 function dataMov(mese) {
@@ -51,13 +52,13 @@ function movimentoDi(r, R) {
   const metodo = metodoDi(r);
   const cosa = r.attivita === GIOVANI ? (r.quantita === 1 ? 'abbonamento' : 'abbonamenti') : 'presenze paganti';
   return {
-    id: `pal-${r.mese}-${codiceAtt(r.attivita)}-${codice(metodo)}${r.stima ? '-s' : ''}`,
+    id: `pal-${r.mese}-${codiceAtt(r.attivita)}-${codice(metodo)}`,
     data: dataMov(r.mese),
-    descrizione: `Palestra · ${r.attivita} · ${MESI_LUNGHI[Number(r.mese.slice(5, 7)) - 1]} ${r.mese.slice(0, 4)}${r.stima ? ' (stima)' : ''}`,
+    descrizione: `Palestra · ${r.attivita} · ${MESI_LUNGHI[Number(r.mese.slice(5, 7)) - 1]} ${r.mese.slice(0, 4)}`,
     importo: r.importo, tipo: 'E',
     categoria: R.cat[r.attivita] || '', conto: R.conto[metodo] || '', contoDest: '',
     documento: 'Ponte palestra',
-    nota: `Dal gestionale della palestra: totale del mese, ${r.quantita} ${cosa}, pagamento ${metodo.toLowerCase()}${r.stima ? ', importo stimato' : ''}.`
+    nota: `Dal gestionale della palestra: totale del mese, ${r.quantita} ${cosa}, pagamento ${metodo.toLowerCase()}.`
   };
 }
 
@@ -69,26 +70,25 @@ function piano(ctx, totali, tx, R) {
   const conTx = new Set(tx.map(t => `${t.mese}|${t.attivita}`));
   const meseTx = new Set(tx.map(t => t.mese));
   const voluti = [
-    ...tx.map(t => ({ v: movimentoTransazione(t, R), att: t.attivita, met: t.metodo })),
-    ...totali.filter(r => !conTx.has(`${r.mese}|${r.attivita}`) && (R.stime || !r.stima)).map(r => ({ v: movimentoDi(r, R), att: r.attivita, met: metodoDi(r) }))
+    ...tx.filter(t => !senzaMetodo(t)).map(t => movimentoTransazione(t, R)),
+    ...totali.filter(r => !conTx.has(`${r.mese}|${r.attivita}`) && !r.stima && !senzaMetodo(r)).map(r => movimentoDi(r, R))
   ];
   const per = new Map(ctx.db.movimenti.filter(m => String(m.id).startsWith('pal-')).map(m => [m.id, m]));
   const usati = new Set(ctx.db.banca.filter(x => !x.eliminato).flatMap(collegatiDi));
-  const mesi = {}, servono = new Set(), ids = new Set();
-  const di = mese => mesi[mese] || (mesi[mese] = { nuovi: [], aggiornati: [], obsoleti: [], registrati: 0, bloccato: false });
-  for (const { v, att, met } of voluti) {
+  const mesi = {}, ids = new Set();
+  const di = mese => mesi[mese] || (mesi[mese] = { nuovi: [], aggiornati: [], obsoleti: [], registrati: 0, senza: 0, bloccato: false });
+  tx.filter(senzaMetodo).forEach(t => { di(t.mese).senza++; });
+  totali.filter(r => !conTx.has(`${r.mese}|${r.attivita}`) && !r.stima && senzaMetodo(r)).forEach(r => { di(r.mese).senza += r.quantita || 1; });
+  for (const v of voluti) {
     if (ids.has(v.id)) continue;
     ids.add(v.id);
     const s = di(v.data.slice(0, 7)), m = per.get(v.id);
-    if (!m) {
-      s.nuovi.push(v);
-      if (!v.categoria) servono.add('cat:' + att);
-      if (!v.conto) servono.add('conto:' + met);
-    } else if (m.eliminato) { if (m.documento === TOLTO) s.aggiornati.push({ m, v }); }
+    if (!m) s.nuovi.push(v);
+    else if (m.eliminato) { if (m.documento === TOLTO) s.aggiornati.push({ m, v }); }
     else if (diverso(m, v)) s.aggiornati.push({ m, v });
   }
   for (const m of per.values()) {
-    if (m.eliminato) continue;
+    if (m.eliminato || stimato(m)) continue;
     const t = String(m.id).startsWith('pal-t-');
     const mese = t ? String(m.data).slice(0, 7) : (/^pal-(\d{4}-\d{2})-/.exec(m.id) || [, String(m.data).slice(0, 7)])[1];
     const s = di(mese);
@@ -102,7 +102,7 @@ function piano(ctx, totali, tx, R) {
     s.inBanca = [...s.obsoleti.map(m => m.id), ...s.aggiornati.map(x => x.m.id)].filter(id => usati.has(id)).length;
     s.daFare = s.nuovi.length + s.aggiornati.length + s.obsoleti.length;
   }
-  return { mesi, servono };
+  return mesi;
 }
 
 function registra(ctx, st, nome) {
@@ -172,53 +172,62 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
   att.forEach(a => { if (!(a in R.cat)) R.cat[a] = ''; });
   const delAnno = righe.filter(r => r.mese.startsWith(anno));
   const tot = { tutto: 0, stima: 0 };
+  const usati = new Set(ctx.db.banca.filter(x => !x.eliminato).flatMap(collegatiDi));
+  const stimati = ctx.db.movimenti.filter(m => !m.eliminato && stimato(m));
+  const stimatiBanca = stimati.filter(m => usati.has(m.id)).length;
   const perAtt = Object.fromEntries(att.map(a => [a, 0]));
   const perMet = Object.fromEntries(METODI.map(m => [m, 0]));
-  const mesi = Array.from({ length: 12 }, () => ({ att: Object.fromEntries(att.map(a => [a, 0])), met: Object.fromEntries(METODI.map(m => [m, 0])), tot: 0, stima: false, tx: 0 }));
+  const mesi = Array.from({ length: 12 }, () => ({ att: Object.fromEntries(att.map(a => [a, 0])), met: Object.fromEntries(METODI.map(m => [m, 0])), tot: 0, stima: 0, tx: 0 }));
   for (const r of delAnno) {
     const m = mesi[Number(r.mese.slice(5, 7)) - 1];
+    if (r.stima) { m.stima += r.importo; tot.stima += r.importo; continue; }
     const met = metodoDi(r);
     m.att[r.attivita] += r.importo;
-    m.met[met] += r.importo; m.tot += r.importo; m.stima = m.stima || r.stima;
+    m.met[met] += r.importo; m.tot += r.importo;
     perAtt[r.attivita] += r.importo;
-    perMet[met] += r.importo; tot.tutto += r.importo; if (r.stima) tot.stima += r.importo;
+    perMet[met] += r.importo; tot.tutto += r.importo;
   }
   tx.filter(t => t.mese.startsWith(anno)).forEach(t => { mesi[Number(t.mese.slice(5, 7)) - 1].tx++; });
-  const { mesi: stati, servono } = piano(ctx, totali, tx, R);
+  const stati = piano(ctx, totali, tx, R);
   const statoDi = i => stati[`${anno}-${due(i + 1)}`] || VUOTO;
   const adesso = oggi();
   const ultimoMese = anno < adesso.slice(0, 4) ? 12 : anno === adesso.slice(0, 4) ? Number(adesso.slice(5, 7)) : 0;
   const correnteI = anno === adesso.slice(0, 4) ? ultimoMese - 1 : -1;
-  const elencoMesi = Array.from({ length: ultimoMese }, (_, i) => i).filter(i => mesi[i].tot || statoDi(i).registrati || statoDi(i).daFare || i === correnteI);
+  const elencoMesi = Array.from({ length: ultimoMese }, (_, i) => i).filter(i => mesi[i].tot || mesi[i].stima || statoDi(i).registrati || statoDi(i).daFare || i === correnteI);
   const pronti = elencoMesi.map(i => [i, statoDi(i)]).filter(([, s]) => s.daFare && !s.mancano && !s.bloccato);
   const ultimo = [...tx, ...totali].reduce((u, r) => r.aggiornato > u ? r.aggiornato : u, '');
   const vecchio = !prova && ultimo && (Date.now() - new Date(ultimo).getTime()) > 2 * 864e5;
   const quando = ultimo ? new Date(ultimo).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
-  const metodiUsati = METODI.filter(m => perMet[m]);
+  const metodiUsati = METODI.filter(m => m !== 'Non indicato' && perMet[m]);
   const txAnno = tx.filter(t => t.data.startsWith(anno)).length;
   const V = versamentiPalestra(ctx.db, tx);
   const versAnno = V.elenco.filter(v => v.a.startsWith(anno));
-  const catE = ctx.db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
-  const sel = (chiave, valore, opzioni, manca) => `<select data-regola="${esc(chiave)}"${manca ? ' style="border-color:var(--warn)"' : ''}><option value="">Scegli…</option>${opzioni.map(o => `<option value="${esc(o.id)}"${o.id === valore ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select>`;
   const differenza = d => Math.abs(d) < 0.005 ? '<span class="muto">pari</span>' : d > 0 ? `<span class="u">${euro(d)}</span> <small class="muto">restano in palestra</small>` : `<span class="e">${euro(-d)}</span> <small class="muto">versati in più</small>`;
-  const cellaStato = (s, i, m) => {
+  const cellaStato = (s, i, m) => statoMese(s, i, m) + (s.senza ? ` <span class="pillola warn">${s.senza} senza metodo</span>` : '');
+  const statoMese = (s, i, m) => {
     if (s.bloccato) return '<span class="pillola warn" title="Nel ponte mancano i pagamenti di questo mese già registrati: la palestra sta aggiornando il ponte. Riprova tra poco.">in aggiornamento</span>';
-    if (!s.daFare && !s.registrati) return m.stima && !R.stime ? '<span class="muto">solo stima</span>' : '<span class="muto">–</span>';
+    if (!s.daFare && !s.registrati) return m.stima ? '<span class="muto">solo stima</span>' : s.senza ? '' : '<span class="muto">–</span>';
     if (!s.daFare) return '<span class="pillola">registrato</span>';
     if (s.mancano) return '<span class="pillola warn">manca categoria o conto</span>';
     return `<button class="b" type="button" data-registra="${i}">${s.registrati ? 'Aggiorna' : 'Registra'}</button>${s.inBanca ? ` <span class="pillola warn" title="Uno o più movimenti da cambiare sono già abbinati a righe della banca: quelle righe torneranno da sistemare.">${s.inBanca} in banca</span>` : ''}`;
   };
+  const senzaAnno = elencoMesi.reduce((t, i) => t + statoDi(i).senza, 0);
+  const catE = ctx.db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
+  const sel = (chiave, valore, opzioni) => `<select data-regola="${esc(chiave)}"${valore ? '' : ' style="border-color:var(--warn)"'}><option value="">Scegli…</option>${opzioni.map(o => `<option value="${esc(o.id)}"${o.id === valore ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select>`;
   const nomeMese = i => `${MESI[i]}${i === correnteI ? ' <small class="muto">fino a oggi</small>' : ''}`;
 
   el.innerHTML = `<div class="griglia" style="gap:16px">
     ${prova ? '<div class="spiega">Dati di prova: con i dati veri qui compaiono i pagamenti scritti dal gestionale della palestra.</div>' : ''}
     ${!prova && !tx.length ? '<div class="spiega">I singoli pagamenti della palestra (ingressi, carnet, abbonamenti) compariranno qui e nei movimenti appena il gestionale della palestra comincerà a mandarli. Per ora ci sono solo i totali mensili.</div>' : ''}
+    ${stimati.length ? `<div class="spiega warn">Nei movimenti ci sono ${stimati.length} ${stimati.length === 1 ? 'entrata registrata' : 'entrate registrate'} in passato da importi stimati della palestra (${euro(stimati.reduce((t, m) => t + Number(m.importo), 0))}). Le stime non sono soldi incassati: vanno tolte.${stimatiBanca ? ` ${stimatiBanca} ${stimatiBanca === 1 ? 'è abbinata' : 'sono abbinate'} in Banca e ${stimatiBanca === 1 ? 'resterà' : 'resteranno'}: togli prima l'abbinamento in Banca.` : ''}
+      <div style="margin-top:8px"><button class="b" type="button" id="togliStime">Togli i movimenti stimati</button></div></div>` : ''}
     ${vecchio ? `<div class="spiega warn">L'ultimo aggiornamento dalla palestra è del ${esc(quando)}: controlla che il gestionale della palestra funzioni.</div>` : ''}
     <div class="griglia g2">
       <div class="carta"><h2>Entrate palestra · ${anno}</h2>
         <ul class="elenco pal-att">
           ${att.map(a => `<li><span>${esc(a)}${NOTE[a] ? `<small class="muto">${esc(NOTE[a])}</small>` : ''}</span><b class="num">${euro(perAtt[a])}</b></li>`).join('')}
-          <li class="pal-tot"><span><b>Totale</b>${tot.stima ? `<small class="muto">di cui ${euro(tot.stima)} stimati</small>` : ''}</span><b class="num e">${euro(tot.tutto)}</b></li>
+          <li class="pal-tot"><span><b>Totale incassato</b></span><b class="num e">${euro(tot.tutto)}</b></li>
+          ${tot.stima ? `<li><span class="muto">Stima <span class="pillola">stima</span><small class="muto">mesi senza dati veri: presenze × prezzo, abbonamenti ricostruiti. Non è nel totale e non diventa un movimento.</small></span><span class="num muto">${euro(tot.stima)}</span></li>` : ''}
         </ul>
       </div>
       <div class="carta"><h2>Dalla palestra</h2>
@@ -231,11 +240,12 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
     </div>
     <div class="carta"><h2>Mese per mese · ${anno}</h2>
       ${elencoMesi.length ? `<div style="overflow-x:auto"><table class="tab-dati">
-        <tr><th>Mese</th>${att.map(a => `<th class="num">${esc(a)}</th>`).join('')}<th class="num">Totale</th>${metodiUsati.map(m => `<th class="num muto">${esc(m)}</th>`).join('')}<th>Movimenti</th></tr>
-        ${elencoMesi.map(i => { const m = mesi[i]; return `<tr><td>${nomeMese(i)}${m.stima ? ' <span class="pillola">stima</span>' : ''}</td>${att.map(a => `<td class="num">${m.att[a] ? euro(m.att[a]) : '–'}</td>`).join('')}<td class="num"><b>${euro(m.tot)}</b></td>${metodiUsati.map(k => `<td class="num muto">${m.met[k] ? euro(m.met[k]) : '–'}</td>`).join('')}<td>${cellaStato(statoDi(i), i, m)}</td></tr>`; }).join('')}
-        <tr><td><b>Totale</b></td>${att.map(a => `<td class="num"><b>${euro(perAtt[a])}</b></td>`).join('')}<td class="num"><b>${euro(tot.tutto)}</b></td>${metodiUsati.map(k => `<td class="num muto"><b>${euro(perMet[k])}</b></td>`).join('')}<td>${pronti.length > 1 ? `<button class="b b-pri" type="button" id="registraTutto">Registra tutti (${pronti.length} mesi)</button>` : ''}</td></tr>
+        <tr><th>Mese</th>${att.map(a => `<th class="num">${esc(a)}</th>`).join('')}<th class="num">Totale</th>${metodiUsati.map(m => `<th class="num muto">${esc(m)}</th>`).join('')}${tot.stima ? '<th class="num muto">Stima</th>' : ''}<th>Movimenti</th></tr>
+        ${elencoMesi.map(i => { const m = mesi[i]; return `<tr><td>${nomeMese(i)}</td>${att.map(a => `<td class="num">${m.att[a] ? euro(m.att[a]) : '–'}</td>`).join('')}<td class="num"><b>${euro(m.tot)}</b></td>${metodiUsati.map(k => `<td class="num muto">${m.met[k] ? euro(m.met[k]) : '–'}</td>`).join('')}${tot.stima ? `<td class="num muto">${m.stima ? euro(m.stima) : '–'}</td>` : ''}<td>${cellaStato(statoDi(i), i, m)}</td></tr>`; }).join('')}
+        <tr><td><b>Totale</b></td>${att.map(a => `<td class="num"><b>${euro(perAtt[a])}</b></td>`).join('')}<td class="num"><b>${euro(tot.tutto)}</b></td>${metodiUsati.map(k => `<td class="num muto"><b>${euro(perMet[k])}</b></td>`).join('')}${tot.stima ? `<td class="num muto">${euro(tot.stima)}</td>` : ''}<td>${pronti.length > 1 ? `<button class="b b-pri" type="button" id="registraTutto">Registra tutti (${pronti.length} mesi)</button>` : ''}</td></tr>
       </table></div>` : `<p class="muto">Nessun incasso della palestra nel ${anno}.</p>`}
-      <p class="muto" style="margin-bottom:0">Il ponte non contiene nomi né dati personali. "Non indicato" = metodo di pagamento non registrato nella palestra.</p>
+      <p class="muto" style="margin-bottom:0">${tot.stima ? 'La colonna Stima non è nel totale e non diventa mai un movimento. ' : ''}Il ponte non contiene nomi né dati personali.</p>
+      ${senzaAnno ? `<p class="u" style="margin-bottom:0">${senzaAnno} ${senzaAnno === 1 ? 'pagamento è' : 'pagamenti sono'} senza metodo (POS, contanti o bonifico) e non ${senzaAnno === 1 ? 'viene registrato' : 'vengono registrati'}: correggili nel gestionale della palestra.</p>` : ''}
     </div>
     ${tx.length ? `<div class="carta"><h2>Versamenti della cassa palestra · ${anno}</h2>
       ${versAnno.length ? `<div style="overflow-x:auto"><table class="tab-dati">
@@ -244,16 +254,11 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
       </table></div>` : '<p class="muto" style="margin:0">Nessun versamento dalla cassa palestra registrato quest\'anno. I versamenti si registrano in Banca come spostamento dalla Cassa palestra.</p>'}
       <p class="muto" style="margin-bottom:0">Contano tutti i pagamenti in contanti registrati nel gestionale della palestra, serate e attività giovani.</p>
     </div>` : ''}
-    <div class="carta"><h2>Come finiscono nei movimenti</h2>
-      <p class="muto" style="margin-top:0">Ogni pagamento registrato nel gestionale della palestra diventa un'entrata nei movimenti, con la sua data: così gli incassi POS si abbinano agli accrediti in banca e i contanti alla cassa palestra.
-      I mesi senza pagamenti singoli restano con un'entrata per attività e metodo, datata all'ultimo giorno del mese; quando arrivano i pagamenti singoli di quel mese, quei totali vengono tolti per non contare due volte.
-      Se la palestra corregge un pagamento, il mese torna "da aggiornare". Un movimento eliminato a mano dai movimenti non viene ricreato.</p>
+    <div class="carta"><h2>Categorie e conti</h2>
       <h3 style="margin:0 0 8px;font-size:14px">Categoria per attività</h3>
-      <table class="tab-dati" style="max-width:640px;margin-bottom:16px">${att.map(a => `<tr><td>${esc(a)}</td><td>${sel('cat:' + a, R.cat[a], catE, servono.has('cat:' + a))}</td></tr>`).join('')}</table>
+      <table class="tab-dati" style="max-width:640px;margin-bottom:16px">${att.map(a => `<tr><td>${esc(a)}</td><td>${sel('cat:' + a, R.cat[a], catE)}</td></tr>`).join('')}</table>
       <h3 style="margin:0 0 8px;font-size:14px">Conto per metodo di pagamento</h3>
-      <table class="tab-dati" style="max-width:640px">${METODI.map(m => `<tr><td>${esc(m)}</td><td>${sel('conto:' + m, R.conto[m], ctx.db.conti, servono.has('conto:' + m))}</td></tr>`).join('')}</table>
-      <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="palStime"${R.stime ? ' checked' : ''}>
-        Registra anche gli importi stimati dei mesi senza pagamenti singoli (presenze × prezzo, abbonamenti ricostruiti dai vecchi calendari)</label>
+      <table class="tab-dati" style="max-width:640px">${CON_CONTO.map(m => `<tr><td>${esc(m)}</td><td>${sel('conto:' + m, R.conto[m], ctx.db.conti)}</td></tr>`).join('')}</table>
     </div>
     ${prova ? '' : `<div class="griglia g2">
       <div class="carta"><h2>Foglio ponte</h2>
@@ -267,16 +272,22 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
   </div>`;
 
   const ridisegna = () => mostra(el, ctx, totali, transazioni, id, prova);
-  const salvaRegole = () => {
-    salvaImpostazioni({ palRegole: JSON.stringify({ cat: R.cat, conto: R.conto, stime: R.stime }) }, ctx.utente.nome);
+  el.querySelectorAll('[data-regola]').forEach(x => x.onchange = () => {
+    const k = x.dataset.regola.indexOf(':');
+    R[x.dataset.regola.slice(0, k)][x.dataset.regola.slice(k + 1)] = x.value;
+    salvaImpostazioni({ palRegole: JSON.stringify({ cat: R.cat, conto: R.conto }) }, ctx.utente.nome);
+    ridisegna();
+  });
+  const ts = el.querySelector('#togliStime');
+  if (ts) ts.onclick = () => {
+    const via = stimati.filter(m => !usati.has(m.id));
+    if (!via.length) { ctx.avviso('Nessun movimento da togliere: quelli stimati sono tutti abbinati in Banca.'); return; }
+    if (ts.dataset.conferma !== '1') { ts.dataset.conferma = '1'; ts.textContent = `Conferma: togli ${via.length} ${via.length === 1 ? 'movimento' : 'movimenti'}`; return; }
+    const chi = ctx.utente.nome, ora = new Date().toISOString();
+    salvaMolti('movimenti', via.map(m => ({ ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora })), chi, `Palestra: tolti ${via.length} movimenti stimati`);
+    ctx.avviso(`${via.length} ${via.length === 1 ? 'movimento stimato tolto' : 'movimenti stimati tolti'}${stimatiBanca ? `, ${stimatiBanca} lasciati perché abbinati in Banca` : ''}.`);
     ridisegna();
   };
-  el.querySelectorAll('[data-regola]').forEach(s => s.onchange = () => {
-    const k = s.dataset.regola.indexOf(':');
-    R[s.dataset.regola.slice(0, k)][s.dataset.regola.slice(k + 1)] = s.value;
-    salvaRegole();
-  });
-  el.querySelector('#palStime').onchange = e => { R.stime = e.target.checked; salvaRegole(); };
   el.querySelectorAll('[data-registra]').forEach(b => b.onclick = () => {
     const i = Number(b.dataset.registra), nome = `${MESI_LUNGHI[i]} ${anno}`;
     const n = registra(ctx, statoDi(i), nome);

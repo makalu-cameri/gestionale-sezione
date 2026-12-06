@@ -54,7 +54,7 @@ export function elencoVoci(tipo) {
 const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 export const euro = n => EUR.format(n || 0);
 export const dataIt = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '';
-export const oggi = () => new Date().toISOString().slice(0, 10);
+export const oggi = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const MESI = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,7 +110,7 @@ export function rendiconto(db, anno) {
     if (!m.data.startsWith(String(anno)) || m.tipo === 'G') continue;
     const c = cat[m.categoria];
     if (!c || !c.voce) { senzaVoce.push(m); continue; }
-    perVoce[c.voce] = (perVoce[c.voce] || 0) + m.importo;
+    perVoce[c.voce] = Math.round(((perVoce[c.voce] || 0) + (c.tipo && c.tipo !== m.tipo ? -m.importo : m.importo)) * 100) / 100;
   }
   return { perVoce, senzaVoce };
 }

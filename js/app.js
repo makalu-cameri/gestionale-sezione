@@ -3,6 +3,7 @@ import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFog
 import { accedi, clientId, foglioId, ricordaClientId, ricordaFoglio, sessioneValida, emailCollegata } from './google.js';
 import { esc } from './modello.js';
 import { icona } from './icone.js';
+import { avviaSalita, fineSalita, fermaSalita } from './salita.js';
 import panoramica from './schede/panoramica.js';
 import primaNota from './schede/primanota.js';
 import bilancio from './schede/bilancio.js';
@@ -148,14 +149,17 @@ $('#accEntra').onclick = async () => {
   $('#accEntra').disabled = true; $('#accErr').textContent = '';
   try {
     await accedi(true);
+    avviaSalita();
     if (!foglioId()) {
       $('#accErr').textContent = 'Cerco il foglio dei dati…';
       const id = await trovaFoglio();
-      if (!id) { mostraAccesso('foglio'); return; }
+      if (!id) { fermaSalita(); mostraAccesso('foglio'); return; }
       ricordaFoglio(id);
     }
     await entra('google');
+    await fineSalita();
   } catch (e) {
+    fermaSalita();
     mostraAccesso(e.troppi ? 'foglio' : 'accedi', e.message);
   } finally { $('#accEntra').disabled = false; }
 };
@@ -163,11 +167,13 @@ $('#accEntra').onclick = async () => {
 $('#accCrea').onclick = async () => {
   $('#accCrea').disabled = true; $('#accErr').textContent = 'Creo il foglio nel Drive dell\'account…';
   try {
+    avviaSalita();
     const id = await creaFoglio();
     ricordaFoglio(id);
     await entra('google');
+    await fineSalita();
     avviso('Foglio dei dati creato. Imposta i saldi iniziali in Amministrazione › Conti.');
-  } catch (e) { mostraAccesso('foglio', 'Creazione non riuscita: ' + e.message); }
+  } catch (e) { fermaSalita(); mostraAccesso('foglio', 'Creazione non riuscita: ' + e.message); }
   finally { $('#accCrea').disabled = false; }
 };
 
@@ -175,13 +181,14 @@ $('#accCollega').onclick = async () => {
   const v = $('#accFoglioId').value.trim(), m = v.match(/\/d\/([a-zA-Z0-9_-]+)/), id = m ? m[1] : v;
   if (!/^[a-zA-Z0-9_-]{20,}$/.test(id)) { mostraAccesso('foglio', 'Non riconosco un link o un ID di foglio Google.'); return; }
   ricordaFoglio(id);
-  try { await entra('google'); }
-  catch (e) { localStorage.removeItem('gs.foglioId'); mostraAccesso('foglio', 'Impossibile aprire il foglio: ' + e.message); }
+  avviaSalita();
+  try { await entra('google'); await fineSalita(); }
+  catch (e) { fermaSalita(); localStorage.removeItem('gs.foglioId'); mostraAccesso('foglio', 'Impossibile aprire il foglio: ' + e.message); }
 };
 
 const LOCALE = ['localhost', '127.0.0.1'].includes(location.hostname);
 $('#accProva').hidden = !LOCALE;
-$('#accProva').onclick = () => { if (!LOCALE) return; sessionStorage.setItem('modalita', 'prova'); entra('prova'); };
+$('#accProva').onclick = () => { if (!LOCALE) return; sessionStorage.setItem('modalita', 'prova'); avviaSalita(); entra('prova').then(fineSalita, e => { fermaSalita(); mostraAccesso('accedi', e.message); }); };
 $('#cambiaModalita').onclick = async () => {
   if (salvataggiInSospeso()) { avviso('Aspetta che finiscano i salvataggi in corso.'); return; }
   if (!LOCALE && !sessioneValida()) { location.reload(); return; }
