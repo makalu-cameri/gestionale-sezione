@@ -1,16 +1,24 @@
-import { euro, esc, MESI, oggi } from '../modello.js';
-import { creaPonte, condividiPonte, leggiPonte, accessiFoglio, salvaImpostazioni, salva } from '../dati.js';
+import { euro, esc, MESI, oggi, dataIt, serateDiProva, versamentiPalestra, collegatiDi, SERATE } from '../modello.js';
+import { creaPonte, condividiPonte, leggiPonteSerate, accessiFoglio, salvaImpostazioni, salva } from '../dati.js';
 
-const ATTIVITA = ['Corsi giovani', 'Aperture serali adulti'];
+const ATTIVITA = ['Corsi giovani', SERATE];
 const METODI = ['Contanti', 'POS', 'Bonifico', 'Non indicato'];
 const MESI_LUNGHI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const TOLTO = 'Ponte palestra (tolto)';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const codice = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 const metodoDi = r => METODI.includes(r.metodo) ? r.metodo : 'Non indicato';
+const cent = n => Math.round(n * 100);
+let meseSerate = '';
 
-function righeDiProva(anno) {
+function righeDiProva(anno, serate) {
   const out = [];
+  const agg = {};
+  for (const x of serate) {
+    const k = `${x.mese}|${x.metodo}`;
+    const g = agg[k] || (agg[k] = { mese: x.mese, attivita: SERATE, metodo: x.metodo, importo: 0, quantita: 0, stima: false });
+    g.importo += x.importo; g.quantita += x.quantita;
+  }
   for (const a of [anno - 1, anno]) {
     for (let m = 1; m <= 12; m++) {
       if (a === anno && m > new Date().getMonth() + 1) break;
@@ -21,10 +29,10 @@ function righeDiProva(anno) {
       if (n > 1) out.push({ mese, attivita: 'Corsi giovani', metodo: 'Bonifico', importo: 80 * (n - 1), quantita: n - 1, stima: false });
       if (n === 4) out.push({ mese, attivita: 'Corsi giovani', metodo: 'POS', importo: 65, quantita: 1, stima: false });
       const p = 18 + (m * 5) % 23;
-      out.push({ mese, attivita: 'Aperture serali adulti', metodo: 'Non indicato', importo: p * 4, quantita: p, stima: true });
+      if (mese < '2025-09') out.push({ mese, attivita: SERATE, metodo: 'Non indicato', importo: p * 4, quantita: p, stima: true });
     }
   }
-  return out;
+  return out.concat(Object.values(agg).filter(g => g.mese.slice(0, 4) >= String(anno - 1)));
 }
 
 function regole(ctx) {
@@ -60,8 +68,45 @@ function movimentoDi(r, R) {
   };
 }
 
-function statoMese(ctx, mese, righeMese, R) {
-  const voluti = righeMese.filter(r => R.stime || !r.stima).map(r => movimentoDi(r, R));
+function movimentoSerata(data, righe, R) {
+  const importo = Math.round(righe.reduce((t, x) => t + x.importo, 0) * 100) / 100;
+  const voci = {};
+  righe.forEach(x => { voci[x.voce] = (voci[x.voce] || 0) + x.quantita; });
+  return {
+    id: `pal-${data.slice(0, 7)}-serata-${data.slice(8, 10)}-pos`,
+    data,
+    descrizione: `Palestra · Apertura serale ${dataIt(data)} · POS`,
+    importo, tipo: 'E',
+    categoria: R.cat[SERATE] || '', conto: R.conto.POS || '', contoDest: '',
+    documento: 'Ponte palestra',
+    nota: `Dal gestionale della palestra, pagamento pos: ${Object.entries(voci).map(([v, q]) => q ? `${q} × ${v}` : v.toLowerCase()).join(', ')}.`
+  };
+}
+
+function volutiMese(totali, serate, R) {
+  const info = new Map();
+  const dai = (v, att, met) => { info.set(v.id, { att, met }); return v; };
+  const conSerate = serate !== null;
+  const base = totali.filter(r => (!conSerate || r.attivita !== SERATE || r.stima) && (R.stime || !r.stima)).map(r => dai(movimentoDi(r, R), r.attivita, metodoDi(r)));
+  if (!conSerate) return { voluti: base, info, bloccato: false };
+  const att = {}, ser = {};
+  totali.filter(r => r.attivita === SERATE && !r.stima).forEach(r => { const k = metodoDi(r); att[k] = (att[k] || 0) + cent(r.importo); });
+  serate.forEach(x => { const k = metodoDi(x); ser[k] = (ser[k] || 0) + cent(x.importo); });
+  const bloccato = [...new Set([...Object.keys(att), ...Object.keys(ser)])].some(k => (att[k] || 0) !== (ser[k] || 0));
+  const perData = {}, altri = {};
+  for (const x of serate) {
+    const k = metodoDi(x);
+    if (k === 'POS') (perData[x.data] = perData[x.data] || []).push(x);
+    else { const g = altri[k] || (altri[k] = { mese: x.mese, attivita: SERATE, metodo: k, importo: 0, quantita: 0, stima: false }); g.importo += x.importo; g.quantita += x.quantita; }
+  }
+  const dalleSerate = [
+    ...Object.keys(perData).sort().map(d => dai(movimentoSerata(d, perData[d], R), SERATE, 'POS')),
+    ...Object.values(altri).map(g => dai(movimentoDi({ ...g, importo: Math.round(g.importo * 100) / 100 }, R), SERATE, g.metodo))
+  ];
+  return { voluti: base.concat(dalleSerate), info, bloccato };
+}
+
+function statoMese(ctx, mese, voluti, bloccato, usati) {
   const esistenti = ctx.db.movimenti.filter(m => String(m.id).startsWith(`pal-${mese}-`));
   const per = Object.fromEntries(esistenti.map(m => [m.id, m]));
   const nuovi = [], aggiornati = [];
@@ -74,7 +119,8 @@ function statoMese(ctx, mese, righeMese, R) {
   const ids = new Set(voluti.map(v => v.id));
   const obsoleti = esistenti.filter(m => !m.eliminato && !ids.has(m.id));
   const mancano = nuovi.some(v => !v.categoria || !v.conto);
-  return { voluti, nuovi, aggiornati, obsoleti, mancano, daFare: nuovi.length + aggiornati.length + obsoleti.length, registrati: esistenti.filter(m => !m.eliminato).length };
+  const inBanca = [...obsoleti.map(m => m.id), ...aggiornati.map(x => x.m.id)].filter(id => usati.has(id)).length;
+  return { voluti, nuovi, aggiornati, obsoleti, mancano, bloccato, inBanca, daFare: nuovi.length + aggiornati.length + obsoleti.length, registrati: esistenti.filter(m => !m.eliminato).length };
 }
 
 function registra(ctx, st) {
@@ -91,11 +137,11 @@ export default {
   disegna(el, ctx) {
     const google = ctx.modalita === 'google';
     const id = String(ctx.db.impostazioni.ponteId || '');
-    if (!google) { mostra(el, ctx, righeDiProva(ctx.anno), null, true); return; }
+    if (!google) { const serate = serateDiProva(); mostra(el, ctx, righeDiProva(ctx.anno, serate), serate, null, true); return; }
     if (!id) { collega(el, ctx); return; }
     el.innerHTML = '<div class="scheletro"><div></div><div></div><div></div></div>';
-    leggiPonte(id)
-      .then(righe => mostra(el, ctx, righe, id, false))
+    leggiPonteSerate(id)
+      .then(p => mostra(el, ctx, p.totali, p.serate, id, false))
       .catch(e => {
         el.innerHTML = `<div class="spiega warn">Non riesco a leggere il foglio ponte: ${esc(e.message)}</div>`;
       });
@@ -127,7 +173,7 @@ function collega(el, ctx) {
   };
 }
 
-function mostra(el, ctx, righe, id, prova) {
+function mostra(el, ctx, righe, serate, id, prova) {
   const anno = String(ctx.anno);
   const R = regole(ctx);
   const delAnno = righe.filter(r => r.mese.startsWith(anno));
@@ -144,14 +190,22 @@ function mostra(el, ctx, righe, id, prova) {
     perAtt[r.attivita] = (perAtt[r.attivita] || 0) + r.importo;
     perMet[met] += r.importo; tot.tutto += r.importo; if (r.stima) tot.stima += r.importo;
   }
-  const stati = mesi.map((m, i) => statoMese(ctx, `${anno}-${String(i + 1).padStart(2, '0')}`, m.righe, R));
-  const pronti = stati.filter(s => s.daFare && !s.mancano);
+  const conSerate = serate !== null;
+  const serAnno = conSerate ? serate.filter(x => x.data.startsWith(anno)) : [];
+  const usati = new Set(ctx.db.banca.filter(x => !x.eliminato).flatMap(collegatiDi));
   const servono = new Set();
-  stati.forEach(s => s.nuovi.forEach(v => {
-    const r = delAnno.find(x => movimentoDi(x, R).id === v.id);
-    if (!v.categoria) servono.add('cat:' + r.attivita);
-    if (!v.conto) servono.add('conto:' + metodoDi(r));
-  }));
+  const stati = mesi.map((m, i) => {
+    const mese = `${anno}-${String(i + 1).padStart(2, '0')}`;
+    const vm = volutiMese(m.righe, conSerate ? serAnno.filter(x => x.mese === mese) : null, R);
+    const st = statoMese(ctx, mese, vm.voluti, vm.bloccato, usati);
+    st.nuovi.forEach(v => {
+      const k = vm.info.get(v.id);
+      if (!v.categoria) servono.add('cat:' + k.att);
+      if (!v.conto) servono.add('conto:' + k.met);
+    });
+    return st;
+  });
+  const pronti = stati.filter(s => s.daFare && !s.mancano && !s.bloccato);
   const ultimo = righe.reduce((u, r) => r.aggiornato > u ? r.aggiornato : u, '');
   const vecchio = ultimo && (Date.now() - new Date(ultimo).getTime()) > 2 * 864e5;
   const quando = ultimo ? new Date(ultimo).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
@@ -159,10 +213,11 @@ function mostra(el, ctx, righe, id, prova) {
   const catE = ctx.db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
   const sel = (chiave, valore, opzioni, manca) => `<select data-regola="${esc(chiave)}"${manca ? ' style="border-color:var(--warn)"' : ''}><option value="">Scegli…</option>${opzioni.map(o => `<option value="${esc(o.id)}"${o.id === valore ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select>`;
   const cellaStato = (s, i) => {
+    if (s.bloccato) return '<span class="pillola warn" title="Vendite serate e Totali non coincidono: la palestra sta aggiornando il ponte. Riprova tra poco.">in aggiornamento</span>';
     if (!s.voluti.length && !s.registrati) return '<span class="muto">–</span>';
     if (!s.daFare) return '<span class="pillola">registrato</span>';
     if (s.mancano) return '<span class="pillola warn">manca categoria o conto</span>';
-    return `<button class="b" type="button" data-registra="${i}">${s.registrati ? 'Aggiorna' : 'Registra'}</button>`;
+    return `<button class="b" type="button" data-registra="${i}">${s.registrati ? 'Aggiorna' : 'Registra'}</button>${s.inBanca ? ` <span class="pillola warn" title="Uno o più movimenti da cambiare sono già abbinati a righe della banca: quelle righe torneranno da sistemare.">${s.inBanca} in banca</span>` : ''}`;
   };
 
   el.innerHTML = `<div class="griglia" style="gap:16px">
@@ -171,7 +226,7 @@ function mostra(el, ctx, righe, id, prova) {
     ${vecchio ? `<div class="spiega warn">L'ultimo aggiornamento dalla palestra è del ${esc(quando)}: controlla che il gestionale della palestra funzioni.</div>` : ''}
     <div class="griglia g4">
       <div class="carta cifra"><span class="et">Incassi palestra ${anno}</span><span class="val num e">${euro(tot.tutto)}</span><span class="nota">${tot.stima ? `di cui ${euro(tot.stima)} stimati` : 'tutti registrati'}</span></div>
-      ${ATTIVITA.map(a => `<div class="carta cifra"><span class="et">${esc(a)}</span><span class="val num">${euro(perAtt[a] || 0)}</span><span class="nota">${a === 'Aperture serali adulti' ? 'stima: presenze paganti × prezzo a serata' : 'abbonamenti pagati'}</span></div>`).join('')}
+      ${ATTIVITA.map(a => `<div class="carta cifra"><span class="et">${esc(a)}</span><span class="val num">${euro(perAtt[a] || 0)}</span><span class="nota">${a === SERATE ? (conSerate ? 'ingressi e carnet venduti alle serate' : 'stima: presenze paganti × prezzo a serata') : 'abbonamenti pagati'}</span></div>`).join('')}
       <div class="carta cifra"><span class="et">Ultimo aggiornamento</span><span class="val" style="font-size:18px">${quando ? esc(quando) : '–'}</span><span class="nota">${prova ? 'dati di prova' : 'scritto dalla palestra'}</span></div>
     </div>
     <div class="carta"><h2>Mese per mese · ${anno}</h2>
@@ -182,8 +237,9 @@ function mostra(el, ctx, righe, id, prova) {
       </table></div>` : `<p class="muto">Nessun incasso della palestra nel ${anno}.</p>`}
       <p class="muto" style="margin-bottom:0">Solo totali: il ponte non contiene nomi né dati personali. "Non indicato" = metodo di pagamento non registrato nella palestra.</p>
     </div>
+    ${conSerate ? serateCarta(ctx, serate, serAnno, anno, usati) : ''}
     <div class="carta"><h2>Come finiscono nei movimenti</h2>
-      <p class="muto" style="margin-top:0">Ogni mese diventa un'entrata per attività e metodo di pagamento, datata all'ultimo giorno del mese.
+      <p class="muto" style="margin-top:0">Ogni mese diventa un'entrata per attività e metodo di pagamento, datata all'ultimo giorno del mese.${conSerate ? ' Le aperture serali pagate col POS diventano invece un\'entrata per ogni serata, così si abbinano agli accrediti in banca.' : ''}
       Se la palestra corregge un importo, il mese torna "da aggiornare". Un movimento eliminato a mano dai movimenti non viene ricreato.</p>
       <div class="griglia g2">
         <div><h3 style="margin:0 0 8px;font-size:14px">Categoria</h3>
@@ -206,7 +262,7 @@ function mostra(el, ctx, righe, id, prova) {
 
   const salvaRegole = () => {
     salvaImpostazioni({ palRegole: JSON.stringify({ cat: R.cat, conto: R.conto, stime: R.stime }) }, ctx.utente.nome);
-    mostra(el, ctx, righe, id, prova);
+    mostra(el, ctx, righe, serate, id, prova);
   };
   el.querySelectorAll('[data-regola]').forEach(s => s.onchange = () => {
     const [tipo, chiave] = [s.dataset.regola.slice(0, s.dataset.regola.indexOf(':')), s.dataset.regola.slice(s.dataset.regola.indexOf(':') + 1)];
@@ -217,16 +273,68 @@ function mostra(el, ctx, righe, id, prova) {
   el.querySelectorAll('[data-registra]').forEach(b => b.onclick = () => {
     const n = registra(ctx, stati[Number(b.dataset.registra)]);
     ctx.avviso(`${MESI_LUNGHI[Number(b.dataset.registra)]} ${anno}: ${n} ${n === 1 ? 'movimento registrato' : 'movimenti registrati'}.`);
-    mostra(el, ctx, righe, id, prova);
+    mostra(el, ctx, righe, serate, id, prova);
   });
   const tutto = el.querySelector('#registraTutto');
   if (tutto) tutto.onclick = () => {
     if (tutto.dataset.conferma !== '1') { tutto.dataset.conferma = '1'; tutto.textContent = `Conferma: registra ${pronti.length} mesi`; return; }
     const n = pronti.reduce((t, s) => t + registra(ctx, s), 0);
     ctx.avviso(`${n} movimenti della palestra registrati.`);
-    mostra(el, ctx, righe, id, prova);
+    mostra(el, ctx, righe, serate, id, prova);
   };
+  const ms = el.querySelector('#meseSerate');
+  if (ms) ms.onchange = () => { meseSerate = ms.value; mostra(el, ctx, righe, serate, id, prova); };
   if (!prova) accessi(el.querySelector('#accessiPonte'), ctx, id);
+}
+
+function serateCarta(ctx, serate, serAnno, anno, usati) {
+  const { db } = ctx;
+  const mesiSer = [...new Set(serAnno.map(x => x.mese))].sort();
+  if (!mesiSer.length) return `<div class="carta"><h2>Aperture serali · serata per serata</h2><p class="muto" style="margin:0">Nessuna serata nel ${anno}.</p></div>`;
+  const mese = mesiSer.includes(meseSerate) ? meseSerate : mesiSer[mesiSer.length - 1];
+  const perId = Object.fromEntries(db.movimenti.map(m => [m.id, m]));
+  const bancaDi = {};
+  db.banca.filter(r => !r.eliminato).forEach(r => collegatiDi(r).forEach(id => { bancaDi[id] = r; }));
+  const giorni = {};
+  for (const x of serAnno) {
+    const g = giorni[x.data] || (giorni[x.data] = { data: x.data, contanti: 0, pos: 0, altro: 0, voci: {} });
+    const k = metodoDi(x);
+    if (k === 'POS') g.pos += x.importo; else if (k === 'Contanti') g.contanti += x.importo; else g.altro += x.importo;
+    g.voci[x.voce] = (g.voci[x.voce] || 0) + x.quantita;
+  }
+  const idPos = d => `pal-${d.slice(0, 7)}-serata-${d.slice(8, 10)}-pos`;
+  const posAperti = Object.values(giorni).filter(g => g.pos > 0.004 && !usati.has(idPos(g.data)));
+  const V = versamentiPalestra(db, serate);
+  const versAnno = V.elenco.filter(v => v.a.startsWith(anno));
+  const vendite = g => Object.entries(g.voci).map(([v, q]) => /singolo/i.test(v) ? `${q} ${q === 1 ? 'ingresso' : 'ingressi'}` : /carnet/i.test(v) ? `${q} carnet` : 'senza dettaglio').join(' · ');
+  const statoPos = g => {
+    if (g.pos < 0.005) return '<span class="muto">–</span>';
+    const m = perId[idPos(g.data)], r = bancaDi[idPos(g.data)];
+    if (r) return `<span class="pillola ok">accreditato il ${dataIt(r.data)}</span>`;
+    if (m && !m.eliminato) return '<span class="pillola warn">da abbinare</span>';
+    return '<span class="muto">da registrare</span>';
+  };
+  const differenza = d => Math.abs(d) < 0.005 ? '<span class="muto">pari</span>' : d > 0 ? `<span class="u">${euro(d)}</span> <small class="muto">restano in palestra</small>` : `<span class="e">${euro(-d)}</span> <small class="muto">versati in più</small>`;
+  const righeMese = Object.values(giorni).filter(g => g.data.startsWith(mese)).sort((a, b) => a.data.localeCompare(b.data));
+  const tot = righeMese.reduce((t, g) => ({ c: t.c + g.contanti, p: t.p + g.pos }), { c: 0, p: 0 });
+  return `<div class="carta"><h2>Aperture serali · serata per serata</h2>
+      <div class="griglia g4" style="margin-bottom:12px">
+        <div class="carta cifra"><span class="et">POS da abbinare</span><span class="val num ${posAperti.length ? 'u' : 'e'}">${euro(posAperti.reduce((t, g) => t + g.pos, 0))}</span><span class="nota">${posAperti.length ? `${posAperti.length} ${posAperti.length === 1 ? 'serata' : 'serate'}: si abbinano in Banca agli accrediti POS` : 'tutte abbinate agli accrediti'}</span></div>
+        <div class="carta cifra"><span class="et">Contanti non ancora versati</span><span class="val num">${euro(V.dopo.contanti)}</span><span class="nota">${V.dopo.da ? `serate dopo il versamento del ${dataIt(V.dopo.da)}` : 'nessun versamento dalla cassa palestra'}</span></div>
+      </div>
+      <div class="filtri" style="margin:0 0 8px"><select id="meseSerate" aria-label="Mese">${mesiSer.map(m => `<option value="${m}"${m === mese ? ' selected' : ''}>${MESI[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}</option>`).join('')}</select></div>
+      <div style="overflow-x:auto"><table class="tab-dati">
+        <tr><th>Serata</th><th>Vendite</th><th class="num">Contanti</th><th class="num">POS</th><th>POS in banca</th></tr>
+        ${righeMese.map(g => `<tr><td>${dataIt(g.data)}</td><td class="muto">${esc(vendite(g))}</td><td class="num">${g.contanti ? euro(g.contanti) : '–'}</td><td class="num">${g.pos ? euro(g.pos) : '–'}</td><td>${statoPos(g)}</td></tr>`).join('')}
+        <tr><td><b>Totale</b></td><td></td><td class="num"><b>${euro(tot.c)}</b></td><td class="num"><b>${euro(tot.p)}</b></td><td></td></tr>
+      </table></div>
+      <h3 style="margin:16px 0 8px;font-size:14px">Versamenti della cassa palestra · ${anno}</h3>
+      ${versAnno.length ? `<div style="overflow-x:auto"><table class="tab-dati">
+        <tr><th>Versamento</th><th>Serate</th><th class="num">Contanti delle serate</th><th class="num">Versato</th><th class="num">Differenza</th></tr>
+        ${versAnno.map(v => `<tr><td>${dataIt(v.a)}</td><td class="muto">${v.serate} ${v.serate === 1 ? 'serata' : 'serate'}${v.da ? ` dal ${dataIt(v.da)}` : ''}</td><td class="num">${euro(v.contanti)}</td><td class="num">${euro(v.versato)}</td><td class="num">${differenza(v.diff)}</td></tr>`).join('')}
+      </table></div>` : '<p class="muto" style="margin:0">Nessun versamento dalla cassa palestra registrato quest\'anno. I versamenti si registrano in Banca come spostamento dalla Cassa palestra.</p>'}
+      <p class="muto" style="margin-bottom:0">Contano solo i contanti delle aperture serali: se in un versamento ci sono anche abbonamenti dei corsi giovani pagati in contanti, la differenza li comprende.</p>
+    </div>`;
 }
 
 async function accessi(box, ctx, id) {

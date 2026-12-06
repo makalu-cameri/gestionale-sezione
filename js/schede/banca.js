@@ -1,13 +1,14 @@
-import { salva, elimina, leggiListinoPonte } from '../dati.js';
+import { salva, elimina, leggiListinoPonte, leggiPonteSerate } from '../dati.js';
 import {
   euro, esc, dataIt, nuovoId, leggiImporto, MESI, listinoSede, sedeAttive,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, effettoSuBanca, statoBanca, regolaPer, movimentoBanca, dataPos, POS_TRANSITO,
-  LISTINO_PALESTRA_BASE, categoriePalestra
+  LISTINO_PALESTRA_BASE, categoriePalestra, serateDiProva, contantiPrimaDi
 } from '../modello.js';
 
 let f = { stato: 'da', mese: '', q: '' };
 const scelte = new Set();
 let palestra = { voci: null, letto: false, quando: '' };
+let serate = { righe: null, letto: false };
 const CESTINO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M10 4.5h4M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6"/></svg>';
 const segno = n => (n > 0 ? '+' : n < 0 ? '−' : '') + euro(Math.abs(n));
 const giorni = (a, b) => Math.round((new Date(a + 'T12:00') - new Date(b + 'T12:00')) / 864e5);
@@ -59,6 +60,31 @@ function applicaRegole(ctx, righe) {
     n++;
   }
   return n;
+}
+
+function propostaPos(db, r, resto, usati, banca, dp) {
+  const ok = db.movimenti.filter(m => {
+    if (m.eliminato || usati.has(m.id) || !/^(pal|sed)-/.test(String(m.id))) return false;
+    const e = effettoSuBanca(m, banca), d = giorni(r.data, m.data);
+    return e > 0 && d >= 0 && d <= 10 && (!dp || m.data <= dp);
+  });
+  if (!ok.length) return null;
+  const date = [...new Set(ok.map(m => m.data))].sort();
+  const perData = date.map(d => ok.filter(m => m.data === d));
+  const tot = perData.map(l => Math.round(l.reduce((t, m) => t + effettoSuBanca(m, banca), 0) * 100));
+  const obiettivo = Math.round(resto * 100);
+  let esatte = [], vicina = null;
+  for (let j = date.length - 1; j >= 0; j--) {
+    let s = 0;
+    for (let i = j; i >= 0; i--) {
+      s += tot[i];
+      if (s === obiettivo) esatte.push({ i, j });
+      else if (!vicina || Math.abs(s - obiettivo) < Math.abs(vicina.s - obiettivo)) vicina = { i, j, s };
+    }
+  }
+  const scelta = esatte.find(x => date[x.j] === dp) || esatte[0] || vicina;
+  const mov = perData.slice(scelta.i, scelta.j + 1).flat();
+  return { mov, esatta: esatte.includes(scelta), somma: Math.round(mov.reduce((t, m) => t + effettoSuBanca(m, banca), 0) * 100) / 100 };
 }
 
 export default {
@@ -277,7 +303,7 @@ function apriRiga(ctx, id) {
       const nomeCat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
       const nomeConto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
       const usati = new Set(db.banca.filter(x => !x.eliminato).flatMap(collegatiDi));
-      const candidati = st.fatto ? [] : db.movimenti.filter(m => {
+      let candidati = st.fatto ? [] : db.movimenti.filter(m => {
         if (m.eliminato || usati.has(m.id)) return false;
         const e = effettoSuBanca(m, banca);
         if (!e || Math.sign(e) !== Math.sign(st.residuo) || Math.abs(e) > resto + 0.005) return false;
@@ -285,6 +311,14 @@ function apriRiga(ctx, id) {
         return d >= -45 && d <= 10;
       }).sort((a, b) => (Math.abs(Math.abs(effettoSuBanca(a, banca)) - resto) < 0.005 ? -1 : 0) - (Math.abs(Math.abs(effettoSuBanca(b, banca)) - resto) < 0.005 ? -1 : 0) || Math.abs(giorni(a.data, r.data)) - Math.abs(giorni(b.data, r.data))).slice(0, 25);
       const dp = dataPos(r), pos = /^(90|92)$/.test(String(r.causale)) || !!dp;
+      const prop = pos && !st.fatto && st.residuo > 0 ? propostaPos(db, r, resto, usati, banca, dp) : null;
+      if (prop) candidati = [...prop.mov, ...candidati.filter(m => !prop.mov.includes(m))];
+      const spuntati = new Set(prop && prop.esatta ? prop.mov.map(m => m.id) : []);
+      const giorniProp = prop ? [...new Set(prop.mov.map(m => m.data))].map(dataIt) : [];
+      const elencoGiorni = l => l.length === 1 ? `del ${l[0]}` : `dal ${l[0]} al ${l[l.length - 1]}`;
+      const contoGiro = id => id === 'cassa_pal' && serate.righe ? contantiPrimaDi(db, serate.righe, r.data) : null;
+      const testoContanti = (c, versato) => c ? `Contanti delle aperture serali ${c.da ? `dopo il versamento del ${dataIt(c.da)}` : 'finora'}: <b>${euro(c.contanti)}</b> (${c.serate} ${c.serate === 1 ? 'serata' : 'serate'}). Versati <b>${euro(versato)}</b>: ${Math.abs(c.contanti - versato) < 0.005 ? 'i conti tornano.' : c.contanti > versato ? `<b>${euro(c.contanti - versato)}</b> restano in palestra.` : `<b>${euro(versato - c.contanti)}</b> in più delle serate (forse abbonamenti dei corsi giovani pagati in contanti).`}` : '';
+      const giroPal = st.mov.find(m => m.tipo === 'G' && m.conto === 'cassa_pal' && m.contoDest === banca);
       const sedePos = dp ? sedeAttive(db).filter(x => x.data === dp && x.metodo === 'POS').reduce((t, x) => t + Number(x.importo), 0) : 0;
       const listino = listinoSede(db).filter(v => v.attiva !== false);
       const catPal = categoriePalestra(db);
@@ -306,6 +340,7 @@ function apriRiga(ctx, id) {
           <span class="num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
         </div>
         ${pos ? `<div class="spiega">${dp ? `Incassi POS del ${dataIt(dp)}. ${sedePos ? `Dalla Serata in sede risultano <b>${euro(sedePos)}</b> col POS${Math.abs(sedePos - r.importo) > 0.005 ? `: la differenza di <b>${euro(Math.abs(r.importo - sedePos))}</b> è probabilmente della palestra` : ', esattamente questa cifra'}.` : 'Nessun incasso POS registrato quella sera in sede: probabilmente è della palestra.'}` : 'Incasso POS.'}</div>` : ''}
+        ${giroPal && serate.righe ? `<div class="spiega">${testoContanti(contoGiro('cassa_pal'), giroPal.importo)}</div>` : ''}
         ${regola ? `<div class="riga-bottoni" style="justify-content:flex-start"><button type="button" class="b b-pri" id="usaRegola">Applica la regola: ${esc(regola.conto ? 'giroconto da ' + (nomeConto[regola.conto] || '') : nomeCat[regola.categoria] || '')}</button></div>` : ''}
         ${st.mov.length ? `<ul class="elenco bk-parti">${st.mov.map(m => `<li><span>${esc(descMov(m))}<br><small class="muto">${esc(m.descrizione)}${String(m.id).startsWith('bnk-') ? '' : ' · già registrato'}</small></span><span class="bk-parte"><b class="num">${segno(effettoSuBanca(m, banca))}</b><button type="button" class="link rosso" data-togli="${esc(m.id)}">Togli</button></span></li>`).join('')}</ul>` : ''}
         <div class="bk-resto ${st.fatto ? 'ok' : ''}">${st.fatto ? 'Tutto ripartito: la riga è sistemata.' : `Da ripartire: <b class="num">${euro(resto)}</b> ${verso === 'E' ? 'in entrata' : 'in uscita'}`}</div>
@@ -332,8 +367,12 @@ function apriRiga(ctx, id) {
             <label class="campo">Importo<input type="text" inputmode="decimal" id="gImp" value="${String(resto).replace('.', ',')}"></label>
           </div>
           <p class="muto" style="margin:0">Per i versamenti di contanti e gli incassi POS già registrati in sede o in palestra: spostano soldi tra conti della Sezione, non entrano nel bilancio.</p>
+          <div class="spiega" id="gPal"${contoGiro(pos ? POS_TRANSITO : 'cassa') ? '' : ' hidden'}></div>
           <div class="riga-bottoni"><span></span><button type="button" class="b b-pri" id="gAgg">Aggiungi giroconto</button></div>`
-        : candidati.length ? `<ul class="elenco bk-cand">${candidati.map(m => `<li><label><input type="checkbox" value="${esc(m.id)}"> <span>${dataIt(m.data)} · ${esc(m.descrizione)}<br><small class="muto">${esc(descMov(m))}</small></span></label><b class="num">${segno(effettoSuBanca(m, banca))}</b></li>`).join('')}</ul>
+        : candidati.length ? `${prop ? (prop.esatta
+            ? `<div class="spiega">Proposta: gli incassi POS ${elencoGiorni(giorniProp)} fanno esattamente <b>${euro(prop.somma)}</b>. Li ho già spuntati: controlla e premi Abbina.</div>`
+            : `<div class="spiega warn">Nessuna combinazione di serate torna al centesimo. La più vicina: incassi POS ${elencoGiorni(giorniProp)} = <b>${euro(prop.somma)}</b>, ${prop.somma < resto ? `mancano <b>${euro(resto - prop.somma)}</b>` : `<b>${euro(prop.somma - resto)}</b> di troppo`}. Non ho spuntato niente: forse c'è un incasso non registrato.</div>`) : ''}
+          <ul class="elenco bk-cand">${candidati.map(m => `<li><label><input type="checkbox" value="${esc(m.id)}"${spuntati.has(m.id) ? ' checked' : ''}> <span>${dataIt(m.data)} · ${esc(m.descrizione)}<br><small class="muto">${esc(descMov(m))}</small></span></label><b class="num">${segno(effettoSuBanca(m, banca))}</b></li>`).join('')}</ul>
           <div class="riga-bottoni"><span class="muto" id="cSomma"></span><button type="button" class="b b-pri" id="cAgg" disabled>Abbina</button></div>`
         : '<p class="muto">Nessun movimento del conto corrente, già registrato e non abbinato, che possa corrispondere.</p>'}`}
         <div class="err" id="pErr" role="alert"></div>
@@ -371,14 +410,23 @@ function apriRiga(ctx, id) {
         collega(ctx, r, movimentoBanca(db, r, prossimoN(db, r), { conto: $('#gConto').value, importo: firma * imp }), true);
         disegnaF();
       };
+      const gc = $('#gConto');
+      const aggPal = () => {
+        const c = contoGiro(gc.value), box2 = $('#gPal');
+        box2.hidden = !c;
+        if (c) { const v = leggiImporto($('#gImp').value); box2.innerHTML = testoContanti(c, Number.isFinite(v) ? v : 0); }
+      };
+      if (gc) { gc.addEventListener('change', aggPal); $('#gImp').addEventListener('input', aggPal); aggPal(); }
       const caselle = [...box.querySelectorAll('.bk-cand input')];
       const ca = $('#cAgg');
-      caselle.forEach(c => c.onchange = () => {
+      const somma = () => {
         const tot = caselle.filter(x => x.checked).reduce((t, x) => t + Math.abs(effettoSuBanca(perId[x.value], banca)), 0);
         const ok = tot > 0 && tot <= resto + 0.005;
         ca.disabled = !ok;
         $('#cSomma').textContent = tot ? `Selezionati ${euro(tot)}${tot > resto + 0.005 ? ' · troppo' : ''}` : '';
-      });
+      };
+      caselle.forEach(c => c.onchange = somma);
+      if (ca) somma();
       if (ca) ca.onclick = () => {
         let rr = r;
         caselle.filter(x => x.checked).forEach(x => { rr = collega(ctx, rr, perId[x.value], false); });
@@ -401,6 +449,10 @@ function apriRiga(ctx, id) {
     const pid = String(db.impostazioni.ponteId || '');
     if (ctx.modalita === 'google' && pid && !palestra.letto) {
       leggiListinoPonte(pid).then(v => { palestra = { voci: v.length ? v : null, letto: true }; }).catch(() => { palestra = { voci: null, letto: true }; }).then(() => { if (fin.open && box.isConnected) disegnaF(); });
+    }
+    if (!serate.letto) {
+      if (ctx.modalita !== 'google') serate = { righe: serateDiProva(), letto: true };
+      else if (pid) leggiPonteSerate(pid).then(p => { serate = { righe: p.serate, letto: true }; }).catch(() => { serate = { righe: null, letto: true }; }).then(() => { if (fin.open && box.isConnected) disegnaF(); });
     }
     fin.addEventListener('close', () => ctx.ridisegna(), { once: true });
   });

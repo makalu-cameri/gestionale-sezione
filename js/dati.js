@@ -219,20 +219,46 @@ export function condividiPonte(id, account) {
   return api('POST', `${DRIVE}/${encodeURIComponent(id)}/permissions?sendNotificationEmail=false&fields=id`, { type: 'user', role: 'writer', emailAddress: account });
 }
 
+const oggetti = v => { const intest = (v[0] || []).map(c => String(c).trim()); return v.slice(1).map(riga => Object.fromEntries(intest.map((c, j) => [c, riga[j] ?? '']))); };
+
+function giornoPonte(x) {
+  if (typeof x === 'number' && x > 30000) return new Date(Date.UTC(1899, 11, 30) + Math.round(x) * 864e5).toISOString().slice(0, 10);
+  const t = String(x).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+}
+
+const totaliPonte = v => oggetti(v)
+  .filter(x => /^\d{4}-\d{2}$/.test(String(x.mese)))
+  .map(x => ({ mese: String(x.mese), attivita: String(x.attivita), metodo: String(x.metodo) || 'Non indicato', importo: Number(x.importo) || 0, quantita: Number(x.quantita) || 0, stima: String(x.stima).toUpperCase() === 'SI', aggiornato: String(x.aggiornato) }));
+
+const seratePonte = v => oggetti(v)
+  .map(x => ({ data: giornoPonte(x.data), attivita: String(x.attivita || '').trim(), voce: String(x.voce || '').trim() || 'Incasso senza dettaglio', metodo: String(x.metodo || '').trim() || 'Non indicato', importo: Math.round((Number(x.importo) || 0) * 100) / 100, quantita: Number(x.quantita) || 0, aggiornato: String(x.aggiornato || '') }))
+  .filter(x => x.data && x.importo)
+  .map(x => ({ ...x, mese: x.data.slice(0, 7) }));
+
 export async function leggiPonte(id) {
   const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent('A:G')}?valueRenderOption=UNFORMATTED_VALUE`);
-  const v = r.values || [];
-  const intest = (v[0] || []).map(String);
-  return v.slice(1).map(riga => Object.fromEntries(intest.map((c, j) => [c, riga[j] ?? ''])))
-    .filter(x => /^\d{4}-\d{2}$/.test(String(x.mese)))
-    .map(x => ({ mese: String(x.mese), attivita: String(x.attivita), metodo: String(x.metodo) || 'Non indicato', importo: Number(x.importo) || 0, quantita: Number(x.quantita) || 0, stima: String(x.stima).toUpperCase() === 'SI', aggiornato: String(x.aggiornato) }));
+  return totaliPonte(r.values || []);
+}
+
+export async function leggiPonteSerate(id) {
+  const q = ['Totali!A:G', "'Vendite serate'!A:H"].map(x => 'ranges=' + encodeURIComponent(x)).join('&');
+  try {
+    const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values:batchGet?${q}&valueRenderOption=UNFORMATTED_VALUE`);
+    const [t, s] = r.valueRanges || [];
+    const sv = (s && s.values) || [];
+    return { totali: totaliPonte((t && t.values) || []), serate: (sv[0] || []).map(c => String(c).trim()).includes('data') ? seratePonte(sv) : null };
+  } catch (e) {
+    if (!/Vendite serate|parse range/i.test(e.message)) throw e;
+    return { totali: await leggiPonte(id), serate: null };
+  }
 }
 
 export async function leggiListinoPonte(id) {
   const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent('Listino!A:D')}?valueRenderOption=UNFORMATTED_VALUE`);
-  const v = r.values || [];
-  const intest = (v[0] || []).map(String);
-  return v.slice(1).map(riga => Object.fromEntries(intest.map((c, j) => [c, riga[j] ?? ''])))
+  return oggetti(r.values || [])
     .map(x => ({ nome: String(x.voce || '').trim(), prezzo: Number(x.prezzo) || 0, attivita: String(x.attivita || ''), aggiornato: String(x.aggiornato || '') }))
     .filter(x => x.nome && x.prezzo > 0);
 }
