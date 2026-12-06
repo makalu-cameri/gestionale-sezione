@@ -51,13 +51,13 @@
 
 <div class="velo" id="velo" hidden></div>
 
-<div class="accesso" id="accesso" hidden role="dialog" aria-modal="true" aria-labelledby="accTitolo">
+<div class="accesso" id="accesso" role="dialog" aria-modal="true" aria-labelledby="accTitolo">
   <img class="acc-simbolo" src="img/simbolo.png" alt="Sezione CAI Cameri" width="180" height="180">
   <div class="accesso-box">
     <h2 id="accTitolo">Gestionale</h2>
     <div id="accPassoAccedi">
       <p>Accedi con l'account Google della Sezione.</p>
-      <label class="campo" id="accClient">Client ID del progetto Google (solo la prima volta)
+      <label class="campo" id="accClient" hidden>Client ID del progetto Google (solo la prima volta)
         <input type="text" id="accClientId" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false"></label>
       <button type="button" class="b b-pri" id="accEntra">Accedi con Google</button>
       <p class="nota-acc">Nella finestra di Google spunta la casella dei file di Google Drive: senza quella l'app non può leggere i dati.</p>
@@ -71,7 +71,7 @@
       <button type="button" class="b" id="accCollega">Collega</button>
     </div>
     <div class="err" id="accErr" role="alert"></div>
-    <button type="button" class="link" id="accProva">Apri la simulazione</button>
+    <button type="button" class="link" id="accProva" hidden>Apri la simulazione</button>
   </div>
 </div>
 
