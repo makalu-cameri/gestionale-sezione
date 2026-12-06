@@ -202,12 +202,12 @@ async function entra(m) {
   $('#vista').innerHTML = '<div class="scheletro"><div></div><div></div><div></div></div>';
   await carica(m);
   ctx.modalita = m;
-  ctx.utente.nome = m === 'google' ? (emailCollegata() || 'account Google') : 'Sezione (prova)';
+  ctx.utente.nome = m === 'google' ? (emailCollegata() || 'account Google') : 'Sezione (simulazione)';
   impostaChi(ctx.utente.nome);
   $('#accesso').hidden = true;
   $('#modalita').hidden = m !== 'prova';
-  $('#modalita').textContent = 'Modalità prova: dati inventati, salvati solo in questo browser';
-  $('#cambiaModalita').textContent = m === 'prova' ? 'Passa ai dati veri' : 'Apri i dati di prova';
+  $('#modalita').textContent = 'Simulazione: dati finti, salvati solo in questo browser';
+  $('#cambiaModalita').textContent = m === 'prova' ? 'Torna ai dati veri' : 'Apri la simulazione';
   $('#chi').textContent = ctx.utente.nome;
   ctx.anno = Number(sessionStorage.getItem('anno')) || Number(db.impostazioni.annoCorrente) || new Date().getFullYear();
   disegnaAnni();

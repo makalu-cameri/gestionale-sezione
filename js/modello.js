@@ -201,7 +201,8 @@ export function contiSede(db) {
 
 export const SERATE = 'Aperture serali adulti';
 export const GIOVANI = 'Attività giovani';
-export const attivitaPalestra = a => { const t = String(a ?? '').trim(); return /^corsi giovani$/i.test(t) ? GIOVANI : t; };
+const nomeAttivita = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f']/g, '').replace(/\s+/g, ' ');
+export const attivitaPalestra = a => { const t = String(a ?? '').trim(), n = nomeAttivita(t); return n === 'corsi giovani' || n === 'attivita giovani' ? GIOVANI : n === nomeAttivita(SERATE) ? SERATE : t; };
 
 export const LISTINO_PALESTRA_BASE = [
   { nome: 'Abbonamento giovani 1 ora', prezzo: 65, attivita: GIOVANI },
@@ -209,45 +210,6 @@ export const LISTINO_PALESTRA_BASE = [
   { nome: 'Carnet adulti 10 ingressi', prezzo: 40, attivita: SERATE },
   { nome: 'Ingresso singolo adulti', prezzo: 5, attivita: SERATE }
 ];
-
-export function transazioniDiProva() {
-  let seme = 11;
-  const caso = () => { seme = (seme * 16807) % 2147483647; return (seme - 1) / 2147483646; };
-  const out = [];
-  const agg = new Date().toISOString();
-  const giorno = d => d.toISOString().slice(0, 10);
-  const metti = (id, data, attivita, voce, metodo, importo) => out.push({ id, data, mese: data.slice(0, 7), attivita, voce, metodo, importo, aggiornato: agg });
-  const fine = new Date('2026-12-04T12:00');
-  for (const d = new Date('2025-09-02T12:00'); d <= fine; d.setDate(d.getDate() + 1)) {
-    const g = d.getDay(), m = d.getMonth() + 1, gg = d.getDate();
-    if ((g !== 2 && g !== 4) || m === 7 || m === 8 || (m === 12 && gg > 21) || (m === 1 && gg < 7)) continue;
-    const data = giorno(d), k = data.replace(/-/g, '');
-    if (caso() < 0.06) { metti(`S-${k}-tot-cont-1`, data, SERATE, 'Incasso senza dettaglio', 'Contanti', 5 * (4 + Math.floor(caso() * 8))); continue; }
-    const conta = {};
-    const paga = (codice, voce, metodo, prezzo) => { const c = `${codice}-${metodo === 'POS' ? 'pos' : 'cont'}`; conta[c] = (conta[c] || 0) + 1; metti(`S-${k}-${c}-${conta[c]}`, data, SERATE, voce, metodo, prezzo); };
-    const ingressi = 3 + Math.floor(caso() * 10);
-    for (let i = 0; i < ingressi; i++) paga('sing', 'Ingresso singolo adulti', caso() < 0.3 ? 'POS' : 'Contanti', 5);
-    const carnet = caso() < 0.35 ? 1 + Math.floor(caso() * 2) : 0;
-    for (let i = 0; i < carnet; i++) paga('carn', 'Carnet adulti 10 ingressi', caso() < 0.5 ? 'POS' : 'Contanti', 40);
-  }
-  const gruppi = [['Abbonamento giovani 1 ora', 65, 6], ['Abbonamento giovani 1 ora', 65, 4], ['Abbonamento giovani 1 ora e mezza', 80, 7]];
-  const giri = ['2025-10-07', '2025-11-25', '2026-02-03', '2026-03-24', '2026-05-12', '2026-10-06', '2026-11-24'];
-  let n = 1000;
-  for (const inizio of giri) {
-    for (const [voce, prezzo, quanti] of gruppi) {
-      for (let i = 0; i < quanti; i++) {
-        const d = new Date(inizio + 'T12:00');
-        d.setDate(d.getDate() + Math.floor(caso() * 12));
-        if (d.getDay() === 0) d.setDate(d.getDate() + 1);
-        n++;
-        if (d > fine) continue;
-        const p = caso();
-        metti(`A-${n}`, giorno(d), GIOVANI, voce, p < 0.45 ? 'Bonifico' : p < 0.8 ? 'Contanti' : 'POS', prezzo);
-      }
-    }
-  }
-  return out.sort((a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.id));
-}
 
 export function movimentoTransazione(t, R) {
   return {
@@ -312,33 +274,6 @@ export function movimentiSede(db, data) {
   }));
 }
 
-function sedeDiProva(caso) {
-  const persone = ['Mario Rossi', 'Giulia Bianchi', 'Luca Ferrari', 'Anna Colombo', 'Paolo Ricci', 'Sara Galli', 'Marco Conti', 'Elena Fontana',
-    'Davide Moretti', 'Chiara Barbieri', 'Andrea Lombardi', 'Francesca Gatti', 'Stefano Marino', 'Laura Testa', 'Giorgio Villa', 'Marta Pellegrini'].map(x => x.split(' '));
-  const L = Object.fromEntries(LISTINO_INIZIALE.map(v => [v.id, v]));
-  const serate = ['2026-10-02', '2026-10-16', '2026-10-30', '2026-11-13', '2026-11-27', '2026-12-04'];
-  const out = [];
-  let n = 0;
-  for (const data of serate) {
-    const quanti = 3 + Math.floor(caso() * 5);
-    for (let i = 0; i < quanti; i++) {
-      const visita = 'v' + (++n);
-      const [nome, cognome] = persone[Math.floor(caso() * persone.length)];
-      const metodo = caso() < 0.55 ? 'POS' : caso() < 0.85 ? 'Contanti' : 'Bonifico';
-      const p = caso();
-      const voci = p < 0.45 ? [['ord']] : p < 0.6 ? [['ord'], ['ass1']] : p < 0.72 ? [['fam']] : p < 0.8 ? [['gio'], ['ass2']]
-        : p < 0.9 ? [['gita', 30 + 5 * Math.floor(caso() * 8), 'Rifugio Zamboni']] : p < 0.95 ? [['ord'], ['nuova', 10]] : [['dono', 20, '']];
-      for (const [id, imp, extra] of voci) {
-        const v = L[id];
-        out.push({ id: 's' + out.length, visita, data, nome, cognome, voce: id, descrizione: v.nome + (extra ? ' – ' + extra : ''), categoria: v.categoria,
-          importo: imp || v.prezzo, metodo, nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T21:30', eliminato: false,
-          consegnato: ['ord', 'fam', 'gio', 'nuova'].includes(id) ? (caso() < 0.8 ? 'si' : 'no') : '' });
-      }
-    }
-  }
-  return out;
-}
-
 export const POS_TRANSITO = 'pos_transito';
 
 function dataIso(t) {
@@ -396,7 +331,6 @@ const REGOLE_INIZIALI = [
   { causale: '167', testo: '', categoria: 'banca_spese', conto: '' },
   { causale: '16X', testo: '', categoria: 'interessi', conto: '' },
   { causale: '16X', testo: '', categoria: 'banca_spese', conto: '' },
-  { causale: '780', testo: '', categoria: '', conto: 'cassa' },
   { causale: '110', testo: '', categoria: 'utenze', conto: '' }
 ];
 
@@ -409,7 +343,9 @@ export function regolaPer(db, r) {
   const cat = Object.fromEntries(db.categorie.map(c => [c.id, c]));
   const conti = new Set(db.conti.map(c => c.id));
   const banca = contoBanca(db);
-  for (const g of regoleBanca(db)) {
+  const peso = g => (g.testo ? 2 : 0) + (g.causale ? 1 : 0);
+  const elenco = regoleBanca(db).map((g, i) => ({ g, i })).sort((a, b) => peso(b.g) - peso(a.g) || a.i - b.i).map(x => x.g);
+  for (const g of elenco) {
     if (g.causale && String(g.causale).toUpperCase() !== String(r.causale).toUpperCase()) continue;
     if (g.testo && !String(r.descrizione).toLowerCase().includes(String(g.testo).toLowerCase())) continue;
     if (!g.causale && !g.testo) continue;
@@ -428,43 +364,6 @@ export function movimentoBanca(db, r, n, { categoria = '', conto = '', importo, 
 }
 
 export const dataPos = r => { const m = /del (\d{1,2}\/\d{1,2}\/\d{2,4})/i.exec(r.descrizione || ''); return m ? dataIso(m[1]) : ''; };
-
-function bancaDiProva(movimenti, sede, palestra, caso) {
-  const out = [];
-  let n = 0;
-  const riga = (data, importo, causale, descrizione, collegati = '') => {
-    const valuta = data;
-    out.push({ id: 'b' + (++n), data, valuta, importo: Math.round(importo * 100) / 100, causale, descrizione, impronta: '', collegati, nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T09:00', eliminato: false });
-  };
-  for (const m of movimenti) {
-    if (m.eliminato || String(m.id).startsWith('sed-') || (String(m.id).startsWith('pal-t-') && / · POS$/.test(m.descrizione))) continue;
-    if (m.tipo === 'G' && m.contoDest === 'banca') { riga(m.data, m.importo, '780', 'vers. contanti - ' + m.descrizione.toLowerCase(), m.id); continue; }
-    if (m.conto !== 'banca' || m.tipo === 'G') continue;
-    if (m.tipo === 'E') riga(m.data, m.importo, '480', 'bonif. vs. favore - ' + m.descrizione.toLowerCase(), m.categoria ? m.id : '');
-    else riga(m.data, -m.importo, m.categoria === 'utenze' ? '110' : m.categoria === 'banca_spese' ? '167' : '260', (m.categoria === 'utenze' ? 'pag. utenze varie - ' : 'vostra disposizione - ') + m.descrizione.toLowerCase(), m.categoria ? m.id : '');
-  }
-  const pos = {};
-  sede.forEach(r => { if (!r.eliminato && r.metodo === 'POS') pos[r.data] = (pos[r.data] || 0) + r.importo; });
-  palestra.forEach(r => { if (r.metodo === 'POS' && r.data >= '2026-10-01') pos[r.data] = Math.round(((pos[r.data] || 0) + r.importo) * 100) / 100; });
-  const gruppi = {};
-  for (const d of Object.keys(pos).sort()) {
-    const x = new Date(d + 'T12:00');
-    if (d < '2026-11-01') x.setDate(x.getDate() + 1); else x.setDate(x.getDate() + ((8 - x.getDay()) % 7 || 7));
-    const g = gruppi[x.toISOString().slice(0, 10)] || (gruppi[x.toISOString().slice(0, 10)] = { imp: 0, ultimo: d });
-    g.imp += pos[d]; g.ultimo = d;
-  }
-  Object.entries(gruppi).filter(([data]) => data <= oggi()).forEach(([data, g], j) => {
-    const d = g.ultimo;
-    riga(data, g.imp + (j === 9 ? 15 : 0), caso() < 0.7 ? '92' : '90', `inc.pos carte credit - numia pdv 6115592/00002 del ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}`);
-  });
-  for (const mese of ['2026-09', '2026-10', '2026-11']) {
-    riga(`${mese}-05`, -(8 + Math.round(caso() * 900) / 100), '660', `spese - commissioni ${mese.slice(5)}/26 numia pagobancomat pdv`);
-    riga(`${mese}-30`, -1.7, '662', 'comm.su bonifici - rif.mb');
-  }
-  riga('2026-11-18', 57.5, '480', 'bonif. vs. favore - bon.da rossi mario quota 2027 e assicurazione');
-  riga('2026-11-25', 115, '480', 'bonif. vs. favore - bon.da famiglia verdi bollini 2027');
-  return out.sort((a, b) => a.data.localeCompare(b.data));
-}
 
 const CATEGORIE_INIZIALI = [
     { id: 'quote', nome: 'Quote sociali', tipo: 'E', voce: 'A.E.1' },
@@ -498,120 +397,10 @@ export function configurazioneIniziale() {
   };
 }
 
-export function datiDiProva() {
-  const categorie = CATEGORIE_INIZIALI.map(c => ({ ...c, attiva: true }));
-
-  const conti = [
-    { id: 'banca', nome: 'Conto corrente', tipo: 'banca', saldoIniziale: 11800 },
-    { id: 'cassa', nome: 'Cassa sede', tipo: 'cassa', saldoIniziale: 260 },
-    { id: 'cassa_pal', nome: 'Cassa palestra', tipo: 'cassa', saldoIniziale: 120 }
-  ];
-
-  let seme = 7;
-  const caso = () => { seme = (seme * 16807) % 2147483647; return (seme - 1) / 2147483646; };
-  const scegli = a => a[Math.floor(caso() * a.length)];
-  const piano = [
-
-    ['quote', 'banca', [16, 46], 290, ['Quota socio ordinario', 'Quota socio familiare', 'Quota socio giovane', 'Rinnovo bollino']],
-    ['quote', 'cassa', [16, 46], 70, ['Quota socio in sede']],
-    ['gite', 'banca', [25, 180], 75, ['Iscrizione gita sociale', 'Iscrizione corso escursionismo', 'Quota uscita alpinismo giovanile']],
-    ['liberali', 'banca', [20, 500], 6, ['Donazione liberale', 'Erogazione liberale in memoria']],
-    ['cinque', 'banca', [900, 1600], 1, ['Accredito 5 per mille']],
-    ['comune', 'banca', [1000, 2500], 1, ['Contributo comunale attività']],
-    ['contr_cai', 'banca', [300, 1200], 2, ['Contributo per progetto sentieri']],
-    ['interessi', 'banca', [1, 9], 4, ['Interessi trimestrali']],
-    ['bollini', 'banca', [900, 1700], 4, ['Versamento quote alla Sede centrale']],
-    ['mat_pal', 'banca', [40, 700], 8, ['Acquisto prese e volumi', 'Corde e moschettoni', 'Materassi di protezione']],
-    ['spese_gite', 'banca', [60, 900], 16, ['Pullman gita sociale', 'Rifugio – pernottamento gruppo', 'Istruttori corso']],
-    ['affitto', 'banca', [250, 250], 12, ['Affitto sede mensile']],
-    ['utenze', 'banca', [40, 220], 12, ['Bolletta luce sede', 'Bolletta gas sede']],
-    ['assic', 'banca', [300, 900], 2, ['Polizza responsabilità civile']],
-    ['cancelleria', 'cassa', [8, 120], 10, ['Cancelleria sede', 'Stampa locandine']],
-    ['banca_spese', 'banca', [3, 12], 12, ['Canone e commissioni conto']]
-  ];
-  const catTipo = Object.fromEntries(categorie.map(c => [c.id, c.tipo]));
-  const movimenti = [];
-  let n = 0;
-  for (const anno of [2025, 2026]) {
-    const fineMese = anno === 2026 ? 11 : 12;
-    for (const [cat, conto, [min, max], quante, descr] of piano) {
-      for (let i = 0; i < quante; i++) {
-        const mese = cat === 'affitto' || cat === 'utenze' || cat === 'banca_spese' ? (i % 12) : Math.floor(caso() * 12);
-        if (mese >= fineMese) continue;
-        const giorno = 1 + Math.floor(caso() * 28);
-        const tipo = catTipo[cat];
-        const importo = Math.round((min + caso() * (max - min)) * (max > 100 ? 1 : 100)) / (max > 100 ? 1 : 100);
-        movimenti.push({
-          id: 'm' + (++n), data: `${anno}-${String(mese + 1).padStart(2, '0')}-${String(giorno).padStart(2, '0')}`,
-          descrizione: scegli(descr), importo, tipo, categoria: cat, conto, contoDest: '',
-          documento: tipo === 'U' ? (caso() < 0.88 ? 'Fattura/scontrino n. ' + (100 + n) : '') : '',
-          nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: `${anno}-${String(mese + 1).padStart(2, '0')}-28T18:00`, eliminato: false
-        });
-      }
-    }
-  }
-
-  movimenti.sort((a, b) => a.data.localeCompare(b.data));
-  const cassaSaldo = { cassa: 260, cassa_pal: 120 };
-  const palestra = transazioniDiProva();
-  const contanti = palestra.filter(x => x.metodo === 'Contanti' && x.data <= '2026-11-30');
-  const versamenti = [];
-  let i = 0, k = 0;
-  for (const anno of [2025, 2026]) {
-    for (let mese = 1; mese <= (anno === 2026 ? 11 : 12); mese++) {
-      const fine = `${anno}-${String(mese).padStart(2, '0')}-27`;
-      while (i < movimenti.length && movimenti[i].data <= fine) {
-        const m = movimenti[i++];
-        if (m.conto in cassaSaldo) cassaSaldo[m.conto] += m.tipo === 'E' ? m.importo : -m.importo;
-      }
-      while (k < contanti.length && contanti[k].data <= fine) cassaSaldo.cassa_pal += contanti[k++].importo;
-      for (const da of ['cassa', 'cassa_pal']) {
-        const imp = Math.floor(cassaSaldo[da] * 0.85 / 10) * 10;
-        if (imp < 50) continue;
-        cassaSaldo[da] -= imp;
-        versamenti.push({
-          id: 'm' + (++n), data: fine, descrizione: 'Versamento contanti in banca', importo: imp, tipo: 'G', categoria: '', conto: da, contoDest: 'banca',
-          documento: 'Distinta di versamento', nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: '', eliminato: false
-        });
-      }
-    }
-  }
-  movimenti.push(...versamenti);
-  const regolePal = { cat: { [SERATE]: 'pal_soci', [GIOVANI]: 'pal_soci' }, conto: { Contanti: 'cassa_pal', POS: 'banca', Bonifico: 'banca', 'Non indicato': '' }, stime: false };
-  palestra.filter(t => t.data <= '2026-11-30').forEach(t => movimenti.push({ ...movimentoTransazione(t, regolePal), inseritoDa: 'Sezione (prova)', inseritoIl: '2026-12-01T08:00', eliminato: false }));
-
-  movimenti.push({ id: 'm' + (++n), data: '2026-10-14', descrizione: 'Bonifico ricevuto – causale da chiarire', importo: 150, tipo: 'E', categoria: '', conto: 'banca', contoDest: '', documento: '', nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: '', eliminato: false });
-  movimenti.push({ id: 'm' + (++n), data: '2026-11-03', descrizione: 'Pagamento POS – da classificare', importo: 64.5, tipo: 'U', categoria: '', conto: 'banca', contoDest: '', documento: '', nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: '', eliminato: false });
-  const sede = sedeDiProva(caso);
-  const impostazioni = { nomeSezione: 'CAI Sezione di Cameri APS-ETS', annoCorrente: 2026, modello: 'D', palRegole: JSON.stringify(regolePal), quoteCentrale: JSON.stringify({ ord: 27.5, fam: 15.25, gio: 9.5, nuova: 4, ass1: 12.5, ass2: 5.15 }) };
-  const finto = { sede, categorie, conti, impostazioni };
-  for (const data of new Set(sede.map(r => r.data))) {
-    for (const v of movimentiSede(finto, data)) movimenti.push({ ...v, inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T23:00', eliminato: false });
-  }
-  movimenti.sort((a, b) => a.data.localeCompare(b.data));
-
-  const banca = bancaDiProva(movimenti, sede, palestra, caso);
-  const anticipo = (id, data, socio, descrizione, categoria, importo, tipoDoc, documento, allegato) => ({ id, data, socio, descrizione, categoria, importo, tipoDoc, documento, allegato, nota: '', movimento: '', inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T21:00', eliminato: false });
-  const anticipi = [
-    anticipo('a1', '2026-11-22', 'Luca Ferrari', 'Carburante sopralluogo gita', 'spese_gite', 38.5, 'scontrino', '0452', 'prova:scontrino.jpg'),
-    anticipo('a2', '2026-11-29', 'Luca Ferrari', 'Pedaggio autostradale sopralluogo', 'spese_gite', 12.4, 'ricevuta', '', ''),
-    anticipo('a3', '2026-12-02', 'Elena Fontana', 'Nastro e magnesite palestra', 'mat_pal', 24.9, 'scontrino', '1187', '')
-  ];
-  const del26 = movimenti.filter(m => m.data.startsWith('2026'));
-  const traUnAnno = d => `${Number(d.slice(0, 4)) + 1}${d.slice(4)}`;
-  const contributo = (m, da, progetto, scadenza, spese, ricevuta) => ({ id: 'ctb-' + m.id, movimento: m.id, da, progetto, scadenza, spese: spese.map(x => x.id).join(','), ricevuta: ricevuta || '', ricevutaIl: ricevuta ? m.data : '', rendicontatoIl: '', inseritoDa: 'Sezione (prova)', inseritoIl: m.data + 'T20:00', eliminato: false });
-  const contributi = [];
-  const c5 = del26.find(m => m.categoria === 'cinque');
-  if (c5) contributi.push(contributo(c5, 'Agenzia delle Entrate', 'Manutenzione palestra e sentieri', traUnAnno(c5.data), del26.filter(m => m.categoria === 'mat_pal' && m.data >= c5.data).slice(0, 3)));
-  const com = del26.find(m => m.categoria === 'comune');
-  if (com) contributi.push(contributo(com, 'Comune di Cameri', 'Attività con i ragazzi', '2027-03-31', del26.filter(m => m.categoria === 'spese_gite' && m.data >= com.data).slice(0, 2)));
-  del26.filter(m => m.categoria === 'contr_cai').forEach(m => contributi.push(contributo(m, 'CAI Sede centrale', 'Progetto sentieri', '', [])));
-  const donatori = ['Giulia Bianchi', 'Paolo Ricci', 'Famiglia Colombo', 'Stefano Marino', 'Sara Galli'];
-  del26.filter(m => m.categoria === 'liberali' && !m.id.startsWith('sed-')).forEach((m, i) => contributi.push(contributo(m, donatori[i % donatori.length], '', '', [], i === 0 ? '1/2026' : '')));
-  const atteso = d => Math.round(saldi({ conti, movimenti }, d).cassa * 100) / 100;
-  const conte = [
-    { id: 'ct1', data: '2026-11-15', conto: 'cassa', contato: atteso('2026-11-15'), atteso: atteso('2026-11-15'), tagli: '', nota: 'Contata a fine serata con il tesoriere', movimento: '', inseritoDa: 'Sezione (prova)', inseritoIl: '2026-11-15T19:00', eliminato: false },
-    { id: 'ct2', data: '2026-12-04', conto: 'cassa', contato: Math.round((atteso('2026-12-04') - 12.5) * 100) / 100, atteso: atteso('2026-12-04'), tagli: '', nota: 'Forse manca uno scontrino della cancelleria', movimento: '', inseritoDa: 'Sezione (prova)', inseritoIl: '2026-12-04T19:00', eliminato: false }
-  ];
-  return { movimenti, categorie, conti, registro: [], sede, banca, anticipi, contributi, conte, impostazioni };
+export function statoSimulazione() {
+  const c = configurazioneIniziale();
+  return {
+    movimenti: [], categorie: c.categorie, conti: c.conti, registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [],
+    impostazioni: { ...c.impostazioni, nomeSezione: 'CAI Sezione di Cameri (simulazione)', quoteCentrale: JSON.stringify({ ord: 27.5, fam: 15.25, gio: 9.5, nuova: 4, ass1: 12.5, ass2: 5.15 }) }
+  };
 }

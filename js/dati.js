@@ -1,5 +1,6 @@
-import { datiDiProva, configurazioneIniziale, nuovoId, attivitaPalestra } from './modello.js';
+import { statoSimulazione, configurazioneIniziale, nuovoId, attivitaPalestra, leggiImporto } from './modello.js';
 import { api, foglioId } from './google.js';
+import { leggiFoglio } from './foglio.js';
 
 const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi', 'contributi', 'conte'];
 export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], impostazioni: {} };
@@ -35,25 +36,24 @@ async function svuota() {
 }
 export function riprova() { ultimoErrore = ''; avvisa(); svuota(); }
 
-const CHIAVE_PROVA = 'gestionaleSezione.prova.v1';
+const CHIAVE_PROVA = 'gestionaleSezione.simulazione.v1';
+const CHIAVE_PONTE = 'gestionaleSezione.simulazione.ponte.v1';
 const prova = {
   async leggi() {
     const salvato = localStorage.getItem(CHIAVE_PROVA);
     if (salvato) {
       try {
         const d = JSON.parse(salvato);
-        if (!Array.isArray(d.sede)) d.sede = [];
-        if (!Array.isArray(d.banca)) d.banca = [];
+        for (const t of TABELLE) if (!Array.isArray(d[t])) d[t] = [];
         return d;
       } catch (e) {  }
     }
-    const d = datiDiProva();
+    const d = statoSimulazione();
     localStorage.setItem(CHIAVE_PROVA, JSON.stringify(d));
     return d;
   },
   async esegui() {
-
-    await new Promise(r => setTimeout(r, 250 + Math.random() * 600));
+    if (coda.length <= 1) await new Promise(r => setTimeout(r, 250 + Math.random() * 400));
     localStorage.setItem(CHIAVE_PROVA, JSON.stringify(db));
   }
 };
@@ -70,7 +70,7 @@ const COLONNE = {
   piattaforma: ['id', 'anno', 'idCai', 'uuid', 'cognome', 'nome', 'categoria', 'capoNucleo', 'annoPrima', 'dataPagamento', 'dataRegistrazione', 'caricatoIl'],
   anticipi: ['id', 'data', 'socio', 'descrizione', 'categoria', 'importo', 'tipoDoc', 'documento', 'allegato', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   contributi: ['id', 'movimento', 'da', 'progetto', 'scadenza', 'spese', 'ricevuta', 'ricevutaIl', 'rendicontatoIl', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
-  conte: ['id', 'data', 'conto', 'contato', 'atteso', 'tagli', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'eliminato'],
+  conte: ['id', 'data', 'conto', 'contato', 'atteso', 'tagli', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'eliminato', 'modificatoDa', 'modificatoIl'],
   impostazioni: ['chiave', 'valore']
 };
 const NUMERI = new Set(['importo', 'saldoIniziale', 'contato', 'atteso']);
@@ -293,10 +293,11 @@ export function condividiPonte(id, account) {
   return api('POST', `${DRIVE}/${encodeURIComponent(id)}/permissions?sendNotificationEmail=false&fields=id`, { type: 'user', role: 'writer', emailAddress: account });
 }
 
-const oggetti = v => { const intest = (v[0] || []).map(c => String(c).trim()); return v.slice(1).map(riga => Object.fromEntries(intest.map((c, j) => [c, riga[j] ?? '']))); };
+const intestazione = c => String(c ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const oggetti = v => { const intest = (v[0] || []).map(intestazione); return v.slice(1).map(riga => Object.fromEntries(intest.map((c, j) => [c, riga[j] ?? '']))); };
 
 function giornoPonte(x) {
-  if (typeof x === 'number' && x > 30000) return new Date(Date.UTC(1899, 11, 30) + Math.round(x) * 864e5).toISOString().slice(0, 10);
+  if (typeof x === 'number' && x > 30000) return new Date(Date.UTC(1899, 11, 30) + Math.floor(x) * 864e5).toISOString().slice(0, 10);
   const t = String(x).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
@@ -305,10 +306,11 @@ function giornoPonte(x) {
 
 const METODI_PONTE = { pos: 'POS', contanti: 'Contanti', bonifico: 'Bonifico' };
 const metodoPonte = x => METODI_PONTE[String(x || '').trim().toLowerCase()] || 'Non indicato';
+const istantePonte = x => typeof x === 'number' && x > 30000 ? new Date(Date.UTC(1899, 11, 30) + x * 864e5).toISOString() : String(x || '');
 
 const totaliPonte = v => oggetti(v)
   .filter(x => /^\d{4}-\d{2}$/.test(String(x.mese)))
-  .map(x => ({ mese: String(x.mese), attivita: attivitaPalestra(x.attivita) || 'Palestra', metodo: String(x.metodo) || 'Non indicato', importo: Number(x.importo) || 0, quantita: Number(x.quantita) || 0, stima: String(x.stima).toUpperCase() === 'SI', aggiornato: String(x.aggiornato) }));
+  .map(x => ({ mese: String(x.mese), attivita: attivitaPalestra(x.attivita) || 'Palestra', metodo: String(x.metodo) || 'Non indicato', importo: Number(x.importo) || 0, quantita: Number(x.quantita) || 0, stima: String(x.stima).toUpperCase() === 'SI', aggiornato: istantePonte(x.aggiornato) }));
 
 const seratePonte = v => oggetti(v)
   .map(x => ({ data: giornoPonte(x.data), attivita: attivitaPalestra(x.attivita), voce: String(x.voce || '').trim() || 'Incasso senza dettaglio', metodo: String(x.metodo || '').trim() || 'Non indicato', importo: Math.round((Number(x.importo) || 0) * 100) / 100, quantita: Number(x.quantita) || 0, aggiornato: String(x.aggiornato || '') }))
@@ -318,7 +320,7 @@ const seratePonte = v => oggetti(v)
 function transazioniPonte(v) {
   const visti = new Set();
   return oggetti(v)
-    .map(x => ({ id: String(x.id ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80), data: giornoPonte(x.data), attivita: attivitaPalestra(x.attivita) || 'Palestra', voce: String(x.voce || '').trim() || 'Incasso', metodo: metodoPonte(x.metodo), importo: Math.round((Number(x.importo) || 0) * 100) / 100, aggiornato: String(x.aggiornato || '') }))
+    .map(x => ({ id: String(x.id ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80), data: giornoPonte(x.data), attivita: attivitaPalestra(x.attivita) || 'Palestra', voce: String(x.voce || '').trim() || 'Incasso', metodo: metodoPonte(x.metodo), importo: Math.round((typeof x.importo === 'number' ? x.importo : leggiImporto(x.importo) || 0) * 100) / 100, aggiornato: istantePonte(x.aggiornato) }))
     .filter(x => x.id && x.data && x.importo > 0 && !visti.has(x.id) && visti.add(x.id))
     .map(x => ({ ...x, mese: x.data.slice(0, 7) }));
 }
@@ -333,7 +335,7 @@ async function intervalloPonte(id, range) {
   }
 }
 
-const conIntestazione = (v, c) => v && (v[0] || []).map(x => String(x).trim()).includes(c);
+const conIntestazione = (v, c) => v && (v[0] || []).map(intestazione).includes(c);
 
 export async function leggiPonte(id) {
   return totaliPonte((await intervalloPonte(id, 'A:G')) || []);
@@ -435,6 +437,31 @@ export function svuotaRegistro() {
   return Promise.resolve();
 }
 
+const DA_AZZERARE = ['movimenti', 'sede', 'banca', 'anticipi', 'contributi', 'conte'];
+export const TABELLE_ATTIVITA = [...DA_AZZERARE, 'piattaforma'];
+export const contaAttivita = () => Object.fromEntries(TABELLE_ATTIVITA.map(t => [t, (db[t] || []).filter(r => !r.eliminato).length]));
+
+export function inizializza(chi, segna = {}) {
+  const ora = new Date().toISOString(), conte = {};
+  let totale = 0;
+  for (const t of DA_AZZERARE) {
+    const vivi = (db[t] || []).filter(r => !r.eliminato);
+    conte[t] = vivi.length; totale += vivi.length;
+    if (!vivi.length) continue;
+    vivi.forEach(r => Object.assign(r, segna[t] ? segna[t](r) : {}, { eliminato: true, modificatoDa: chi, modificatoIl: ora }));
+    accoda({ tipo: 'molti', tabella: t, record: vivi.map(r => ({ ...r })) });
+  }
+  conte.piattaforma = (db.piattaforma || []).length; totale += conte.piattaforma;
+  if (conte.piattaforma) { db.piattaforma = []; accoda({ tipo: 'sostituisci', tabella: 'piattaforma', record: [] }); }
+  const voci = db.registro.length;
+  db.registro.length = 0;
+  accoda({ tipo: 'svuotaRegistro' });
+  Object.assign(db.impostazioni, { registroSvuotato: JSON.stringify({ quando: ora, chi, voci }), inizializzatoIl: ora, inizializzatoDa: chi });
+  accoda({ tipo: 'impostazioni', valori: { ...db.impostazioni } });
+  annota(chi, 'inizializzazione', 'tutte', '', `Gestionale inizializzato da ${chi}: ${totale} ${totale === 1 ? 'riga tolta' : 'righe tolte'}`);
+  return { ...conte, totale, registro: voci };
+}
+
 export function esporta() {
   const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -444,8 +471,29 @@ export function esporta() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export async function ripristinaProva() {
+export async function ricominciaSimulazione() {
   if (modalita !== 'prova') return;
   localStorage.removeItem(CHIAVE_PROVA);
+  localStorage.removeItem(CHIAVE_PONTE);
   await carica('prova');
+}
+
+export function ponteSimulazione() {
+  if (modalita !== 'prova') return null;
+  try { const p = JSON.parse(localStorage.getItem(CHIAVE_PONTE) || 'null'); return p && Array.isArray(p.righe) ? p : null; } catch (e) { return null; }
+}
+
+export async function caricaPonteSimulazione(file) {
+  if (modalita !== 'prova') throw new Error('Il file del ponte si carica solo nella simulazione.');
+  const v = await leggiFoglio(file);
+  const testa = (v[0] || []).map(intestazione);
+  const mancano = ['id', 'data', 'importo', 'metodo'].filter(c => !testa.includes(c));
+  if (mancano.length) throw new Error(`Nella prima riga del file mancano le colonne: ${mancano.join(', ')}. In un file Excel le transazioni devono essere nel primo foglio.`);
+  const quando = new Date().toISOString();
+  const righe = transazioniPonte(v).map(x => ({ ...x, aggiornato: x.aggiornato || quando }));
+  if (!righe.length) throw new Error('Nel file non trovo pagamenti validi (servono id, data e importo maggiore di zero).');
+  const prima = new Set(((ponteSimulazione() || {}).righe || []).map(x => x.id));
+  const ora = new Set(righe.map(x => x.id));
+  localStorage.setItem(CHIAVE_PONTE, JSON.stringify({ quando, file: String(file.name || '').slice(0, 120), righe }));
+  return { righe: righe.length, nuove: righe.filter(x => !prima.has(x.id)).length, tolte: [...prima].filter(id => !ora.has(id)).length, scartate: Math.max(0, v.slice(1).filter(r => r.some(c => String(c).trim())).length - righe.length) };
 }

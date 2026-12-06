@@ -1,5 +1,5 @@
-import { euro, esc, MESI, oggi, dataIt, versamentiPalestra, collegatiDi, SERATE, GIOVANI, attivitaPalestra, movimentoTransazione, transazioniDiProva } from '../modello.js';
-import { creaPonte, condividiPonte, leggiPonteTutto, accessiFoglio, salvaImpostazioni, salvaMolti } from '../dati.js';
+import { euro, esc, MESI, oggi, dataIt, versamentiPalestra, collegatiDi, SERATE, GIOVANI, attivitaPalestra, movimentoTransazione } from '../modello.js';
+import { creaPonte, condividiPonte, leggiPonteTutto, accessiFoglio, salvaImpostazioni, salvaMolti, ponteSimulazione, caricaPonteSimulazione } from '../dati.js';
 
 const ATTIVITA = [SERATE, GIOVANI];
 const NOTE = { [SERATE]: 'ingressi singoli e carnet delle serate', [GIOVANI]: 'abbonamenti dei gruppi giovani' };
@@ -15,19 +15,6 @@ const CON_CONTO = ['Contanti', 'POS', 'Bonifico'];
 const senzaMetodo = r => !CON_CONTO.includes(metodoDi(r));
 const due = n => String(n).padStart(2, '0');
 const stimato = m => /^pal-\d{4}-\d{2}-.+-s$/.test(String(m.id));
-
-function totaliDiProva() {
-  const out = [];
-  for (let a = 2024; a <= 2025; a++) {
-    for (let m = 1; m <= 12; m++) {
-      if (m === 7 || m === 8 || (a === 2025 && m > 6)) continue;
-      const mese = `${a}-${due(m)}`, p = 18 + (m * 5) % 23, n = 2 + (m * 7 + a) % 4;
-      out.push({ mese, attivita: SERATE, metodo: 'Non indicato', importo: p * 4, quantita: p, stima: true, aggiornato: '' });
-      out.push({ mese, attivita: GIOVANI, metodo: 'Non indicato', importo: 65 * n, quantita: n, stima: true, aggiornato: '' });
-    }
-  }
-  return out;
-}
 
 function regole(ctx) {
   let r = {};
@@ -123,7 +110,7 @@ export default {
   disegna(el, ctx) {
     const google = ctx.modalita === 'google';
     const id = String(ctx.db.impostazioni.ponteId || '');
-    if (!google) { mostra(el, ctx, totaliDiProva(), transazioniDiProva(), null, true); return; }
+    if (!google) { const p = ponteSimulazione(); mostra(el, ctx, [], p ? p.righe : null, null, true, p); return; }
     if (!id) { collega(el, ctx); return; }
     el.innerHTML = '<div class="scheletro"><div></div><div></div><div></div></div>';
     leggiPonteTutto(id)
@@ -159,28 +146,27 @@ function collega(el, ctx) {
   };
 }
 
-function mostra(el, ctx, totali, transazioni, id, prova) {
+function mostra(el, ctx, totali, transazioni, id, prova, sim) {
   const anno = String(ctx.anno);
   const R = regole(ctx);
   const tx = transazioni || [];
   const conTx = new Set(tx.map(t => `${t.mese}|${t.attivita}`));
   const righe = [
     ...tx.map(t => ({ mese: t.mese, attivita: t.attivita, metodo: t.metodo, importo: t.importo, stima: false, aggiornato: t.aggiornato })),
-    ...totali.filter(r => !conTx.has(`${r.mese}|${r.attivita}`))
+    ...totali.filter(r => !r.stima && !conTx.has(`${r.mese}|${r.attivita}`))
   ];
   const att = [...new Set([...ATTIVITA, ...righe.map(r => r.attivita)])];
   att.forEach(a => { if (!(a in R.cat)) R.cat[a] = ''; });
   const delAnno = righe.filter(r => r.mese.startsWith(anno));
-  const tot = { tutto: 0, stima: 0 };
+  const tot = { tutto: 0 };
   const usati = new Set(ctx.db.banca.filter(x => !x.eliminato).flatMap(collegatiDi));
   const stimati = ctx.db.movimenti.filter(m => !m.eliminato && stimato(m));
   const stimatiBanca = stimati.filter(m => usati.has(m.id)).length;
   const perAtt = Object.fromEntries(att.map(a => [a, 0]));
   const perMet = Object.fromEntries(METODI.map(m => [m, 0]));
-  const mesi = Array.from({ length: 12 }, () => ({ att: Object.fromEntries(att.map(a => [a, 0])), met: Object.fromEntries(METODI.map(m => [m, 0])), tot: 0, stima: 0, tx: 0 }));
+  const mesi = Array.from({ length: 12 }, () => ({ att: Object.fromEntries(att.map(a => [a, 0])), met: Object.fromEntries(METODI.map(m => [m, 0])), tot: 0, tx: 0 }));
   for (const r of delAnno) {
     const m = mesi[Number(r.mese.slice(5, 7)) - 1];
-    if (r.stima) { m.stima += r.importo; tot.stima += r.importo; continue; }
     const met = metodoDi(r);
     m.att[r.attivita] += r.importo;
     m.met[met] += r.importo; m.tot += r.importo;
@@ -193,9 +179,9 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
   const adesso = oggi();
   const ultimoMese = anno < adesso.slice(0, 4) ? 12 : anno === adesso.slice(0, 4) ? Number(adesso.slice(5, 7)) : 0;
   const correnteI = anno === adesso.slice(0, 4) ? ultimoMese - 1 : -1;
-  const elencoMesi = Array.from({ length: ultimoMese }, (_, i) => i).filter(i => mesi[i].tot || mesi[i].stima || statoDi(i).registrati || statoDi(i).daFare || i === correnteI);
+  const elencoMesi = Array.from({ length: ultimoMese }, (_, i) => i).filter(i => mesi[i].tot || statoDi(i).registrati || statoDi(i).daFare || i === correnteI);
   const pronti = elencoMesi.map(i => [i, statoDi(i)]).filter(([, s]) => s.daFare && !s.mancano && !s.bloccato);
-  const ultimo = [...tx, ...totali].reduce((u, r) => r.aggiornato > u ? r.aggiornato : u, '');
+  const ultimo = [...tx, ...totali.filter(r => !r.stima)].reduce((u, r) => r.aggiornato > u ? r.aggiornato : u, '');
   const vecchio = !prova && ultimo && (Date.now() - new Date(ultimo).getTime()) > 2 * 864e5;
   const quando = ultimo ? new Date(ultimo).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
   const metodiUsati = METODI.filter(m => m !== 'Non indicato' && perMet[m]);
@@ -206,7 +192,7 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
   const cellaStato = (s, i, m) => statoMese(s, i, m) + (s.senza ? ` <span class="pillola warn">${s.senza} senza metodo</span>` : '');
   const statoMese = (s, i, m) => {
     if (s.bloccato) return '<span class="pillola warn" title="Nel ponte mancano i pagamenti di questo mese già registrati: la palestra sta aggiornando il ponte. Riprova tra poco.">in aggiornamento</span>';
-    if (!s.daFare && !s.registrati) return m.stima ? '<span class="muto">solo stima</span>' : s.senza ? '' : '<span class="muto">–</span>';
+    if (!s.daFare && !s.registrati) return s.senza ? '' : '<span class="muto">–</span>';
     if (!s.daFare) return '<span class="pillola">registrato</span>';
     if (s.mancano) return '<span class="pillola warn">manca categoria o conto</span>';
     return `<button class="b" type="button" data-registra="${i}">${s.registrati ? 'Aggiorna' : 'Registra'}</button>${s.inBanca ? ` <span class="pillola warn" title="Uno o più movimenti da cambiare sono già abbinati a righe della banca: quelle righe torneranno da sistemare.">${s.inBanca} in banca</span>` : ''}`;
@@ -217,22 +203,26 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
   const nomeMese = i => `${MESI[i]}${i === correnteI ? ' <small class="muto">fino a oggi</small>' : ''}`;
 
   el.innerHTML = `<div class="griglia" style="gap:16px">
-    ${prova ? '<div class="spiega">Dati di prova: con i dati veri qui compaiono i pagamenti scritti dal gestionale della palestra.</div>' : ''}
-    ${!prova && !tx.length ? '<div class="spiega">I singoli pagamenti della palestra (ingressi, carnet, abbonamenti) compariranno qui e nei movimenti appena il gestionale della palestra comincerà a mandarli. Per ora ci sono solo i totali mensili.</div>' : ''}
+    ${!tx.length ? `<div class="spiega">${prova ? 'Nella simulazione i pagamenti della palestra arrivano da un file: caricalo qui sotto, in «Ponte di simulazione».' : 'I singoli pagamenti della palestra (ingressi, carnet, abbonamenti) compariranno qui e nei movimenti appena il gestionale della palestra comincerà a mandarli.'}</div>` : ''}
     ${stimati.length ? `<div class="spiega warn">Nei movimenti ci sono ${stimati.length} ${stimati.length === 1 ? 'entrata registrata' : 'entrate registrate'} in passato da importi stimati della palestra (${euro(stimati.reduce((t, m) => t + Number(m.importo), 0))}). Le stime non sono soldi incassati: vanno tolte.${stimatiBanca ? ` ${stimatiBanca} ${stimatiBanca === 1 ? 'è abbinata' : 'sono abbinate'} in Banca e ${stimatiBanca === 1 ? 'resterà' : 'resteranno'}: togli prima l'abbinamento in Banca.` : ''}
       <div style="margin-top:8px"><button class="b" type="button" id="togliStime">Togli i movimenti stimati</button></div></div>` : ''}
+    ${prova ? `<div class="carta"><h2>Ponte di simulazione</h2>
+      <p class="muto" style="margin-top:0">Al posto del foglio ponte vero carichi un file .xlsx o .csv con le colonne id, data, attivita, voce, metodo, importo, aggiornato. In un file Excel le transazioni devono stare nel primo foglio. Se lo ricarichi, i pagamenti con lo stesso id restano, i nuovi si aggiungono e quelli spariti si tolgono, come l'aggiornamento orario.</p>
+      <ul class="elenco"><li><span>Ultimo caricamento</span><span class="muto">${sim ? `${esc(new Date(sim.quando).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))} · ${sim.righe.length} ${sim.righe.length === 1 ? 'pagamento' : 'pagamenti'}${sim.file ? ` · ${esc(sim.file)}` : ''}` : 'nessun file caricato'}</span></li></ul>
+      <div class="riga-bottoni" style="justify-content:flex-start;margin-top:10px"><label class="b b-pri">Carica il file del ponte<input type="file" id="ponteFile" accept=".xlsx,.xls,.csv,.txt" hidden></label></div>
+      <div class="err" id="ponteErr" role="alert"></div>
+    </div>` : ''}
     ${vecchio ? `<div class="spiega warn">L'ultimo aggiornamento dalla palestra è del ${esc(quando)}: controlla che il gestionale della palestra funzioni.</div>` : ''}
     <div class="griglia g2">
       <div class="carta"><h2>Entrate palestra · ${anno}</h2>
         <ul class="elenco pal-att">
           ${att.map(a => `<li><span>${esc(a)}${NOTE[a] ? `<small class="muto">${esc(NOTE[a])}</small>` : ''}</span><b class="num">${euro(perAtt[a])}</b></li>`).join('')}
           <li class="pal-tot"><span><b>Totale incassato</b></span><b class="num e">${euro(tot.tutto)}</b></li>
-          ${tot.stima ? `<li><span class="muto">Stima <span class="pillola">stima</span><small class="muto">mesi senza dati veri: presenze × prezzo, abbonamenti ricostruiti. Non è nel totale e non diventa un movimento.</small></span><span class="num muto">${euro(tot.stima)}</span></li>` : ''}
         </ul>
       </div>
       <div class="carta"><h2>Dalla palestra</h2>
         <ul class="elenco pal-att">
-          <li><span>Ultimo aggiornamento<small class="muto">${prova ? 'dati di prova' : 'scritto dal gestionale della palestra'}</small></span><span>${quando ? esc(quando) : '–'}</span></li>
+          <li><span>Ultimo aggiornamento<small class="muto">${prova ? 'dal file di simulazione' : 'scritto dal gestionale della palestra'}</small></span><span>${quando ? esc(quando) : '–'}</span></li>
           <li><span>Pagamenti ricevuti nel ${anno}<small class="muto">ognuno è un movimento</small></span><b class="num">${txAnno}</b></li>
           ${tx.length ? `<li><span>Contanti non ancora versati<small class="muto">${V.dopo.da ? `incassati dopo il versamento del ${dataIt(V.dopo.da)}` : 'nessun versamento dalla cassa palestra'}</small></span><b class="num">${euro(V.dopo.contanti)}</b></li>` : ''}
         </ul>
@@ -240,11 +230,11 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
     </div>
     <div class="carta"><h2>Mese per mese · ${anno}</h2>
       ${elencoMesi.length ? `<div style="overflow-x:auto"><table class="tab-dati">
-        <tr><th>Mese</th>${att.map(a => `<th class="num">${esc(a)}</th>`).join('')}<th class="num">Totale</th>${metodiUsati.map(m => `<th class="num muto">${esc(m)}</th>`).join('')}${tot.stima ? '<th class="num muto">Stima</th>' : ''}<th>Movimenti</th></tr>
-        ${elencoMesi.map(i => { const m = mesi[i]; return `<tr><td>${nomeMese(i)}</td>${att.map(a => `<td class="num">${m.att[a] ? euro(m.att[a]) : '–'}</td>`).join('')}<td class="num"><b>${euro(m.tot)}</b></td>${metodiUsati.map(k => `<td class="num muto">${m.met[k] ? euro(m.met[k]) : '–'}</td>`).join('')}${tot.stima ? `<td class="num muto">${m.stima ? euro(m.stima) : '–'}</td>` : ''}<td>${cellaStato(statoDi(i), i, m)}</td></tr>`; }).join('')}
-        <tr><td><b>Totale</b></td>${att.map(a => `<td class="num"><b>${euro(perAtt[a])}</b></td>`).join('')}<td class="num"><b>${euro(tot.tutto)}</b></td>${metodiUsati.map(k => `<td class="num muto"><b>${euro(perMet[k])}</b></td>`).join('')}${tot.stima ? `<td class="num muto">${euro(tot.stima)}</td>` : ''}<td>${pronti.length > 1 ? `<button class="b b-pri" type="button" id="registraTutto">Registra tutti (${pronti.length} mesi)</button>` : ''}</td></tr>
+        <tr><th>Mese</th>${att.map(a => `<th class="num">${esc(a)}</th>`).join('')}<th class="num">Totale</th>${metodiUsati.map(m => `<th class="num muto">${esc(m)}</th>`).join('')}<th>Movimenti</th></tr>
+        ${elencoMesi.map(i => { const m = mesi[i]; return `<tr><td>${nomeMese(i)}</td>${att.map(a => `<td class="num">${m.att[a] ? euro(m.att[a]) : '–'}</td>`).join('')}<td class="num"><b>${euro(m.tot)}</b></td>${metodiUsati.map(k => `<td class="num muto">${m.met[k] ? euro(m.met[k]) : '–'}</td>`).join('')}<td>${cellaStato(statoDi(i), i, m)}</td></tr>`; }).join('')}
+        <tr><td><b>Totale</b></td>${att.map(a => `<td class="num"><b>${euro(perAtt[a])}</b></td>`).join('')}<td class="num"><b>${euro(tot.tutto)}</b></td>${metodiUsati.map(k => `<td class="num muto"><b>${euro(perMet[k])}</b></td>`).join('')}<td>${pronti.length > 1 ? `<button class="b b-pri" type="button" id="registraTutto">Registra tutti (${pronti.length} mesi)</button>` : ''}</td></tr>
       </table></div>` : `<p class="muto">Nessun incasso della palestra nel ${anno}.</p>`}
-      <p class="muto" style="margin-bottom:0">${tot.stima ? 'La colonna Stima non è nel totale e non diventa mai un movimento. ' : ''}Il ponte non contiene nomi né dati personali.</p>
+      <p class="muto" style="margin-bottom:0">Il ponte non contiene nomi né dati personali.</p>
       ${senzaAnno ? `<p class="u" style="margin-bottom:0">${senzaAnno} ${senzaAnno === 1 ? 'pagamento è' : 'pagamenti sono'} senza metodo (POS, contanti o bonifico) e non ${senzaAnno === 1 ? 'viene registrato' : 'vengono registrati'}: correggili nel gestionale della palestra.</p>` : ''}
     </div>
     ${tx.length ? `<div class="carta"><h2>Versamenti della cassa palestra · ${anno}</h2>
@@ -271,7 +261,18 @@ function mostra(el, ctx, totali, transazioni, id, prova) {
     </div>`}
   </div>`;
 
-  const ridisegna = () => mostra(el, ctx, totali, transazioni, id, prova);
+  const ridisegna = () => mostra(el, ctx, totali, transazioni, id, prova, sim);
+  const pf = el.querySelector('#ponteFile');
+  if (pf) pf.onchange = async () => {
+    const f = pf.files[0]; if (!f) return;
+    const err = el.querySelector('#ponteErr');
+    err.textContent = 'Leggo il file…';
+    try {
+      const r = await caricaPonteSimulazione(f);
+      ctx.avviso(`Ponte caricato: ${r.righe} ${r.righe === 1 ? 'pagamento' : 'pagamenti'} (${r.nuove} ${r.nuove === 1 ? 'nuovo' : 'nuovi'}${r.tolte ? `, ${r.tolte} ${r.tolte === 1 ? 'tolto' : 'tolti'}` : ''}${r.scartate ? `, ${r.scartate} ${r.scartate === 1 ? 'riga scartata' : 'righe scartate'}` : ''}).`);
+      ctx.ridisegna();
+    } catch (e) { err.textContent = e.message; pf.value = ''; }
+  };
   el.querySelectorAll('[data-regola]').forEach(x => x.onchange = () => {
     const k = x.dataset.regola.indexOf(':');
     R[x.dataset.regola.slice(0, k)][x.dataset.regola.slice(k + 1)] = x.value;

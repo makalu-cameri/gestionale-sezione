@@ -12,7 +12,7 @@ window.addEventListener('hashchange', () => { if (location.hash !== '#/spese') {
 function doc(r) {
   if (r.allegato) {
     const url = linkDocumento(r.allegato);
-    return url ? `<span class="sp-clip" title="Apri il documento" data-apri="${esc(url)}">📎</span>` : '<span class="sp-clip" title="In prova il file non viene caricato">📎</span>';
+    return url ? `<span class="sp-clip" title="Apri il documento" data-apri="${esc(url)}">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>';
   }
   return r.documento ? '' : '<span class="pillola warn">manca documento</span>';
 }
@@ -142,9 +142,9 @@ function apri(ctx, m, ant) {
     };
     const disegnaAll = () => {
       const url = linkDocumento(allegato);
-      if (sola) { $('#spAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (prova)'}</span>` : '<span class="muto">Nessun documento allegato.</span>'; return; }
+      if (sola) { $('#spAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'}</span>` : '<span class="muto">Nessun documento allegato.</span>'; return; }
       $('#spAll').innerHTML = file ? `<span class="sp-file">📎 ${esc(file.name)} <button type="button" class="link" id="spTogli">togli</button></span>`
-        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (prova)'} <button type="button" class="link" id="spTogli">togli</button></span>`
+        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="spTogli">togli</button></span>`
         : `<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="spFile" accept="image/*,application/pdf" hidden></label>`;
       const t = $('#spTogli'); if (t) t.onclick = () => { file = null; allegato = ''; disegnaAll(); };
       const i = $('#spFile'); if (i) i.onchange = () => { file = i.files[0] || null; disegnaAll(); };

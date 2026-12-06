@@ -85,6 +85,13 @@ h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.01em}
 .b-pri{background:var(--brand);border-color:var(--brand);color:#fff}
 .b-pri:hover{background:var(--brand-ink)}
 .b-peri{border-color:var(--out);color:var(--out)}
+.b-rosso{background:var(--out);border-color:var(--out);color:#fff}
+.b-rosso:hover{background:#8c0808}
+.b-rosso:disabled{background:#fff;color:var(--out)}
+.carta.pericolo{border:2px solid var(--out);margin-top:14px}
+.pericolo h2{color:var(--out)}
+.pericolo .due ul{margin:4px 0 0;padding-left:18px;font-size:13.5px}
+.pericolo-passi{display:flex;flex-direction:column;gap:10px;margin-top:14px;max-width:460px}
 .b:disabled{opacity:.5;cursor:default}
 select,input[type=text],input[type=date],input[type=search],input[type=password],input[type=number],textarea{border:1px solid var(--line-strong);border-radius:8px;padding:8px 10px;background:#fff;min-width:0}
 .carta{background:var(--surface);border:1px solid var(--line);border-radius:var(--raggio);padding:16px 18px}

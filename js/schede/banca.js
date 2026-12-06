@@ -1,8 +1,8 @@
-import { salva, elimina, leggiListinoPonte, leggiPonteTutto, caricaDocumento, linkDocumento } from '../dati.js';
+import { salva, elimina, leggiListinoPonte, leggiPonteTutto, caricaDocumento, linkDocumento, ponteSimulazione } from '../dati.js';
 import {
   euro, esc, dataIt, nuovoId, leggiImporto, MESI, listinoSede, sedeAttive,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, effettoSuBanca, statoBanca, regolaPer, movimentoBanca, dataPos, POS_TRANSITO,
-  LISTINO_PALESTRA_BASE, categoriePalestra, transazioniDiProva, contantiPrimaDi, TIPI_DOC, tipoContributo
+  LISTINO_PALESTRA_BASE, categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi
 } from '../modello.js';
 
 let f = { stato: 'da', mese: '', q: '' };
@@ -13,6 +13,8 @@ const DURATA = 5 * 60e3;
 const CESTINO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M10 4.5h4M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6"/></svg>';
 const segno = n => (n > 0 ? '+' : n < 0 ? '−' : '') + euro(Math.abs(n));
 const incassoPos = m => /^(pal|sed)-/.test(String(m.id)) && (/-pos$/.test(String(m.id)) || / · POS$/.test(m.descrizione || ''));
+const DOC_ESTRATTO = ['banca_spese', 'interessi'];
+const movimentoRegola = (db, r, g) => movimentoBanca(db, r, prossimoN(db, r), { categoria: g.categoria, conto: g.conto, ...(!g.conto && DOC_ESTRATTO.includes(g.categoria) ? { tipoDoc: 'altro', documento: 'Estratto conto' } : {}) });
 const giorni = (a, b) => Math.round((new Date(a + 'T12:00') - new Date(b + 'T12:00')) / 864e5);
 
 function chiavi(elenco) {
@@ -63,7 +65,7 @@ function applicaRegole(ctx, righe) {
     if (st.fatto || st.mov.length) continue;
     const g = regolaPer(db, r);
     if (!g) continue;
-    collega(ctx, r, movimentoBanca(db, r, prossimoN(db, r), { categoria: g.categoria, conto: g.conto }), true);
+    collega(ctx, r, movimentoRegola(db, r, g), true);
     n++;
   }
   return n;
@@ -301,7 +303,7 @@ function apriRiga(ctx, id) {
   const { db } = ctx;
   const r0 = db.banca.find(x => x.id === id && !x.eliminato);
   if (!r0) { ctx.avviso('Questa riga dell\'estratto non c\'è più: forse è stata eliminata.'); ctx.ridisegna(); return; }
-  let modo = /^(90|92)$/.test(String(r0.causale)) || dataPos(r0) ? (db.conti.some(c => c.id === POS_TRANSITO) ? 'giro' : 'abbina') : 'voce';
+  let modo = String(r0.causale) === '780' ? 'giro' : /^(90|92)$/.test(String(r0.causale)) || dataPos(r0) ? (db.conti.some(c => c.id === POS_TRANSITO) ? 'giro' : 'abbina') : 'voce';
   let doc = { tipo: '', file: null, allegato: '' };
   ctx.apriFinestra('<div class="modulo bk-finestra" id="bk"></div>', fin => {
     const box = fin.querySelector('#bk');
@@ -345,6 +347,18 @@ function apriRiga(ctx, id) {
       };
       const cats = db.categorie.filter(c => c.tipo === verso && c.attiva !== false).sort((a, b) => a.nome.localeCompare(b.nome));
       const altri = db.conti.filter(c => c.id !== banca);
+      const deposito = String(r.causale) === '780';
+      const casse = altri.filter(c => c.tipo === 'cassa').map(c => c.id);
+      const cassaProbabile = () => {
+        const t = String(r.descrizione).toLowerCase();
+        if (casse.includes('cassa_pal') && /palestra/.test(t)) return 'cassa_pal';
+        if (casse.includes('cassa') && /sede/.test(t)) return 'cassa';
+        const c = contoGiro('cassa_pal'), sede = saldi(db, r.data).cassa || 0;
+        if (c && casse.includes('cassa_pal') && (!casse.includes('cassa') || Math.abs(c.contanti - resto) < Math.abs(sede - resto))) return 'cassa_pal';
+        return casse.includes('cassa') ? 'cassa' : casse[0] || '';
+      };
+      const contoIniziale = pos ? POS_TRANSITO : deposito ? cassaProbabile() : 'cassa';
+      const testoCassa = id => deposito && id !== 'cassa_pal' && casse.includes(id) ? `Saldo di ${esc(nomeConto[id] || '')} al ${dataIt(r.data)}: <b>${euro(saldi(db, r.data)[id] || 0)}</b>.` : '';
       const descMov = m => m.tipo === 'G' ? `Giroconto ${m.contoDest === banca ? 'da' : 'verso'} ${nomeConto[m.contoDest === banca ? m.conto : m.contoDest] || ''}` : (nomeCat[m.categoria] || 'Senza categoria');
 
       box.innerHTML = `
@@ -391,11 +405,12 @@ function apriRiga(ctx, id) {
           <div class="riga-bottoni"><span></span><button type="button" class="b b-pri" id="pAgg">Aggiungi</button></div>`
         : modo === 'giro' ? `
           <div class="due">
-            <label class="campo">${verso === 'E' ? 'Dal conto' : 'Verso il conto'}<select id="gConto">${altri.map(c => `<option value="${esc(c.id)}"${c.id === (pos ? POS_TRANSITO : 'cassa') ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
+            <label class="campo">${verso === 'E' ? 'Dal conto' : 'Verso il conto'}<select id="gConto">${altri.map(c => `<option value="${esc(c.id)}"${c.id === contoIniziale ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
             <label class="campo">Importo<input type="text" inputmode="decimal" id="gImp" value="${String(resto).replace('.', ',')}"></label>
           </div>
+          ${deposito ? '<div class="spiega">Versamento di contanti: scegli se vengono dalla Cassa sede o dalla Cassa palestra. Ho preselezionato quella più probabile, ma non registro niente finché non premi il bottone.</div>' : ''}
           <p class="muto" style="margin:0">Per i versamenti di contanti e gli incassi POS già registrati in sede o in palestra: spostano soldi tra conti della Sezione, non entrano nel bilancio.</p>
-          <div class="spiega" id="gPal"${contoGiro(pos ? POS_TRANSITO : 'cassa') ? '' : ' hidden'}></div>
+          <div class="spiega" id="gPal"${contoGiro(contoIniziale) || testoCassa(contoIniziale) ? '' : ' hidden'}></div>
           <div class="riga-bottoni"><span></span><button type="button" class="b b-pri" id="gAgg">Aggiungi giroconto</button></div>`
         : candidati.length ? `${prop ? (prop.esatta
             ? `<div class="spiega">Proposta: gli incassi POS ${elencoGiorni(giorniProp)} fanno esattamente <b>${euro(prop.somma)}</b>. Li ho già spuntati: controlla e premi Abbina.</div>`
@@ -416,7 +431,7 @@ function apriRiga(ctx, id) {
       $('#chiudi').onclick = () => ctx.chiudiFinestra();
       box.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; disegnaF(); });
       const ur = $('#usaRegola');
-      if (ur) ur.onclick = () => { collega(ctx, r, movimentoBanca(db, r, prossimoN(db, r), { categoria: regola.categoria, conto: regola.conto }), true); disegnaF(); };
+      if (ur) ur.onclick = () => { collega(ctx, r, movimentoRegola(db, r, regola), true); disegnaF(); };
       box.querySelectorAll('[data-lis]').forEach(b => b.onclick = () => {
         const v = tutteVoci.find(x => x.id === b.dataset.lis);
         $('#pImp').value = v.prezzo ? String(v.prezzo).replace('.', ',') : String(resto).replace('.', ',');
@@ -440,7 +455,7 @@ function apriRiga(ctx, id) {
         if (!a) return;
         const url = linkDocumento(doc.allegato);
         a.innerHTML = doc.file ? `<span class="sp-file">📎 ${esc(doc.file.name)} <button type="button" class="link" id="pTogli">togli</button></span>`
-          : doc.allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (prova)'} <button type="button" class="link" id="pTogli">togli</button></span>`
+          : doc.allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="pTogli">togli</button></span>`
           : `<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="pFile" accept="image/*,application/pdf" hidden></label>`;
         const t = $('#pTogli'); if (t) t.onclick = () => { doc.file = null; doc.allegato = ''; disegnaAll(); };
         const i = $('#pFile'); if (i) i.onchange = () => { doc.file = i.files[0] || null; disegnaAll(); };
@@ -485,8 +500,9 @@ function apriRiga(ctx, id) {
       };
       const gc = $('#gConto');
       const aggPal = () => {
-        const c = contoGiro(gc.value), box2 = $('#gPal');
-        box2.hidden = !c;
+        const c = contoGiro(gc.value), s = testoCassa(gc.value), box2 = $('#gPal');
+        box2.hidden = !c && !s;
+        if (s && !c) box2.innerHTML = s;
         if (c) { const v = leggiImporto($('#gImp').value); box2.innerHTML = testoContanti(c, Number.isFinite(v) ? v : 0); }
       };
       if (gc) { gc.addEventListener('change', aggPal); $('#gImp').addEventListener('input', aggPal); aggPal(); }
@@ -521,7 +537,7 @@ function apriRiga(ctx, id) {
     const pid = String(db.impostazioni.ponteId || ''), chiave = ctx.modalita + '|' + pid, ora = Date.now();
     if (palestra.chiave !== chiave) palestra = { voci: null, letto: false, chiave, quando: 0 };
     if (incassiPal.chiave !== chiave) incassiPal = { righe: null, letto: false, chiave, quando: 0 };
-    if (ctx.modalita !== 'google' && !incassiPal.letto) incassiPal = { righe: transazioniDiProva(), letto: true, chiave, quando: ora };
+    if (ctx.modalita !== 'google') { const p = ponteSimulazione(); incassiPal = { righe: p && p.righe.length ? p.righe : null, letto: true, chiave, quando: ora }; }
     disegnaF();
     const ridisegnaSe = (prima, dopo) => { if (prima !== dopo && fin.open && box.isConnected) disegnaF(); };
     if (ctx.modalita === 'google' && pid && ora - palestra.quando > DURATA) {

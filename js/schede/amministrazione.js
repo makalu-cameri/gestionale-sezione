@@ -1,4 +1,4 @@
-import { salva, rimuovi, salvaImpostazioni, esporta, ripristinaProva, accessiFoglio, leggiListinoPonte, svuotaRegistro } from '../dati.js';
+import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
 import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi } from '../modello.js';
 
@@ -34,6 +34,7 @@ export default {
 
 const chi = ctx => ctx.utente.nome;
 const errore = ctx => e => ctx.avviso('Salvataggio non riuscito: ' + e.message);
+const vivi = l => (l || []).filter(r => !r.eliminato);
 const elencoUsi = u => u.map(([n, uno, molti]) => `${n} ${n === 1 ? uno : molti}`).join(', ');
 const BLOCCO = '<div class="spiega warn blocco" role="alert" hidden style="margin-top:12px"></div>';
 
@@ -55,9 +56,9 @@ function contiPalestra(db) {
 
 function usiCategoria(db, id) {
   return [
-    [db.movimenti.filter(m => m.categoria === id).length, 'movimento', 'movimenti'],
-    [(db.sede || []).filter(r => r.categoria === id).length, 'incasso della Serata in sede', 'incassi della Serata in sede'],
-    [(db.anticipi || []).filter(a => a.categoria === id).length, 'anticipo', 'anticipi'],
+    [vivi(db.movimenti).filter(m => m.categoria === id).length, 'movimento', 'movimenti'],
+    [vivi(db.sede).filter(r => r.categoria === id).length, 'incasso della Serata in sede', 'incassi della Serata in sede'],
+    [vivi(db.anticipi).filter(a => a.categoria === id).length, 'anticipo', 'anticipi'],
     [listinoSede(db).filter(v => v.categoria === id).length, 'voce del listino sede', 'voci del listino sede'],
     [regoleBanca(db).filter(g => g.categoria === id && !g.conto).length, 'regola banca', 'regole banca'],
     [Object.values(categoriePalestra(db)).filter(x => x === id).length, 'attività della palestra', 'attività della palestra']
@@ -67,8 +68,8 @@ function usiCategoria(db, id) {
 function usiConto(db, id) {
   const K = contiSede(db);
   return [
-    [db.movimenti.filter(m => m.conto === id || m.contoDest === id).length, 'movimento', 'movimenti'],
-    [(db.conte || []).filter(c => c.conto === id).length, 'conta di cassa', 'conte di cassa'],
+    [vivi(db.movimenti).filter(m => m.conto === id || m.contoDest === id).length, 'movimento', 'movimenti'],
+    [vivi(db.conte).filter(c => c.conto === id).length, 'conta di cassa', 'conte di cassa'],
     [regoleBanca(db).filter(g => g.conto === id).length, 'regola banca', 'regole banca'],
     [METODI_SEDE.filter(m => K[m] === id).length, 'modo di pagamento della Serata in sede', 'modi di pagamento della Serata in sede'],
     [Object.values(contiPalestra(db)).filter(x => x === id).length, 'modo di pagamento della palestra', 'modi di pagamento della palestra']
@@ -80,7 +81,7 @@ const descrSocio = v => [(CATEGORIE_SOCIO.find(c => c.id === categoriaDi(v)) || 
 function categorie(el, ctx) {
   const { db } = ctx;
   const uso = {};
-  db.movimenti.forEach(m => { uso[m.categoria] = (uso[m.categoria] || 0) + 1; });
+  vivi(db.movimenti).forEach(m => { uso[m.categoria] = (uso[m.categoria] || 0) + 1; });
   const usi = Object.fromEntries(db.categorie.map(c => [c.id, usiCategoria(db, c.id)]));
   const opzVoci = (tipo, sel) => elencoVoci(tipo).map(v =>
     `<option value="${v.codice}" ${v.codice === sel ? 'selected' : ''}>${v.codice} · ${esc(v.nome)}</option>`).join('');
@@ -217,7 +218,7 @@ function listino(el, ctx) {
   const { db } = ctx;
   const L = listinoSede(db);
   const uso = {};
-  (db.sede || []).forEach(r => { uso[r.voce] = (uso[r.voce] || 0) + 1; });
+  vivi(db.sede).forEach(r => { uso[r.voce] = (uso[r.voce] || 0) + 1; });
   const opzCat = sel => `<option value="">Senza categoria</option>` + db.categorie.filter(c => c.tipo === 'E' && (c.attiva !== false || c.id === sel)).map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.nome)}${c.attiva === false ? ' (disattivata)' : ''}</option>`).join('');
   const pid = String(db.impostazioni.ponteId || '');
   const google = ctx.modalita === 'google';
@@ -228,7 +229,7 @@ function listino(el, ctx) {
   const nomeCat = id => db.categorie.find(c => c.id === id)?.nome || 'Senza categoria';
   const vociPal = (google && palestra.voci) || LISTINO_PALESTRA_BASE;
   const aggPal = (google && palestra.voci || []).map(v => v.aggiornato).filter(Boolean).sort().pop() || '';
-  const statoPal = !google ? 'In modalità prova il gestionale della palestra non viene letto: questi sono i prezzi di base.'
+  const statoPal = !google ? 'Nella simulazione il gestionale della palestra non viene letto: questi sono i prezzi di base.'
     : palestra.voci ? `Letti dal gestionale della palestra${aggPal ? `, aggiornati il ${dataIt(aggPal)} alle ${aggPal.slice(11, 16)}` : ''}. Per cambiare un prezzo modificalo nel gestionale della palestra: qui arriva entro un'ora.`
     : !pid ? 'Il ponte con la palestra non è collegato: questi sono i prezzi di base.'
     : !palestra.letto ? 'Lettura dal gestionale della palestra in corso…'
@@ -349,7 +350,7 @@ function regole(el, ctx) {
     <optgroup label="Giroconto con">${db.conti.filter(c => c.tipo !== 'banca').map(c => `<option value="conto:${esc(c.id)}"${g.conto === c.id ? ' selected' : ''}>↔ Giroconto con ${esc(c.nome)}</option>`).join('')}</optgroup>`;
   el.innerHTML = `
     <div class="spiega" style="margin-bottom:12px">Quando incolli l'estratto conto, le righe che corrispondono a una regola si sistemano da sole.
-      Si controllano dall'alto: vale la prima regola adatta (una categoria di entrata vale solo per gli importi positivi, una di uscita per i negativi).</div>
+      Vale la regola più precisa: prima quelle con causale e testo, poi solo testo, poi solo causale; a parità, la prima dall'alto (una categoria di entrata vale solo per gli importi positivi, una di uscita per i negativi).</div>
     <table class="tab-dati">
       <tr><th style="width:110px">Causale</th><th style="width:28%">La descrizione contiene</th><th>Cosa fare</th><th style="width:70px"></th></tr>
       ${R.map(g => `<tr data-id="${esc(g.id)}">
@@ -451,7 +452,7 @@ function dati(el, ctx) {
   el.innerHTML = `<div class="griglia g2">
     <div class="carta"><h2>Collegamento</h2>
       <ul class="elenco">
-        <li><span>Dati in uso</span><b>${google ? 'Foglio Google' : 'Prova (dati inventati)'}</b></li>
+        <li><span>Dati in uso</span><b>${google ? 'Foglio Google' : 'Simulazione (dati finti, solo in questo browser)'}</b></li>
         <li><span>Account collegato</span><span class="muto">${esc(google ? ctx.utente.nome : '–')}</span></li>
         <li><span>Client ID Google</span><span class="muto">${clientId() ? 'impostato' : 'non impostato'}</span></li>
         <li><span>Foglio dei dati</span>${fid ? `<a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(fid)}/edit" target="_blank" rel="noopener">apri il foglio</a>` : '<span class="muto">non collegato</span>'}</li>
@@ -462,17 +463,74 @@ function dati(el, ctx) {
       <p class="muto" style="margin-top:0">Scarica tutti i dati in un unico file. Serve come copia di sicurezza e per un eventuale trasloco su un altro account.
       Il file contiene nomi, importi e indirizzi email: conservalo in un posto sicuro e non inoltrarlo.</p>
       <button class="b" id="esporta" type="button">Scarica tutti i dati</button></div>
-    ${google ? '' : `<div class="carta"><h2>Dati di prova</h2>
-      <p class="muto" style="margin-top:0">Cancella le modifiche fatte durante le prove e rigenera i dati inventati iniziali.</p>
-      <button class="b b-peri" id="ripristina" type="button">Rigenera i dati di prova</button></div>`}
-  </div>`;
+    ${google ? '' : `<div class="carta"><h2>Simulazione</h2>
+      <p class="muto" style="margin-top:0">Cancella tutto quello che hai scritto nella simulazione, compreso il file del ponte, e riparti da zero con categorie, conti e listini di partenza.</p>
+      <button class="b b-peri" id="ripristina" type="button">Ricomincia la simulazione</button></div>`}
+  </div>
+  ${zonaPericolosa(ctx)}`;
   el.querySelector('#esporta').onclick = () => { esporta(); ctx.avviso('File scaricato.'); };
   const r = el.querySelector('#ripristina');
   if (r) r.onclick = async () => {
-    if (r.dataset.conferma !== '1') { r.dataset.conferma = '1'; r.textContent = 'Conferma: rigenera'; return; }
-    await ripristinaProva(); ctx.disegnaAnni?.(); ctx.avviso('Dati di prova rigenerati.'); ctx.ridisegna();
+    if (r.dataset.conferma !== '1') { r.dataset.conferma = '1'; r.textContent = 'Conferma: cancella tutto e ricomincia'; return; }
+    await ricominciaSimulazione(); ctx.disegnaAnni?.(); ctx.avviso('Simulazione ricominciata da zero.'); ctx.ridisegna();
   };
   if (google) controllaAccessi(el.querySelector('#accessi'));
+  avviaInizializza(el, ctx);
+}
+
+const NOMI_ATTIVITA = {
+  movimenti: ['movimento', 'movimenti'],
+  sede: ['riga della Serata in sede', 'righe della Serata in sede'],
+  banca: ['riga dell\'estratto conto', 'righe dell\'estratto conto'],
+  anticipi: ['anticipo dei soci', 'anticipi dei soci'],
+  contributi: ['contributo', 'contributi'],
+  conte: ['conta di cassa', 'conte di cassa'],
+  piattaforma: ['socio dal file della piattaforma CAI', 'soci dal file della piattaforma CAI']
+};
+const quante = (n, t) => `${n} ${NOMI_ATTIVITA[t][n === 1 ? 0 : 1]}`;
+const PAROLA = 'INIZIALIZZA';
+
+function zonaPericolosa(ctx) {
+  const imp = ctx.db.impostazioni, C = contaAttivita(), reg = ctx.db.registro.length;
+  const quando = imp.inizializzatoIl ? new Date(imp.inizializzatoIl) : null;
+  return `<div class="carta pericolo">
+    <h2>Zona pericolosa · Inizializza il gestionale</h2>
+    <p class="muto" style="margin-top:0">Solo per casi estremi: toglie tutta l'attività registrata e lascia la configurazione, come un gestionale appena installato.
+      ${ctx.modalita === 'google' ? '<b>Agisce sui dati veri.</b>' : 'Ora sei nella simulazione: agisce solo sui dati di questo browser.'}</p>
+    <div class="due">
+      <div><b>Viene tolto</b><ul>
+        ${Object.keys(NOMI_ATTIVITA).map(t => `<li>${quante(C[t] || 0, t)}</li>`).join('')}
+        <li>il registro modifiche (${reg} ${reg === 1 ? 'voce' : 'voci'})</li></ul></div>
+      <div><b>Resta</b><ul>
+        <li>categorie e voci di bilancio</li><li>conti, casse e saldi iniziali</li><li>listino sede e quote Sede centrale</li>
+        <li>dati dell'ente ed esercizio</li><li>collegamento al ponte, categorie e conti della palestra</li><li>regole banca e cartella dei documenti</li></ul></div>
+    </div>
+    <p class="muto">I documenti allegati (scontrini, fatture) restano nella cartella del Drive. Le righe tolte restano nel foglio segnate come eliminate; i soci della piattaforma si ricaricano dal file.</p>
+    ${quando && !isNaN(quando) ? `<p class="muto">Ultima inizializzazione: ${quando.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}${imp.inizializzatoDa ? ` da ${esc(imp.inizializzatoDa)}` : ''}.</p>` : ''}
+    <div class="pericolo-passi">
+      <div><b>1.</b> <button class="b" id="iniCopia" type="button">Scarica una copia di sicurezza</button></div>
+      <label class="campo"><span><b>2.</b> Per sbloccare, scrivi ${PAROLA} in maiuscolo</span><input type="text" id="iniParola" autocomplete="off" spellcheck="false" maxlength="20"></label>
+      <div><b>3.</b> <button class="b b-rosso" id="iniVai" type="button" disabled>Inizializza il gestionale</button></div>
+    </div>
+  </div>`;
+}
+
+function avviaInizializza(el, ctx) {
+  const vai = el.querySelector('#iniVai'), parola = el.querySelector('#iniParola');
+  if (!vai) return;
+  const ripristina = () => { vai.dataset.conferma = ''; vai.classList.remove('conferma'); vai.textContent = 'Inizializza il gestionale'; };
+  el.querySelector('#iniCopia').onclick = () => { esporta(); ctx.avviso('Copia di sicurezza scaricata.'); };
+  parola.oninput = () => { vai.disabled = parola.value.trim() !== PAROLA; if (vai.disabled) ripristina(); };
+  vai.onclick = () => {
+    if (parola.value.trim() !== PAROLA) { vai.disabled = true; return; }
+    if (vai.dataset.conferma !== '1') { vai.dataset.conferma = '1'; vai.textContent = 'Conferma: inizializza adesso'; return; }
+    vai.disabled = true;
+    const r = inizializza(chi(ctx), { movimenti: m => String(m.id).startsWith('pal-') ? { documento: 'Ponte palestra (tolto)' } : {} });
+    const parti = Object.keys(NOMI_ATTIVITA).filter(t => r[t]).map(t => quante(r[t], t));
+    ctx.disegnaAnni?.();
+    ctx.ridisegna();
+    ctx.avviso(r.totale ? `Gestionale inizializzato: tolti ${parti.join(', ')}.` : 'Gestionale inizializzato: non c\'era attività da togliere.');
+  };
 }
 
 async function controllaAccessi(box) {

@@ -3,7 +3,7 @@ import { collegatiDi, dataIt } from './modello.js';
 const FONTI = {
   sed: { pagina: 'sede', nome: 'Serata in sede', tutto: true },
   pal: { pagina: 'palestra', nome: 'Palestra', tutto: true },
-  cnt: { pagina: 'cassa', nome: 'Cassa', tutto: true },
+  cnt: { pagina: 'cassa', nome: 'Cassa', tutto: false },
   bnk: { pagina: 'banca', nome: 'Banca', tutto: false },
   rim: { pagina: 'spese', nome: 'Spese', tutto: false }
 };

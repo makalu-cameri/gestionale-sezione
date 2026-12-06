@@ -71,7 +71,7 @@ export default {
 
     const segni = x => {
       const p = [];
-      if (x.m.allegato) { const url = linkDocumento(x.m.allegato); p.push(url ? `<a class="sp-clip" href="${esc(url)}" target="_blank" rel="noopener" data-ferma title="Apri il documento">📎</a>` : '<span class="sp-clip" title="In prova il file non viene caricato">📎</span>'); }
+      if (x.m.allegato) { const url = linkDocumento(x.m.allegato); p.push(url ? `<a class="sp-clip" href="${esc(url)}" target="_blank" rel="noopener" data-ferma title="Apri il documento">📎</a>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>'); }
       if (x.t.id === 'donazione') p.push(inContanti(db, x.m) ? '<span class="pillola" title="Le donazioni in contanti non danno sconti sulle tasse">contanti</span>' : x.c && x.c.ricevuta ? `<span class="pillola ct-ok">ricevuta ${esc(x.c.ricevuta)}</span>` : x.piu ? '<span class="pillola" title="Più donatori nella stessa serata">più donatori</span>' : '<span class="pillola warn">senza ricevuta</span>');
       if (x.c && x.c.scadenza) p.push(x.c.rendicontatoIl ? '<span class="pillola ct-ok">rendicontato</span>' : '<span class="pillola">da rendicontare</span>');
       return p.join('');
@@ -222,9 +222,9 @@ function apri(ctx, m) {
     };
     const disegnaAll = () => {
       const url = linkDocumento(allegato);
-      if (solo) { $('#ctAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (prova)'}</span>` : '<span class="muto">Nessun documento.</span>'; return; }
+      if (solo) { $('#ctAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'}</span>` : '<span class="muto">Nessun documento.</span>'; return; }
       $('#ctAll').innerHTML = file ? `<span class="sp-file">📎 ${esc(file.name)} <button type="button" class="link" id="ctTogli">togli</button></span>`
-        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (prova)'} <button type="button" class="link" id="ctTogli">togli</button></span>`
+        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="ctTogli">togli</button></span>`
         : '<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="ctFile" accept="image/*,application/pdf" hidden></label>';
       const t = $('#ctTogli'); if (t) t.onclick = () => { file = null; allegato = ''; disegnaAll(); };
       const i = $('#ctFile'); if (i) i.onchange = () => { file = i.files[0] || null; disegnaAll(); };
