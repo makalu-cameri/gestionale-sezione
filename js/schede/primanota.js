@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { attivi, euro, esc, dataIt, MESI, nomeVoce, oggi, leggiImporto, valore } from '../modello.js';
+import { attivi, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, oggi, leggiImporto, valore } from '../modello.js';
 
 const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '' };
 let f = { ...VUOTO };
@@ -94,7 +94,7 @@ function calcola(ctx) {
     if (f.conto && m.conto !== f.conto && m.contoDest !== f.conto) return false;
     if (f.categoria && m.categoria !== f.categoria) return false;
     if (f.mese && m.data.slice(5, 7) !== f.mese) return false;
-    if (f.senzaDoc && !(m.tipo === 'U' && !m.documento)) return false;
+    if (f.senzaDoc && !senzaDocumento(m)) return false;
     if (f.senzaCat && !(m.tipo !== 'G' && !m.categoria)) return false;
     if (f.voce && (cat[m.categoria]?.voce !== f.voce)) return false;
     if (q && !(`${m.descrizione} ${m.documento} ${m.nota} ${cat[m.categoria]?.nome || ''}`.toLowerCase().includes(q))) return false;
@@ -130,7 +130,7 @@ function disegnaRighe(el, ctx, daCapo) {
   let html = '';
   for (let i = da; i < a; i++) {
     const m = righe[i];
-    const manca = (m.tipo === 'U' && !m.documento) || (m.tipo !== 'G' && !m.categoria);
+    const manca = senzaDocumento(m) || (m.tipo !== 'G' && !m.categoria);
     const nomeCat = m.tipo === 'G' ? 'Giroconto' : (cat[m.categoria] || 'Senza categoria');
     const nomeConto = m.tipo === 'G' ? `${conto[m.conto] || ''} → ${conto[m.contoDest] || ''}` : (conto[m.conto] || '');
     const imp = m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m));

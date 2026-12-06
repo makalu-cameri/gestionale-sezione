@@ -1,8 +1,8 @@
 import { datiDiProva, configurazioneIniziale, nuovoId } from './modello.js';
 import { api, foglioId } from './google.js';
 
-const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma'];
-export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], impostazioni: {} };
+const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi'];
+export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], impostazioni: {} };
 
 let magazzino = null;
 export let modalita = 'prova';
@@ -59,15 +59,16 @@ const prova = {
 };
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
-const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', piattaforma: 'Piattaforma', impostazioni: 'Impostazioni' };
+const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', piattaforma: 'Piattaforma', anticipi: 'Anticipi', impostazioni: 'Impostazioni' };
 const COLONNE = {
-  movimenti: ['id', 'data', 'descrizione', 'importo', 'tipo', 'categoria', 'conto', 'contoDest', 'documento', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
+  movimenti: ['id', 'data', 'descrizione', 'importo', 'tipo', 'categoria', 'conto', 'contoDest', 'documento', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'tipoDoc', 'allegato'],
   categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
   conti: ['id', 'nome', 'tipo', 'saldoIniziale'],
   registro: ['id', 'quando', 'chi', 'azione', 'tabella', 'rif', 'dettaglio'],
   sede: ['id', 'visita', 'data', 'nome', 'voce', 'descrizione', 'categoria', 'importo', 'metodo', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'consegnato', 'cognome'],
   banca: ['id', 'data', 'valuta', 'importo', 'causale', 'descrizione', 'impronta', 'collegati', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   piattaforma: ['id', 'anno', 'idCai', 'uuid', 'cognome', 'nome', 'categoria', 'capoNucleo', 'annoPrima', 'dataPagamento', 'dataRegistrazione', 'caricatoIl'],
+  anticipi: ['id', 'data', 'socio', 'descrizione', 'categoria', 'importo', 'tipoDoc', 'documento', 'allegato', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   impostazioni: ['chiave', 'valore']
 };
 const NUMERI = new Set(['importo', 'saldoIniziale']);
@@ -77,7 +78,7 @@ const ultimaColonna = t => lettera(COLONNE[t].length - 1);
 const cella = v => v === undefined || v === null ? '' : v;
 const rigaDi = (t, r) => COLONNE[t].map(c => cella(r[c]));
 
-const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map(), piattaforma: new Map() };
+const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map(), piattaforma: new Map(), anticipi: new Map() };
 
 async function assicuraSchede(id) {
   const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}?fields=sheets.properties.title`);
@@ -225,6 +226,50 @@ export async function creaPonte() {
   await api('PATCH', `${DRIVE}/${encodeURIComponent(id)}?fields=id`, { appProperties: { gestionale: 'ponte' } }).catch(() => {});
   return id;
 }
+
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+
+async function cartellaDocumenti(nuova) {
+  if (db.impostazioni.cartellaDocumenti && !nuova) return db.impostazioni.cartellaDocumenti;
+  let parents;
+  try { parents = (await api('GET', `${DRIVE}/${encodeURIComponent(foglioId())}?fields=parents`)).parents; } catch (e) {  }
+  const meta = { name: 'Gestionale Sezione – documenti', mimeType: 'application/vnd.google-apps.folder', appProperties: { gestionale: 'documenti' } };
+  let c;
+  try { c = await api('POST', `${DRIVE}?fields=id`, parents ? { ...meta, parents } : meta); }
+  catch (e) { if (!parents || e.scaduta) throw e; c = await api('POST', `${DRIVE}?fields=id`, meta); }
+  salvaImpostazioni({ cartellaDocumenti: c.id }, chiAttuale);
+  return c.id;
+}
+
+async function riduci(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 1.5e6) return file;
+  try {
+    const img = await createImageBitmap(file);
+    const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+    return b && b.size < file.size ? new File([b], 'foto.jpg', { type: 'image/jpeg' }) : file;
+  } catch (e) { return file; }
+}
+
+export async function caricaDocumento(file, nome) {
+  if (modalita !== 'google') return 'prova:' + file.name;
+  const f = await riduci(file);
+  if (f.size > 15e6) throw new Error('Il file è troppo grande (massimo 15 MB).');
+  const est = (/\.(\w{2,5})$/.exec(f.name) || [, f.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
+  const invia = async cartella => {
+    const confine = 'gs' + Math.random().toString(36).slice(2);
+    const meta = { name: `${nome.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120)}.${est}`, parents: [cartella] };
+    const corpo = new Blob([`--${confine}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${confine}\r\nContent-Type: ${f.type || 'application/octet-stream'}\r\n\r\n`, f, `\r\n--${confine}--`]);
+    return (await api('POST', `${UPLOAD}?uploadType=multipart&fields=id`, corpo, `multipart/related; boundary=${confine}`)).id;
+  };
+  try { return await invia(await cartellaDocumenti()); }
+  catch (e) { if (e.status === 404) return invia(await cartellaDocumenti(true)); throw e; }
+}
+
+export const linkDocumento = id => /^prova:/.test(id || '') ? '' : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
 
 export function condividiPonte(id, account) {
   return api('POST', `${DRIVE}/${encodeURIComponent(id)}/permissions?sendNotificationEmail=false&fields=id`, { type: 'user', role: 'writer', emailAddress: account });

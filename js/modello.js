@@ -71,6 +71,12 @@ export function leggiImporto(testo) {
 export function valore(m) { return m.tipo === 'E' ? m.importo : m.tipo === 'U' ? -m.importo : 0; }
 
 export function attivi(db) { return db.movimenti.filter(m => !m.eliminato); }
+export const TIPI_DOC = [['scontrino', 'Scontrino'], ['fattura', 'Fattura'], ['ricevuta', 'Ricevuta'], ['altro', 'Altro']];
+export const senzaDocumento = m => m.tipo === 'U' && !m.documento && !m.allegato;
+export function anticipiAperti(db) {
+  const vivi = new Set(db.movimenti.filter(m => !m.eliminato).map(m => m.id));
+  return (db.anticipi || []).filter(a => !a.eliminato && !(a.movimento && vivi.has(a.movimento)));
+}
 
 export function saldi(db, finoA) {
   const s = {};
@@ -537,5 +543,11 @@ export function datiDiProva() {
   movimenti.sort((a, b) => a.data.localeCompare(b.data));
 
   const banca = bancaDiProva(movimenti, sede, serate, caso);
-  return { movimenti, categorie, conti, registro: [], sede, banca, impostazioni };
+  const anticipo = (id, data, socio, descrizione, categoria, importo, tipoDoc, documento, allegato) => ({ id, data, socio, descrizione, categoria, importo, tipoDoc, documento, allegato, nota: '', movimento: '', inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T21:00', eliminato: false });
+  const anticipi = [
+    anticipo('a1', '2026-11-22', 'Luca Ferrari', 'Carburante sopralluogo gita', 'spese_gite', 38.5, 'scontrino', '0452', 'prova:scontrino.jpg'),
+    anticipo('a2', '2026-11-29', 'Luca Ferrari', 'Pedaggio autostradale sopralluogo', 'spese_gite', 12.4, 'ricevuta', '', ''),
+    anticipo('a3', '2026-12-02', 'Elena Fontana', 'Nastro e magnesite palestra', 'mat_pal', 24.9, 'scontrino', '1187', '')
+  ];
+  return { movimenti, categorie, conti, registro: [], sede, banca, anticipi, impostazioni };
 }

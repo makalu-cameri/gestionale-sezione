@@ -78,12 +78,12 @@ export function esci() {
   token = null; email = '';
 }
 
-export async function api(metodo, url, corpo) {
+export async function api(metodo, url, corpo, tipo) {
   if (!sessioneValida()) { const e = new Error('Sessione Google scaduta'); e.scaduta = true; throw e; }
   const r = await fetch(url, {
     method: metodo,
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: corpo ? JSON.stringify(corpo) : undefined
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': tipo || 'application/json' },
+    body: tipo ? corpo : corpo ? JSON.stringify(corpo) : undefined
   });
   const testo = await r.text();
   let dati = null;

@@ -350,3 +350,35 @@ dialog::backdrop{background:rgba(24,33,47,.38)}
   .vista{overflow:visible;padding:0}
   .bil-area{break-inside:avoid;border-color:#999}
 }
+.menu .gruppo{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 10px 2px}
+.menu button{padding:8px 10px}
+.g3{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.sp-carta{text-align:left;font:inherit;color:inherit;cursor:pointer}
+.sp-carta:hover{border-color:var(--line-strong)}
+.sp-mese{display:flex;justify-content:space-between;padding:12px 18px 6px;font-size:12.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--line)}
+.sp-riga{display:grid;grid-template-columns:86px minmax(0,1fr) auto 96px;gap:12px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:9px 18px;font:inherit;color:inherit}
+.sp-riga:hover{background:var(--bg)}
+.sp-riga .dt{color:var(--muted);font-size:13px}
+.sp-riga>.num{text-align:right;font-weight:600}
+.sp-cosa{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sp-cosa b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-cosa small{font-size:12.5px;color:var(--muted)}
+.sp-clip{text-decoration:none;font-size:16px}
+.sp-rimb h2{margin-bottom:4px}
+.sp-socio{border:1px solid var(--line);border-radius:10px;margin-top:10px;overflow:hidden}
+.sp-socio-testa{display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--bg)}
+.sp-socio-testa b:first-child{flex:1}
+.sp-socio .sp-riga{padding:8px 14px}
+.sp-socio .sp-riga:last-child{border-bottom:0}
+.seg.sp-pagata{display:flex;flex-wrap:wrap;gap:6px;border:0;border-radius:0;overflow:visible}
+.seg.sp-pagata button{border:1px solid var(--line-strong);border-radius:8px}
+.sp-file{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:14px}
+.sp-scegli{align-self:flex-start;cursor:pointer}
+.sp-scelte{display:flex;flex-direction:column;gap:6px}
+.sp-scelte label{display:flex;gap:8px;align-items:center;font-size:14px}
+.sp-scelte label span{flex:1}
+.sp-tot{font-size:20px;color:var(--ink);padding-top:6px}
+@media (max-width:700px){
+  .sp-riga{grid-template-columns:minmax(0,1fr) auto auto}
+  .sp-riga .dt{display:none}
+}

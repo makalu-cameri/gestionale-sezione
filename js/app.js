@@ -11,32 +11,36 @@ import palestra from './schede/palestra.js';
 import sede from './schede/sede.js';
 import banca from './schede/banca.js';
 import soci from './schede/soci.js';
+import spese from './schede/spese.js';
 import { prossima } from './schede/prossimamente.js';
 
 const $ = s => document.querySelector(s);
 
-const SCHEDE = [
-  panoramica,
-  sede,
-  primaNota,
-  banca,
-  soci,
-  palestra,
-  prossima('contributi', 'Contributi e donazioni', 'Contributi di Comune, CAI e privati, donazioni, 5 per mille.', [
+const prossime = {
+  contributi: prossima('contributi', 'Contributi e donazioni', 'Contributi di Comune, CAI e privati, donazioni, 5 per mille.', [
     'Scadenze di rendicontazione dei contributi ricevuti.',
     'Ricevute per le erogazioni liberali.'
   ]),
-  prossima('documenti', 'Documenti', 'Scontrini e fatture collegati ai movimenti, nella cartella Drive della Sezione.', [
-    'Foto o PDF caricati dal telefono e collegati al movimento.',
-    'Elenco dei movimenti senza documento.'
+  cassa: prossima('cassa', 'Cassa', 'Conta dei contanti e confronto con il gestionale.', [
+    'Scrivi quanti contanti ci sono in cassa: il gestionale ti dice se tornano.',
+    'Storico delle conte, per la cassa sede e la cassa palestra.'
   ]),
-  bilancio,
-  prossima('social', 'Social', 'Secondo passo del progetto: Instagram e Facebook.', [
+  social: prossima('social', 'Social', 'Secondo passo del progetto: Instagram e Facebook.', [
     'Calendario dei post e bozze.',
     'Pubblicazione programmata tramite uno script privato: la chiave di Meta non sta mai nel codice.'
-  ]),
-  amministrazione
+  ])
+};
+
+const GRUPPI = [
+  ['', [panoramica]],
+  ['Entrate', [sede, palestra, prossime.contributi]],
+  ['Uscite', [spese]],
+  ['Controllo', [primaNota, banca, prossime.cassa]],
+  ['Soci', [soci]],
+  ['Risultati', [bilancio]],
+  ['-', [prossime.social, amministrazione]]
 ];
+const SCHEDE = GRUPPI.flatMap(g => g[1]);
 
 const ctx = {
   db,
@@ -72,10 +76,10 @@ function chiudiFinestra() {
 
 let attuale = null;
 function disegnaMenu() {
-  $('#menu').innerHTML = SCHEDE.map(s =>
-    (s.id === 'social' ? '<div class="sep"></div>' : '') +
-    `<button type="button" data-id="${s.id}" ${s.id === attuale ? 'aria-current="page"' : ''}>
-      ${icona(s.id)}<span>${esc(s.titolo)}</span>${s.prossima ? '<small>in arrivo</small>' : ''}</button>`
+  $('#menu').innerHTML = GRUPPI.map(([nome, schede]) =>
+    (nome === '-' ? '<div class="sep"></div>' : nome ? `<div class="gruppo">${esc(nome)}</div>` : '') +
+    schede.map(s => `<button type="button" data-id="${s.id}" ${s.id === attuale ? 'aria-current="page"' : ''}>
+      ${icona(s.id)}<span>${esc(s.titolo)}</span>${s.prossima ? '<small>in arrivo</small>' : ''}</button>`).join('')
   ).join('');
 }
 $('#menu').addEventListener('click', e => {

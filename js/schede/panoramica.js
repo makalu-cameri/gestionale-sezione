@@ -1,4 +1,4 @@
-import { attivi, saldi, euro, esc, dataIt, MESI, valore } from '../modello.js';
+import { attivi, saldi, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -19,7 +19,8 @@ export default {
       if (m.tipo === 'U') { usc += m.importo; mesi[i].u += m.importo; perCat[m.categoria] = (perCat[m.categoria] || 0) + m.importo; }
     }
     const max = Math.max(1, ...mesi.map(x => Math.max(x.e, x.u)));
-    const senzaDoc = delAnno.filter(m => m.tipo === 'U' && !m.documento).length;
+    const senzaDoc = delAnno.filter(senzaDocumento).length;
+    const aperti = anticipiAperti(db), daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
     const senzaCat = delAnno.filter(m => m.tipo !== 'G' && !m.categoria).length;
     const nomeCat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
     const topUscite = Object.entries(perCat).sort((a, b) => b[1] - a[1]).slice(0, 6);
@@ -51,7 +52,7 @@ export default {
           <ul class="elenco">
             <li><button class="link" data-vai="senzaDoc">Uscite senza scontrino o fattura</button><span class="pillola ${senzaDoc ? 'warn' : ''}">${senzaDoc}</span></li>
             <li><button class="link" data-vai="senzaCat">Movimenti senza categoria (fuori dal bilancio)</button><span class="pillola ${senzaCat ? 'warn' : ''}">${senzaCat}</span></li>
-            <li><span class="muto">Estratto conto da confrontare</span><span class="pillola">scheda Banca in arrivo</span></li>
+            <li><button class="link" data-vai="rimborsi">Spese da rimborsare ai soci</button><span class="pillola ${aperti.length ? 'warn' : ''}">${aperti.length ? euro(daRimb) : 0}</span></li>
           </ul>
           <h2 style="margin-top:16px">Saldi per conto</h2>
           <ul class="elenco">${db.conti.map(c => `<li><button class="link" data-conto="${esc(c.id)}">${esc(c.nome)}</button><b class="num">${euro(s[c.id])}</b></li>`).join('')}</ul>
@@ -73,7 +74,9 @@ export default {
     el.onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.vai) ctx.vai('prima-nota', { [b.dataset.vai]: true });
+      if (b.dataset.vai === 'rimborsi') ctx.vai('spese');
+      else if (b.dataset.vai === 'senzaDoc') ctx.vai('spese', { senzaDoc: true });
+      else if (b.dataset.vai) ctx.vai('prima-nota', { [b.dataset.vai]: true });
       if (b.dataset.conto) ctx.vai('prima-nota', { conto: b.dataset.conto });
       if (b.dataset.cat) ctx.vai('prima-nota', { categoria: b.dataset.cat });
     };

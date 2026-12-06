@@ -1,0 +1,222 @@
+import { salva, elimina, caricaDocumento, linkDocumento } from '../dati.js';
+import { attivi, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto } from '../modello.js';
+
+const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+const ANTICIPATA = '__socio';
+let q = '', senzaDoc = false;
+
+const nomeDoc = t => (TIPI_DOC.find(x => x[0] === t) || [, ''])[1];
+
+function doc(r) {
+  if (r.allegato) {
+    const url = linkDocumento(r.allegato);
+    return url ? `<a class="sp-clip" href="${esc(url)}" target="_blank" rel="noopener" title="Apri il documento" data-ferma>📎</a>` : '<span class="sp-clip" title="In prova il file non viene caricato">📎</span>';
+  }
+  return r.documento ? '' : '<span class="pillola warn">manca documento</span>';
+}
+
+export default {
+  id: 'spese',
+  titolo: 'Spese',
+  disegna(el, ctx, azioni) {
+    const { db, anno } = ctx;
+    if (ctx.filtro) { senzaDoc = !!ctx.filtro.senzaDoc; q = ''; ctx.filtro = null; }
+    azioni.innerHTML = '<button class="b b-pri" id="spNuova" type="button">+ Nuova spesa</button>';
+    azioni.querySelector('#spNuova').onclick = () => apri(ctx, null, null);
+
+    const cat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
+    const conto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
+    const uscite = attivi(db).filter(m => m.tipo === 'U' && m.data.startsWith(String(anno))).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
+    const totale = uscite.reduce((t, m) => t + m.importo, 0);
+    const mancano = uscite.filter(senzaDocumento).length;
+    const aperti = anticipiAperti(db).sort((a, b) => a.data.localeCompare(b.data));
+    const perSocio = {};
+    aperti.forEach(a => { (perSocio[a.socio] = perSocio[a.socio] || []).push(a); });
+    const daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
+
+    const testo = q.trim().toLowerCase();
+    const visibili = uscite.filter(m => (!senzaDoc || senzaDocumento(m)) && (!testo || `${m.descrizione} ${m.documento} ${m.nota} ${cat[m.categoria] || ''}`.toLowerCase().includes(testo)));
+    const mesi = [];
+    visibili.forEach(m => { const k = Number(m.data.slice(5, 7)) - 1; let g = mesi.find(x => x.k === k); if (!g) mesi.push(g = { k, righe: [], tot: 0 }); g.righe.push(m); g.tot += m.importo; });
+
+    el.innerHTML = `<div class="griglia" style="gap:16px">
+      <div class="spiega">Qui registri scontrini, fatture e rimborsi spese. Ogni spesa diventa un movimento con la sua categoria di bilancio: quelle pagate dalla banca le ritrovi poi in <b>Banca</b> per il controllo con l'estratto conto.</div>
+      <div class="griglia g3">
+        <div class="carta cifra"><span class="et">Uscite ${anno}</span><span class="val num u">${euro(totale)}</span><span class="nota">${uscite.length} spese registrate</span></div>
+        <button type="button" class="carta cifra sp-carta" data-senzadoc><span class="et">Senza documento</span><span class="val num ${mancano ? 'u' : 'e'}">${mancano}</span><span class="nota">${mancano ? 'manca scontrino o fattura' : 'tutte con documento'}</span></button>
+        <div class="carta cifra"><span class="et">Da rimborsare ai soci</span><span class="val num ${aperti.length ? 'u' : ''}">${euro(daRimb)}</span><span class="nota">${aperti.length ? `${Object.keys(perSocio).length} ${Object.keys(perSocio).length === 1 ? 'socio' : 'soci'} · ${aperti.length} spese anticipate` : 'nessuna spesa anticipata'}</span></div>
+      </div>
+      ${aperti.length ? `<div class="carta sp-rimb">
+        <h2>Da rimborsare</h2>
+        <p class="muto" style="margin:0 0 10px">Spese anticipate di tasca propria: entrano nel bilancio quando la Sezione rimborsa.</p>
+        ${Object.entries(perSocio).map(([socio, el2]) => `<div class="sp-socio">
+          <div class="sp-socio-testa"><b>${esc(socio)}</b><span class="num"><b>${euro(el2.reduce((t, a) => t + Number(a.importo || 0), 0))}</b></span><button type="button" class="b b-pri" data-rimborsa="${esc(socio)}">Rimborsa</button></div>
+          ${el2.map(a => `<button type="button" class="sp-riga" data-anticipo="${esc(a.id)}">
+            <span class="dt num">${dataIt(a.data)}</span>
+            <span class="sp-cosa"><b>${esc(a.descrizione)}</b><small>${esc(cat[a.categoria] || 'Senza categoria')}${a.tipoDoc ? ` · ${esc(nomeDoc(a.tipoDoc))}${a.documento ? ' ' + esc(a.documento) : ''}` : ''}</small></span>
+            <span class="sp-doc">${doc(a)}</span>
+            <span class="num">${euro(Number(a.importo))}</span>
+          </button>`).join('')}
+        </div>`).join('')}
+      </div>` : ''}
+      <div class="filtri" style="margin:0">
+        <input type="search" id="spQ" placeholder="Cerca descrizione, documento, categoria…" value="${esc(q)}" aria-label="Cerca spesa">
+        <div class="seg" role="group" aria-label="Filtro"><button type="button" data-f="" aria-pressed="${!senzaDoc}">Tutte</button><button type="button" data-f="doc" aria-pressed="${senzaDoc}">Senza documento</button></div>
+      </div>
+      <div class="carta" style="padding:4px 0">
+        ${mesi.length ? mesi.map(g => `<div class="sp-mese"><span>${MESI_LUNGHI[g.k]}</span><span class="num">${euro(g.tot)}</span></div>
+          ${g.righe.map(m => `<button type="button" class="sp-riga" data-mov="${esc(m.id)}">
+            <span class="dt num">${dataIt(m.data)}</span>
+            <span class="sp-cosa"><b>${esc(m.descrizione)}</b><small>${esc(cat[m.categoria] || 'Senza categoria')} · ${esc(conto[m.conto] || '')}${m.tipoDoc || m.documento ? ` · ${esc([nomeDoc(m.tipoDoc), m.documento].filter(Boolean).join(' '))}` : ''}</small></span>
+            <span class="sp-doc">${doc(m)}</span>
+            <span class="num u">${euro(m.importo)}</span>
+          </button>`).join('')}`).join('')
+        : `<div class="vuoto">${uscite.length ? 'Nessuna spesa con questi filtri.' : `Nessuna spesa registrata nel ${anno}.`}</div>`}
+      </div>
+      <p class="muto" style="margin:0">Le uscite create da Banca o da Movimenti compaiono qui. Ogni spesa la trovi anche in Movimenti, il registro completo.</p>
+    </div>`;
+
+    const campo = el.querySelector('#spQ');
+    campo.oninput = () => { q = campo.value; const p = campo.selectionStart; ctx.ridisegna(); const c = el.querySelector('#spQ'); c.focus(); c.setSelectionRange(p, p); };
+    el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { senzaDoc = b.dataset.f === 'doc'; ctx.ridisegna(); });
+    el.querySelector('[data-senzadoc]').onclick = () => { senzaDoc = true; ctx.ridisegna(); };
+    el.querySelectorAll('[data-ferma]').forEach(a => a.onclick = e => e.stopPropagation());
+    el.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => apri(ctx, db.movimenti.find(m => m.id === b.dataset.mov), null));
+    el.querySelectorAll('[data-anticipo]').forEach(b => b.onclick = () => apri(ctx, null, db.anticipi.find(a => a.id === b.dataset.anticipo)));
+    el.querySelectorAll('[data-rimborsa]').forEach(b => b.onclick = () => rimborsa(ctx, perSocio[b.dataset.rimborsa], b.dataset.rimborsa));
+  }
+};
+
+function apri(ctx, m, ant) {
+  const { db } = ctx;
+  const nuovo = !m && !ant;
+  const r = m || ant || { data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', documento: '', tipoDoc: 'scontrino', allegato: '', nota: '' };
+  let pagata = ant ? ANTICIPATA : (m ? m.conto : (db.conti.find(c => c.tipo === 'cassa') || db.conti[0] || {}).id);
+  let tipoDoc = r.tipoDoc || '';
+  let allegato = r.allegato || '';
+  const soci = [...new Set([...sedeAttive(db).map(nomeCompleto), ...(db.anticipi || []).map(a => a.socio)].filter(Boolean))].sort();
+  const categorie = db.categorie.filter(c => c.tipo === 'U' && (c.attiva !== false || c.id === r.categoria)).sort((a, b) => a.nome.localeCompare(b.nome));
+  const opzPagata = [...db.conti.map(c => [c.id, c.nome]), ...(m ? [] : [[ANTICIPATA, 'Anticipata da un socio']])];
+
+  ctx.apriFinestra(`
+    <form class="modulo" id="spMod" novalidate>
+      <h2>${nuovo ? 'Nuova spesa' : ant ? 'Spesa anticipata' : 'Modifica spesa'}</h2>
+      <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([id, n]) => `<button type="button" data-doc="${id}">${n}</button>`).join('')}</div></div>
+      <div class="due">
+        <label class="campo">Data del documento<input type="date" id="spData" value="${esc(r.data)}" required></label>
+        <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="spImp" value="${r.importo === '' ? '' : String(r.importo).replace('.', ',')}" placeholder="0,00" required></label>
+      </div>
+      <label class="campo">Cosa e a chi<input type="text" id="spDes" value="${esc(r.descrizione)}" placeholder="Es. Corde palestra – Negozio Rossi" maxlength="200" required></label>
+      <label class="campo">Categoria<select id="spCat"><option value="">– scegli –</option>${categorie.map(c => `<option value="${esc(c.id)}" ${c.id === r.categoria ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
+      ${ant ? `<div class="voce-info">Anticipata da <b>${esc(ant.socio)}</b>: per pagarla usa <b>Rimborsa</b> nella pagina Spese.</div>` : `<div class="campo">Pagata con<div class="seg sp-pagata" role="group" aria-label="Pagata con">${opzPagata.map(([id, n]) => `<button type="button" data-pag="${esc(id)}">${esc(n)}</button>`).join('')}</div></div>
+      <label class="campo" id="spSocioL" hidden>Chi l'ha anticipata<input type="text" id="spSocio" list="spSoci" placeholder="Nome e cognome" maxlength="80"><datalist id="spSoci">${soci.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>`}
+      <label class="campo">Numero del documento<input type="text" id="spNum" value="${esc(r.documento)}" placeholder="Es. 123/2026" maxlength="120"></label>
+      <div class="campo">Foto o PDF del documento<div id="spAll"></div></div>
+      <label class="campo">Nota<textarea id="spNota" rows="2" maxlength="500">${esc(r.nota)}</textarea></label>
+      ${nuovo ? '' : `<div class="meta">Inserita da ${esc(r.inseritoDa || '?')}${r.modificatoDa ? ` · ultima modifica di ${esc(r.modificatoDa)}` : ''}</div>`}
+      <div class="err" id="spErr" role="alert"></div>
+      <div class="riga-bottoni">
+        <span>${nuovo ? '' : '<button type="button" class="b b-peri" id="spElimina">Elimina</button>'}</span>
+        <span class="riga-bottoni"><button type="button" class="b" id="spAnnulla">Annulla</button><button type="submit" class="b b-pri" id="spSalva">Salva</button></span>
+      </div>
+    </form>`, fin => {
+    const $ = s => fin.querySelector(s);
+    let file = null;
+    const segna = () => {
+      fin.querySelectorAll('[data-doc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.doc === tipoDoc)));
+      fin.querySelectorAll('[data-pag]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pag === pagata)));
+      if ($('#spSocioL')) $('#spSocioL').hidden = pagata !== ANTICIPATA;
+    };
+    const disegnaAll = () => {
+      const url = linkDocumento(allegato);
+      $('#spAll').innerHTML = file ? `<span class="sp-file">📎 ${esc(file.name)} <button type="button" class="link" id="spTogli">togli</button></span>`
+        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (prova)'} <button type="button" class="link" id="spTogli">togli</button></span>`
+        : `<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="spFile" accept="image/*,application/pdf" hidden></label>`;
+      const t = $('#spTogli'); if (t) t.onclick = () => { file = null; allegato = ''; disegnaAll(); };
+      const i = $('#spFile'); if (i) i.onchange = () => { file = i.files[0] || null; disegnaAll(); };
+    };
+    fin.querySelectorAll('[data-doc]').forEach(b => b.onclick = () => { tipoDoc = b.dataset.doc; segna(); });
+    fin.querySelectorAll('[data-pag]').forEach(b => b.onclick = () => { pagata = b.dataset.pag; segna(); if (pagata === ANTICIPATA) $('#spSocio').focus(); });
+    $('#spAnnulla').onclick = ctx.chiudiFinestra;
+    segna(); disegnaAll();
+    if (nuovo) setTimeout(() => $('#spImp').focus(), 30);
+
+    const del = $('#spElimina');
+    if (del) del.onclick = () => {
+      if (del.dataset.conferma !== '1') { del.dataset.conferma = '1'; del.textContent = 'Conferma eliminazione'; return; }
+      elimina(ant ? 'anticipi' : 'movimenti', r.id, ctx.utente.nome, `${r.descrizione} ${euro(r.importo)}`);
+      ctx.chiudiFinestra(); ctx.avviso('Spesa eliminata (resta nel registro modifiche).'); ctx.ridisegna();
+    };
+
+    $('#spMod').onsubmit = async e => {
+      e.preventDefault();
+      const importo = leggiImporto($('#spImp').value), data = $('#spData').value, descr = $('#spDes').value.trim(), categoria = $('#spCat').value;
+      const socio = $('#spSocio') ? $('#spSocio').value.trim() : '';
+      const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 25,50).' : !descr ? 'Scrivi cosa è stato comprato e da chi.'
+        : !categoria ? 'Scegli la categoria: serve per il bilancio.' : !ant && pagata === ANTICIPATA && !socio ? 'Scrivi chi ha anticipato la spesa.' : '';
+      if (err) { $('#spErr').textContent = err; return; }
+      const chi = ctx.utente.nome, ora = new Date().toISOString();
+      if (file) {
+        $('#spSalva').disabled = true; $('#spSalva').textContent = 'Carico il documento…'; $('#spErr').textContent = '';
+        try { allegato = await caricaDocumento(file, `${data} ${descr}`); }
+        catch (er) { $('#spErr').textContent = 'Documento non caricato: ' + er.message; $('#spSalva').disabled = false; $('#spSalva').textContent = 'Salva'; return; }
+      }
+      const comune = { data, importo, descrizione: descr, categoria, tipoDoc, documento: $('#spNum').value.trim(), allegato, nota: $('#spNota').value.trim(), eliminato: false };
+      const firma = nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora };
+      if (ant || pagata === ANTICIPATA) salva('anticipi', { ...(ant || { movimento: '' }), ...comune, socio: ant ? ant.socio : socio, ...firma }, chi, `Anticipata da ${ant ? ant.socio : socio}: ${descr} ${euro(importo)}`);
+      else salva('movimenti', { ...(m || { contoDest: '' }), ...comune, tipo: 'U', conto: pagata, ...firma }, chi, `${descr} ${euro(importo)}`);
+      ctx.chiudiFinestra();
+      ctx.avviso(pagata === ANTICIPATA && !ant ? `Spesa anticipata da ${socio}: la trovi in Da rimborsare.` : !data.startsWith(String(ctx.anno)) ? `Salvata nell'esercizio ${data.slice(0, 4)}.` : nuovo ? 'Spesa registrata.' : 'Modifica salvata.');
+      ctx.disegnaAnni?.();
+      ctx.ridisegna();
+    };
+  });
+}
+
+function rimborsa(ctx, elenco, socio) {
+  const { db } = ctx;
+  let conto = (db.conti.find(c => c.tipo === 'cassa') || db.conti[0] || {}).id;
+  ctx.apriFinestra(`
+    <form class="modulo" id="rbMod" novalidate>
+      <h2>Rimborso a ${esc(socio)}</h2>
+      <div class="sp-scelte">${elenco.map(a => `<label><input type="checkbox" data-a="${esc(a.id)}" checked> <span>${dataIt(a.data)} · ${esc(a.descrizione)}</span><b class="num">${euro(Number(a.importo))}</b></label>`).join('')}</div>
+      <div class="due">
+        <label class="campo">Data del rimborso<input type="date" id="rbData" value="${oggi()}" required></label>
+        <div class="campo">Totale<b class="num sp-tot" id="rbTot"></b></div>
+      </div>
+      <div class="campo">Pagato con<div class="seg" role="group" aria-label="Pagato con">${db.conti.map(c => `<button type="button" data-c="${esc(c.id)}">${esc(c.nome)}</button>`).join('')}</div></div>
+      <div class="voce-info" id="rbInfo"></div>
+      <div class="err" id="rbErr" role="alert"></div>
+      <div class="riga-bottoni"><span></span><span class="riga-bottoni"><button type="button" class="b" id="rbAnnulla">Annulla</button><button type="submit" class="b b-pri">Registra rimborso</button></span></div>
+    </form>`, fin => {
+    const $ = s => fin.querySelector(s);
+    const scelti = () => elenco.filter(a => fin.querySelector(`[data-a="${CSS.escape(a.id)}"]`).checked);
+    const aggiorna = () => {
+      $('#rbTot').textContent = euro(scelti().reduce((t, a) => t + Number(a.importo || 0), 0));
+      fin.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === conto)));
+      const banca = (db.conti.find(c => c.id === conto) || {}).tipo === 'banca';
+      $('#rbInfo').textContent = banca ? 'Se fai un solo bonifico per tutte le spese, in Banca lo abbini a questi movimenti insieme.' : 'Ogni spesa diventa un\'uscita dal conto scelto, con la sua categoria.';
+    };
+    fin.querySelectorAll('[data-a]').forEach(c => c.onchange = aggiorna);
+    fin.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { conto = b.dataset.c; aggiorna(); });
+    $('#rbAnnulla').onclick = ctx.chiudiFinestra;
+    aggiorna();
+    $('#rbMod').onsubmit = e => {
+      e.preventDefault();
+      const data = $('#rbData').value, sel = scelti();
+      if (!data || !sel.length) { $('#rbErr').textContent = !data ? 'Inserisci la data del rimborso.' : 'Scegli almeno una spesa.'; return; }
+      const chi = ctx.utente.nome, ora = new Date().toISOString();
+      for (const a of sel) {
+        let id = `rim-${a.id}`, n = 1;
+        while (db.movimenti.some(x => x.id === id)) id = `rim-${a.id}-${++n}`;
+        salva('movimenti', { id, data, descrizione: `Rimborso a ${socio}: ${a.descrizione}`, importo: Number(a.importo), tipo: 'U', categoria: a.categoria, conto, contoDest: '',
+          documento: a.documento, tipoDoc: a.tipoDoc, allegato: a.allegato, nota: a.nota, inseritoDa: chi, inseritoIl: ora, eliminato: false }, chi, `Rimborso a ${socio}: ${a.descrizione} ${euro(Number(a.importo))}`);
+        salva('anticipi', { ...a, movimento: id, modificatoDa: chi, modificatoIl: ora }, chi, `Rimborsata a ${socio}`);
+      }
+      ctx.chiudiFinestra();
+      ctx.avviso(`Rimborso a ${socio} registrato: ${euro(sel.reduce((t, a) => t + Number(a.importo || 0), 0))}.`);
+      ctx.disegnaAnni?.();
+      ctx.ridisegna();
+    };
+  });
+}
