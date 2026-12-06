@@ -1,10 +1,10 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, movimentiSede, sedeAttive, METODI_SEDE } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const MESI_L = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-const nuova = () => ({ visita: '', nome: '', voci: {}, metodo: 'POS', nota: '' });
+const nuova = () => ({ visita: '', nome: '', voci: {}, metodo: 'POS', nota: '', consegna: {} });
 const cifra = n => n ? String(n).replace('.', ',') : '';
 const tonda = n => Math.round(n * 100) / 100;
 
@@ -69,6 +69,12 @@ function disegna(el, ctx) {
   const st = confronto(db, giorno);
   const nomiConti = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
   const nomi = [...new Set(sedeAttive(db).map(r => r.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const daConsegnare = Object.keys(CONSEGNA).filter(k => listino.some(v => bozza.voci[v.id] && consegnaDi(v) === k));
+  const pillConsegna = v => Object.keys(CONSEGNA).map(k => {
+    const r = v.righe.find(x => { const voce = listino.find(l => l.id === x.voce); return voce && consegnaDi(voce) === k; });
+    if (!r) return '';
+    return r.consegnato === 'si' ? `<span class="pillola ok">${CONSEGNA[k].breve} consegnato</span>` : r.consegnato === 'no' ? `<span class="pillola no">${CONSEGNA[k].breve} da consegnare</span>` : '';
+  }).join('');
   const totBozza = tonda(Object.values(bozza.voci).reduce((t, x) => t + (leggiImporto(x.importo) || 0), 0));
 
   const serate = {};
@@ -111,6 +117,9 @@ function disegna(el, ctx) {
           <div class="sede-voci">${attive.map(v => `<button type="button" class="chip" data-voce="${esc(v.id)}" aria-pressed="${!!bozza.voci[v.id]}">${esc(v.nome)}${v.prezzo ? ` <small>${euro(v.prezzo)}</small>` : ''}</button>`).join('')}</div>
         </div>
         ${Object.keys(bozza.voci).length ? `<div class="sede-righe">${listino.filter(v => bozza.voci[v.id]).map(riga).join('')}</div>` : ''}
+        ${daConsegnare.map(k => `<div class="campo"><span>${CONSEGNA[k].titolo}</span>
+          <div class="seg sino" role="group" aria-label="${CONSEGNA[k].titolo}">${[['si', 'Sì'], ['no', 'No']].map(([val, t]) => `<button type="button" data-cons="${k}" data-val="${val}" aria-pressed="${bozza.consegna[k] === val}">${t}</button>`).join('')}</div>
+        </div>`).join('')}
         <div class="campo"><span>Come paga</span>
           <div class="seg">${METODI_SEDE.map(m => `<button type="button" data-metodo="${m}" aria-pressed="${bozza.metodo === m}">${m}</button>`).join('')}</div>
         </div>
@@ -125,7 +134,7 @@ function disegna(el, ctx) {
         <h2>Registrati ${giorno === oggi() ? 'stasera' : 'in questa serata'}</h2>
         ${visite.length ? `<ul class="sede-elenco">${visite.slice().reverse().map(v => `<li${v.visita === bozza.visita ? ' class="in-modifica"' : ''}>
             <div class="sede-chi"><b>${esc(v.nome)}</b><span class="muto">${v.righe.map(r => esc(r.descrizione)).join(' · ')}${v.nota ? ` · <i>${esc(v.nota)}</i>` : ''}</span></div>
-            <div class="sede-quanto"><b class="num">${euro(v.tot)}</b><span class="pillola">${esc(v.metodo)}</span></div>
+            <div class="sede-quanto"><b class="num">${euro(v.tot)}</b><span class="pillola">${esc(v.metodo)}</span>${pillConsegna(v)}</div>
             <div class="sede-azioni"><button type="button" class="link" data-modifica="${esc(v.visita)}">Modifica</button><button type="button" class="link rosso" data-elimina="${esc(v.visita)}">Elimina</button></div>
           </li>`).join('')}</ul>` : `<div class="vuoto">Nessuna registrazione${giorno === oggi() ? ' stasera' : ''}.</div>`}
       </div>
@@ -175,6 +184,10 @@ function disegna(el, ctx) {
     bozza.metodo = b.dataset.metodo;
     el.querySelectorAll('[data-metodo]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   });
+  el.querySelectorAll('[data-cons]').forEach(b => b.onclick = () => {
+    bozza.consegna[b.dataset.cons] = b.dataset.val;
+    el.querySelectorAll(`[data-cons="${b.dataset.cons}"]`).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  });
   el.querySelectorAll('[data-imp]').forEach(i => i.oninput = aggiornaBottone);
   const a = $('#annulla'); if (a) a.onclick = () => { bozza = nuova(); ridisegna(); };
 
@@ -191,7 +204,9 @@ function disegna(el, ctx) {
       const x = bozza.voci[v.id], imp = leggiImporto(x.importo);
       if (!Number.isFinite(imp) || imp <= 0) { err.textContent = `Manca l'importo di "${v.nome}".`; el.querySelector(`[data-imp="${v.id}"]`)?.focus(); return; }
       const dett = String(x.dett || '').trim();
-      righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp });
+      const k = consegnaDi(v);
+      if (k && !bozza.consegna[k]) { err.textContent = `Indica se ${k === 'bollino' ? 'il bollino è stato consegnato' : 'la tessera è stata consegnata'}.`; return; }
+      righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp, consegnato: k ? bozza.consegna[k] : '' });
     }
     const chi = ctx.utente.nome, ora = new Date().toISOString();
     const visita = bozza.visita || nuovoId('v');
@@ -215,9 +230,11 @@ function disegna(el, ctx) {
 
   el.querySelectorAll('[data-modifica]').forEach(b => b.onclick = () => {
     const v = visite.find(x => x.visita === b.dataset.modifica);
-    bozza = { visita: v.visita, nome: v.nome, metodo: v.metodo, nota: v.nota || '', voci: {} };
+    bozza = { visita: v.visita, nome: v.nome, metodo: v.metodo, nota: v.nota || '', voci: {}, consegna: {} };
     for (const r of v.righe) {
       const voce = listino.find(x => x.id === r.voce);
+      const k = voce ? consegnaDi(voce) : '';
+      if (k && r.consegnato) bozza.consegna[k] = r.consegnato;
       const base = voce ? voce.nome : r.descrizione;
       const dett = r.descrizione.startsWith(base + ' – ') ? r.descrizione.slice(base.length + 3) : '';
       const prima = bozza.voci[r.voce];

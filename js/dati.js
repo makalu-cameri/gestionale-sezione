@@ -65,7 +65,7 @@ const COLONNE = {
   categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
   conti: ['id', 'nome', 'tipo', 'saldoIniziale'],
   registro: ['id', 'quando', 'chi', 'azione', 'tabella', 'rif', 'dettaglio'],
-  sede: ['id', 'visita', 'data', 'nome', 'voce', 'descrizione', 'categoria', 'importo', 'metodo', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
+  sede: ['id', 'visita', 'data', 'nome', 'voce', 'descrizione', 'categoria', 'importo', 'metodo', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'consegnato'],
   banca: ['id', 'data', 'valuta', 'importo', 'causale', 'descrizione', 'impronta', 'collegati', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   impostazioni: ['chiave', 'valore']
 };
@@ -95,10 +95,11 @@ const google = {
     const nomi = Object.keys(SCHEDE);
     const qs = nomi.map(t => 'ranges=' + encodeURIComponent(`${SCHEDE[t]}!A:${ultimaColonna(t)}`)).join('&');
     const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}/values:batchGet?${qs}&valueRenderOption=UNFORMATTED_VALUE`);
-    const out = {};
+    const out = {}, intestazioni = [];
     r.valueRanges.forEach((vr, i) => {
       const t = nomi[i], valori = vr.values || [];
       const intest = (valori[0] || []).map(String);
+      if (intest.length && intest.length < COLONNE[t].length && intest.every((c, j) => c === COLONNE[t][j])) intestazioni.push({ range: `${SCHEDE[t]}!A1`, values: [COLONNE[t]] });
       const elenco = [];
       if (righe[t]) righe[t].clear();
       for (let k = 1; k < valori.length; k++) {
@@ -118,6 +119,7 @@ const google = {
       }
       out[t] = elenco;
     });
+    if (intestazioni.length) await api('POST', `${SHEETS}/${encodeURIComponent(id)}/values:batchUpdate`, { valueInputOption: 'RAW', data: intestazioni });
     out.impostazioni = Object.fromEntries((out.impostazioni || []).map(x => [x.chiave, /^\d+$/.test(x.valore) ? Number(x.valore) : x.valore]));
     out.registro.sort((a, b) => b.quando.localeCompare(a.quando));
     return out;

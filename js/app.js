@@ -16,8 +16,8 @@ const $ = s => document.querySelector(s);
 
 const SCHEDE = [
   panoramica,
-  primaNota,
   sede,
+  primaNota,
   banca,
   prossima('soci', 'Soci e quote', 'Elenco soci dall\'esportazione della piattaforma di tesseramento e controllo delle quote.', [
     'Importazione del file soci scaricato dalla piattaforma CAI.',

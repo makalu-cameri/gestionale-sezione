@@ -226,6 +226,9 @@ dialog::backdrop{background:rgba(24,33,47,.38)}
 .seg button{border:0;background:#fff;padding:8px 14px;font-weight:600}
 .seg button+button{border-left:1px solid var(--line-strong)}
 .seg button[aria-pressed="true"]{background:var(--brand);color:#fff}
+.seg.sino button[data-val="si"][aria-pressed="true"]{background:var(--in);color:#fff}
+.seg.sino button[data-val="no"][aria-pressed="true"]{background:var(--out);color:#fff}
+.pillola.no{background:var(--out-soft);color:var(--out)}
 .voce-info{font-size:13px;background:var(--bg);border-radius:8px;padding:8px 10px;color:var(--muted)}
 .meta{font-size:12px;color:var(--muted)}
 .modulo .riga-bottoni{justify-content:space-between}

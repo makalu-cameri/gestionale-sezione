@@ -113,6 +113,12 @@ const LISTINO_INIZIALE = [
   { id: 'altro', nome: 'Altro', prezzo: 0, categoria: '' }
 ];
 
+export const CONSEGNA = {
+  bollino: { voce: v => ['ord', 'fam', 'jun', 'gio'].includes(v.id) || /rinnov/i.test(v.nome), titolo: 'Bollino consegnato', breve: 'bollino' },
+  tessera: { voce: v => v.id === 'nuova' || /nuova iscri/i.test(v.nome), titolo: 'Tessera consegnata', breve: 'tessera' }
+};
+export const consegnaDi = v => Object.keys(CONSEGNA).find(k => CONSEGNA[k].voce(v)) || '';
+
 export function listinoSede(db) {
   try { const l = JSON.parse(db.impostazioni.sedeListino || ''); if (Array.isArray(l)) return l; } catch (e) {  }
   return LISTINO_INIZIALE.map(v => ({ ...v, attiva: true }));
@@ -219,11 +225,12 @@ function sedeDiProva(caso) {
       const metodo = caso() < 0.55 ? 'POS' : caso() < 0.85 ? 'Contanti' : 'Bonifico';
       const p = caso();
       const voci = p < 0.45 ? [['ord']] : p < 0.6 ? [['ord'], ['ass1']] : p < 0.72 ? [['fam']] : p < 0.8 ? [['jun'], ['ass2']]
-        : p < 0.9 ? [['gita', 30 + 5 * Math.floor(caso() * 8), 'Rifugio Zamboni']] : [['dono', 20, '']];
+        : p < 0.9 ? [['gita', 30 + 5 * Math.floor(caso() * 8), 'Rifugio Zamboni']] : p < 0.95 ? [['nuova', 55]] : [['dono', 20, '']];
       for (const [id, imp, extra] of voci) {
         const v = L[id];
         out.push({ id: 's' + out.length, visita, data, nome, voce: id, descrizione: v.nome + (extra ? ' – ' + extra : ''), categoria: v.categoria,
-          importo: imp || v.prezzo, metodo, nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T21:30', eliminato: false });
+          importo: imp || v.prezzo, metodo, nota: '', inseritoDa: 'Sezione (prova)', inseritoIl: data + 'T21:30', eliminato: false,
+          consegnato: ['ord', 'fam', 'jun', 'nuova'].includes(id) ? (caso() < 0.8 ? 'si' : 'no') : '' });
       }
     }
   }
