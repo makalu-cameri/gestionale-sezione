@@ -136,6 +136,40 @@ const pulito = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 export const chiaveSocio = r => r.cognome ? `${pulito(r.cognome)}|${pulito(r.nome)}` : `?|${pulito(r.nome)}`;
 export const annoTessera = data => Number(data.slice(0, 4)) + (Number(data.slice(5, 7)) >= 11 ? 1 : 0);
 
+export const categoriaTesto = t => /junior/i.test(t) ? 'juniores' : /familiar/i.test(t) ? 'familiare' : /giovan/i.test(t) ? 'giovane' : /ordinar/i.test(t) ? 'ordinario' : '';
+export const pulitoNome = pulito;
+
+function giornoIso(x) {
+  if (typeof x === 'number' && x > 1000) return new Date(Date.UTC(1899, 11, 30) + Math.round(x) * 864e5).toISOString().slice(0, 10);
+  const t = String(x || '').trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  if (m) return m[0];
+  m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/.exec(t);
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+}
+
+export function righePiattaforma(righe, annoScelto) {
+  const norm = x => String(x ?? '').trim().toUpperCase().replace(/\s+/g, '_');
+  const h = righe.findIndex(r => r.map(norm).includes('COGNOME') && r.map(norm).includes('NOME'));
+  if (h < 0) return null;
+  const intest = righe[h].map(norm);
+  const val = (r, k) => { const j = intest.indexOf(k); return j < 0 ? '' : r[j] ?? ''; };
+  const testo = (r, k) => String(val(r, k)).trim();
+  const out = [];
+  for (const r of righe.slice(h + 1)) {
+    const cognome = testo(r, 'COGNOME'), nome = testo(r, 'NOME');
+    if (!cognome && !nome) continue;
+    const anno = Number(String(val(r, 'ANNO_ASSOCIAZIONE')).slice(0, 4)) || annoScelto;
+    const idCai = testo(r, 'ID').replace(/\.0$/, '');
+    out.push({
+      id: `${anno}-${idCai || pulito(cognome) + '-' + pulito(nome)}`, anno: String(anno), idCai, uuid: testo(r, 'UUID'), cognome, nome,
+      categoria: testo(r, 'CATEGORIA'), capoNucleo: testo(r, 'CAPO_NUCLEO_UUID'), annoPrima: String(val(r, 'ANNO_PRIMA_ASSOCIAZIONE')).slice(0, 4),
+      dataPagamento: giornoIso(val(r, 'DATA_PAGAMENTO')), dataRegistrazione: giornoIso(val(r, 'DATA_REGISTRAZIONE'))
+    });
+  }
+  return out;
+}
+
 export function quoteCentrale(db) {
   try { return JSON.parse(db.impostazioni.quoteCentrale || '{}') || {}; } catch (e) { return {}; }
 }

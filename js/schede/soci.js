@@ -1,5 +1,6 @@
-import { salva } from '../dati.js';
-import { euro, esc, dataIt, oggi, listinoSede, sedeAttive, CONSEGNA, consegnaDi, CATEGORIE_SOCIO, categoriaDi, nomeCompleto, chiaveSocio, annoTessera, quoteCentrale } from '../modello.js';
+import { salva, sostituisci } from '../dati.js';
+import { euro, esc, dataIt, oggi, listinoSede, sedeAttive, CONSEGNA, consegnaDi, CATEGORIE_SOCIO, categoriaDi, nomeCompleto, chiaveSocio, annoTessera, quoteCentrale, righePiattaforma, categoriaTesto, pulitoNome } from '../modello.js';
+import { leggiFoglio } from '../foglio.js';
 
 let anno = 0;
 let q = '';
@@ -51,9 +52,36 @@ function disegna(el, ctx) {
   const Q = quoteCentrale(db);
   const anni = new Set([annoTessera(oggi())]);
   sedeAttive(db).forEach(r => { if (voce[r.voce] && (categoriaDi(voce[r.voce]) || consegnaDi(voce[r.voce]))) anni.add(annoTessera(r.data)); });
+  (db.piattaforma || []).forEach(r => { if (Number(r.anno)) anni.add(Number(r.anno)); });
   const elencoAnni = [...anni].sort((a, b) => b - a);
   if (!anni.has(anno)) anno = annoTessera(oggi());
   const soci = elencoSoci(db, listino, anno);
+  const P = (db.piattaforma || []).filter(r => Number(r.anno) === anno);
+  const conPt = P.length > 0;
+  const perChiave = new Map();
+  P.forEach(r => { const k = chiaveSocio(r); perChiave.set(k, [...(perChiave.get(k) || []), r]); });
+  const usate = new Set();
+  for (const s of soci) {
+    let trovati = perChiave.get(s.chiave) || [];
+    if (!trovati.length && !s.cognome) { const n = pulitoNome(s.nome); trovati = P.filter(r => pulitoNome(r.nome + r.cognome) === n || pulitoNome(r.cognome + r.nome) === n); }
+    s.pt = trovati[0] || null;
+    s.problemi = [];
+    if (trovati.length > 1) s.problemi.push(`${trovati.length} soci con lo stesso nome in piattaforma`);
+    if (s.pt) {
+      trovati.forEach(r => usate.add(r.id));
+      const cp = categoriaTesto(s.pt.categoria);
+      if (cp && s.categoria && cp !== s.categoria) s.problemi.push(`in piattaforma è ${s.pt.categoria.toLowerCase()}`);
+      const nuovoPt = s.pt.annoPrima && s.pt.annoPrima === s.pt.anno;
+      if (s.pt.annoPrima && nuovoPt !== s.nuovo) s.problemi.push(nuovoPt ? 'in piattaforma è una nuova iscrizione' : 'in piattaforma è un rinnovo');
+    }
+  }
+  const soloPt = P.filter(r => !usate.has(r.id)).sort((a, b) => `${a.cognome} ${a.nome}`.localeCompare(`${b.cognome} ${b.nome}`));
+  const mancanti = conPt ? soci.filter(s => !s.pt).length : 0;
+  const discordi = soci.filter(s => s.problemi && s.problemi.length).length;
+  const caricato = P.reduce((u, r) => r.caricatoIl > u ? r.caricatoIl : u, '');
+  const perUuid = Object.fromEntries(P.map(r => [r.uuid, r]));
+  const bello = t => String(t || '').toLowerCase().replace(/(^|[\s'-])\p{L}/gu, x => x.toUpperCase());
+  const chiPt = r => esc(bello(`${r.cognome} ${r.nome}`));
   const perCat = Object.fromEntries(CATEGORIE_SOCIO.map(c => [c.id, 0]));
   soci.forEach(s => { if (s.categoria) perCat[s.categoria]++; });
   const daDare = k => soci.filter(s => s.consegna[k] === 'no').length;
@@ -64,8 +92,18 @@ function disegna(el, ctx) {
   }));
   dovuto = Math.round(dovuto * 100) / 100;
   const testo = q.trim().toLowerCase();
-  const visibili = soci.filter(s => (!testo || nomeCompleto(s).toLowerCase().includes(testo) || `${s.cognome} ${s.nome}`.toLowerCase().includes(testo))
-    && (!filtro || Object.values(s.consegna).includes('no')));
+  const cerca = s => !testo || nomeCompleto(s).toLowerCase().includes(testo) || `${s.cognome} ${s.nome}`.toLowerCase().includes(testo);
+  if (filtro === 'pt' && !conPt) filtro = '';
+  const visibili = soci.filter(s => cerca(s) && (!filtro || (filtro === 'cons' ? Object.values(s.consegna).includes('no') : !s.pt || s.problemi.length)));
+  const arancioni = !filtro || filtro === 'pt' ? soloPt.filter(cerca) : [];
+  const famiglia = r => {
+    if (!r) return '';
+    const capo = r.capoNucleo && r.capoNucleo !== r.uuid ? perUuid[r.capoNucleo] : null;
+    const membri = P.filter(x => x.capoNucleo === r.uuid && x.uuid !== r.uuid);
+    return [capo ? `Familiare di ${chiPt(capo)}` : '', membri.length ? `Familiari: ${membri.map(chiPt).join(', ')}` : ''].filter(Boolean).join(' · ');
+  };
+  const infoPt = r => `In piattaforma: ${esc(r.categoria.toLowerCase() || 'categoria non indicata')}${r.dataRegistrazione ? `, inserito il ${dataIt(r.dataRegistrazione)}` : ''}${r.dataPagamento ? `, pagamento del ${dataIt(r.dataPagamento)}` : ''}${r.idCai ? ` · ID ${esc(r.idCai)}` : ''}.`;
+  const segno = s => !conPt ? '' : s.pt ? `<span class="so-pt si" title="In piattaforma">✓</span>` : `<span class="so-pt no" title="Non ancora in piattaforma">✗</span>`;
   const nomeCat = id => (CATEGORIE_SOCIO.find(c => c.id === id) || {}).nome || 'Categoria da indicare';
   const pill = (s, k) => s.consegna[k] === 'si' ? `<span class="pillola ok">${CONSEGNA[k].breve} consegnat${k === 'tessera' ? 'a' : 'o'}</span>`
     : s.consegna[k] === 'no' ? `<span class="pillola no">${CONSEGNA[k].breve} da consegnare</span>`
@@ -77,6 +115,7 @@ function disegna(el, ctx) {
         ${s.righe.map(r => `<tr><td>${dataIt(r.data)}</td><td>${esc(r.descrizione)}${r.nota ? `<br><small class="muto">${esc(r.nota)}</small>` : ''}</td><td class="num">${euro(Number(r.importo) || 0)}</td><td>${esc(r.metodo)}</td></tr>`).join('')}
         <tr><td colspan="2"><b>Totale pagato</b></td><td class="num"><b>${euro(s.totale)}</b></td><td></td></tr>
       </table>
+      ${conPt ? `<p class="${s.pt ? 'muto' : 'warn-testo'}" style="margin:10px 0 0">${s.pt ? infoPt(s.pt) : 'Non ancora inserito nella piattaforma CAI.'}${s.problemi.length ? `<br><span class="warn-testo">Da controllare: ${s.problemi.map(esc).join('; ')}.</span>` : ''}${famiglia(s.pt) ? `<br>${famiglia(s.pt)}` : ''}</p>` : ''}
       <p class="muto" style="margin:10px 0">Assicurazioni attivate: ${assicurazioni(s).length ? assicurazioni(s).map(r => esc(r.descrizione)).join(', ') : 'nessuna oltre a quella base'}.
         ${s.cognome ? '' : '<br><span class="warn-testo">Nome e cognome sono scritti insieme: separali in Serata in sede (Modifica) per il controllo con la piattaforma.</span>'}</p>
       <div class="so-cons">${Object.keys(s.consegna).map(k => `<div class="campo"><span>${CONSEGNA[k].titolo}</span>
@@ -89,8 +128,11 @@ function disegna(el, ctx) {
       <label class="muto" for="soAnno">Tesseramento</label>
       <select id="soAnno">${elencoAnni.map(a => `<option value="${a}"${a === anno ? ' selected' : ''}>${a}</option>`).join('')}</select>
       <input type="search" id="soQ" placeholder="Cerca nome o cognome…" value="${esc(q)}" aria-label="Cerca socio">
-      <div class="seg" role="group" aria-label="Filtro"><button type="button" data-filtro="" aria-pressed="${!filtro}">Tutti</button><button type="button" data-filtro="cons" aria-pressed="${filtro === 'cons'}">Da consegnare</button></div>
+      <div class="seg" role="group" aria-label="Filtro"><button type="button" data-filtro="" aria-pressed="${!filtro}">Tutti</button><button type="button" data-filtro="cons" aria-pressed="${filtro === 'cons'}">Da consegnare</button>${conPt ? `<button type="button" data-filtro="pt" aria-pressed="${filtro === 'pt'}">Da controllare</button>` : ''}</div>
+      <label class="b b-pri so-carica">Carica file della piattaforma<input type="file" id="soFile" accept=".xls,.xlsx,.csv,.txt,.htm,.html" hidden></label>
     </div>
+    ${conPt ? `<div class="spiega${mancanti || soloPt.length || discordi ? ' warn' : ''}">Piattaforma CAI: file caricato il ${dataIt(caricato.slice(0, 10))} con ${P.length} soci ${anno}.
+      ${soci.length - mancanti} su ${soci.length} registrati sono in piattaforma${mancanti ? `, <b>${mancanti} non ancora</b>` : ''}.${soloPt.length ? ` <b>${soloPt.length} ${soloPt.length === 1 ? 'è' : 'sono'} in piattaforma ma non ${soloPt.length === 1 ? 'è registrato' : 'sono registrati'} qui</b> (righe arancioni).` : ''}${discordi ? ` <b>${discordi} con dati diversi</b> tra sede e piattaforma.` : ''}${!mancanti && !soloPt.length && !discordi ? ' Tutto corrisponde.' : ''}</div>` : `<div class="spiega">Carica il file scaricato dalla piattaforma CAI per controllare chi è già stato inserito. Il file viene letto solo in questo browser.</div>`}
     <div class="griglia g4">
       <div class="carta cifra"><span class="et">Soci ${anno}</span><span class="val num">${soci.length}</span><span class="nota">${soci.filter(s => s.nuovo).length} nuove iscrizioni</span></div>
       <div class="carta cifra"><span class="et">Per categoria</span><span class="so-cat-tot">${CATEGORIE_SOCIO.filter(c => c.id !== 'juniores' || perCat.juniores).map(c => `<span class="cat-${c.id}">${perCat[c.id]} ${perCat[c.id] === 1 ? c.nome.toLowerCase() : c.plurale}</span>`).join('')}</span></div>
@@ -98,22 +140,48 @@ function disegna(el, ctx) {
       <div class="carta cifra"><span class="et">Alla Sede centrale</span><span class="val num">${euro(dovuto)}</span><span class="nota">${senzaQuota ? `${senzaQuota} voci senza quota: compila Amministrazione › Quote Sede centrale` : 'calcolato dalle Quote Sede centrale'}</span></div>
     </div>
     <div class="carta" style="padding:4px 0">
-      ${visibili.length ? `<div class="so-elenco">${visibili.map(s => `<div class="so-blocco${s.chiave === aperto ? ' aperto' : ''}">
-        <button type="button" class="so-riga" data-apri="${esc(s.chiave)}" aria-expanded="${s.chiave === aperto}">
-          <span class="so-chi"><b>${esc(s.cognome ? `${s.cognome} ${s.nome}` : s.nome)}</b><small><span class="cat-${s.categoria || 'nessuna'}">${nomeCat(s.categoria)}</span> · ${s.nuovo ? 'nuova iscrizione' : 'rinnovo'} del ${dataIt(s.data)}</small></span>
-          <span class="so-stato">${Object.keys(s.consegna).map(k => pill(s, k)).join('')}</span>
+      ${visibili.length || arancioni.length ? `<div class="so-elenco">${visibili.map(s => `<div class="so-blocco${s.chiave === aperto ? ' aperto' : ''}">
+        <button type="button" class="so-riga${conPt ? ' con-pt' : ''}" data-apri="${esc(s.chiave)}" aria-expanded="${s.chiave === aperto}">
+          ${segno(s)}<span class="so-chi"><b>${esc(s.cognome ? `${s.cognome} ${s.nome}` : s.nome)}</b><small><span class="cat-${s.categoria || 'nessuna'}">${nomeCat(s.categoria)}</span> · ${s.nuovo ? 'nuova iscrizione' : 'rinnovo'} del ${dataIt(s.data)}</small></span>
+          <span class="so-stato">${s.problemi && s.problemi.length ? '<span class="pillola warn">da controllare</span>' : ''}${Object.keys(s.consegna).map(k => pill(s, k)).join('')}</span>
         </button>
         ${s.chiave === aperto ? dettaglio(s) : ''}
+      </div>`).join('')}${arancioni.map(r => `<div class="so-blocco arancio${'pt:' + r.id === aperto ? ' aperto' : ''}">
+        <button type="button" class="so-riga con-pt" data-apri="${esc('pt:' + r.id)}" aria-expanded="${'pt:' + r.id === aperto}">
+          <span class="so-pt pt" title="Solo in piattaforma">!</span><span class="so-chi"><b>${chiPt(r)}</b><small><span class="cat-${categoriaTesto(r.categoria) || 'nessuna'}">${esc(bello(r.categoria) || 'Categoria non indicata')}</span> · in piattaforma dal ${r.dataRegistrazione ? dataIt(r.dataRegistrazione) : '–'}</small></span>
+          <span class="so-stato"><span class="pillola warn">non registrato qui</span></span>
+        </button>
+        ${'pt:' + r.id === aperto ? `<div class="so-dett"><p class="muto" style="margin:4px 0">${infoPt(r)}${famiglia(r) ? `<br>${famiglia(r)}` : ''}</p>
+          <p class="warn-testo" style="margin:4px 0 0">È nella piattaforma CAI ma non risulta nessun pagamento registrato nel gestionale. Se ha pagato in sede, registralo in Serata in sede alla data giusta (con nome e cognome uguali alla piattaforma); se ha pagato con bonifico lo collegheremo dalla Banca.</p></div>` : ''}
       </div>`).join('')}</div>`
-      : `<div class="vuoto">${soci.length ? 'Nessun socio con questi filtri.' : `Nessun rinnovo o nuova iscrizione registrato per il ${anno}. I soci compaiono qui quando li registri in Serata in sede.`}</div>`}
+      : `<div class="vuoto">${soci.length || soloPt.length ? 'Nessun socio con questi filtri.' : `Nessun rinnovo o nuova iscrizione registrato per il ${anno}. I soci compaiono qui quando li registri in Serata in sede.`}</div>`}
     </div>
-    <p class="muto" style="margin:0">Il tesseramento di un anno comprende i rinnovi fatti da novembre dell'anno prima. Le quote pagate con bonifico in banca e il controllo con la piattaforma CAI arriveranno nei prossimi passi.</p>
+    <p class="muto" style="margin:0">Il tesseramento di un anno comprende i rinnovi fatti da novembre dell'anno prima. Le quote pagate con bonifico in banca arriveranno in un prossimo passo.</p>
   </div>`;
 
   el.querySelector('#soAnno').onchange = e => { anno = Number(e.target.value); aperto = ''; disegna(el, ctx); };
-  const cerca = el.querySelector('#soQ');
-  cerca.oninput = () => { q = cerca.value; const pos = cerca.selectionStart; disegna(el, ctx); const c = el.querySelector('#soQ'); c.focus(); c.setSelectionRange(pos, pos); };
+  const campo = el.querySelector('#soQ');
+  campo.oninput = () => { q = campo.value; const pos = campo.selectionStart; disegna(el, ctx); const c = el.querySelector('#soQ'); c.focus(); c.setSelectionRange(pos, pos); };
   el.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { filtro = b.dataset.filtro; disegna(el, ctx); });
+  el.querySelector('#soFile').onchange = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const righe = righePiattaforma(await leggiFoglio(f), anno);
+      if (!righe) { ctx.avviso('Nel file non trovo le colonne COGNOME e NOME: è il file scaricato dalla piattaforma?'); return; }
+      if (!righe.length) { ctx.avviso('Il file non contiene soci.'); return; }
+      const ora = new Date().toISOString();
+      const anniFile = [...new Set(righe.map(r => r.anno))];
+      const tenute = (db.piattaforma || []).filter(r => !anniFile.includes(String(r.anno)));
+      sostituisci('piattaforma', [...tenute, ...righe.map(r => ({ ...r, caricatoIl: ora }))], ctx.utente.nome, `File piattaforma "${f.name}": ${righe.length} soci ${anniFile.join(', ')}`);
+      anno = Number(anniFile.sort().pop()) || anno;
+      filtro = ''; aperto = '';
+      ctx.avviso(`Caricati ${righe.length} soci ${anniFile.join(', ')} dalla piattaforma.`);
+      disegna(el, ctx);
+    } catch (err) {
+      ctx.avviso('Non riesco a leggere il file: ' + err.message);
+    }
+  };
   el.querySelectorAll('[data-apri]').forEach(b => b.onclick = () => { aperto = aperto === b.dataset.apri ? '' : b.dataset.apri; disegna(el, ctx); });
   el.querySelectorAll('[data-cons]').forEach(b => b.onclick = () => {
     const s = soci.find(x => x.chiave === b.dataset.socio), k = b.dataset.cons, val = b.dataset.val;

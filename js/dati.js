@@ -1,8 +1,8 @@
 import { datiDiProva, configurazioneIniziale, nuovoId } from './modello.js';
 import { api, foglioId } from './google.js';
 
-const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca'];
-export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], impostazioni: {} };
+const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma'];
+export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], impostazioni: {} };
 
 let magazzino = null;
 export let modalita = 'prova';
@@ -59,7 +59,7 @@ const prova = {
 };
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
-const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', impostazioni: 'Impostazioni' };
+const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', piattaforma: 'Piattaforma', impostazioni: 'Impostazioni' };
 const COLONNE = {
   movimenti: ['id', 'data', 'descrizione', 'importo', 'tipo', 'categoria', 'conto', 'contoDest', 'documento', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
@@ -67,6 +67,7 @@ const COLONNE = {
   registro: ['id', 'quando', 'chi', 'azione', 'tabella', 'rif', 'dettaglio'],
   sede: ['id', 'visita', 'data', 'nome', 'voce', 'descrizione', 'categoria', 'importo', 'metodo', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'consegnato', 'cognome'],
   banca: ['id', 'data', 'valuta', 'importo', 'causale', 'descrizione', 'impronta', 'collegati', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
+  piattaforma: ['id', 'anno', 'idCai', 'uuid', 'cognome', 'nome', 'categoria', 'capoNucleo', 'annoPrima', 'dataPagamento', 'dataRegistrazione', 'caricatoIl'],
   impostazioni: ['chiave', 'valore']
 };
 const NUMERI = new Set(['importo', 'saldoIniziale']);
@@ -76,7 +77,7 @@ const ultimaColonna = t => lettera(COLONNE[t].length - 1);
 const cella = v => v === undefined || v === null ? '' : v;
 const rigaDi = (t, r) => COLONNE[t].map(c => cella(r[c]));
 
-const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map() };
+const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map(), piattaforma: new Map() };
 
 async function assicuraSchede(id) {
   const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}?fields=sheets.properties.title`);
@@ -130,6 +131,14 @@ const google = {
     if (op.tipo === 'impostazioni') {
       const valori = [COLONNE.impostazioni, ...Object.entries(op.valori).map(([k, v]) => [k, String(v)])];
       await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`Impostazioni!A1:B${valori.length}`)}?valueInputOption=RAW`, { values: valori });
+      return;
+    }
+    if (op.tipo === 'sostituisci') {
+      const t = op.tabella, scheda = SCHEDE[t];
+      await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A2:${ultimaColonna(t)}`)}:clear`, {});
+      righe[t].clear();
+      if (op.record.length) await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A2:${ultimaColonna(t)}${op.record.length + 1}`)}?valueInputOption=RAW`, { values: op.record.map(r => rigaDi(t, r)) });
+      op.record.forEach((r, i) => righe[t].set(r.id, i + 2));
       return;
     }
     if (op.tipo === 'svuotaRegistro') {
@@ -316,6 +325,13 @@ function annota(chi, azione, tabella, rif, dettaglio) {
   const voce = { id: nuovoId('r'), quando: new Date().toISOString(), chi: chi || chiAttuale, azione, tabella, rif, dettaglio };
   db.registro.unshift(voce);
   accoda({ tipo: 'salva', tabella: 'registro', record: voce });
+}
+
+export function sostituisci(tabella, record, chi, descrizione) {
+  db[tabella] = record;
+  accoda({ tipo: 'sostituisci', tabella, record: record.map(r => ({ ...r })) });
+  annota(chi, 'importazione', tabella, '', descrizione || '');
+  return Promise.resolve();
 }
 
 export function svuotaRegistro() {
