@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { attivi, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore } from '../modello.js';
+import { attivi, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore, tipoContributo } from '../modello.js';
 import { origine } from '../origine.js';
 
 const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '', origine: '' };
@@ -7,29 +7,33 @@ let f = { ...VUOTO };
 let ord = 'data', verso = -1;
 let righe = [];
 let ridimensiona = null;
-const oggiQui = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const fuoriBilancio = (m, cat) => m.tipo !== 'G' && !cat[m.categoria]?.voce;
 const giorno = m => String(m.data || '');
-const ORIGINI = { sed: 'Serata in sede' };
+const ORIGINI = { sed: 'Serata in sede', pal: 'Palestra', cnt: 'Cassa', bnk: 'Banca', rim: 'Spese' };
+const PAGINE = { sede: 'Serata in sede', palestra: 'Palestra', spese: 'Spese', contributi: 'Contributi' };
+
+function paginaDi(db, m) {
+  const o = origine(db, m);
+  if (o && o.soloLettura) return o.pagina;
+  if (m.tipo === 'U') return 'spese';
+  if (m.tipo === 'E' && tipoContributo(db, m)) return 'contributi';
+  return '';
+}
 
 export default {
   id: 'prima-nota',
   titolo: 'Movimenti',
   piena: true,
-  disegna(el, ctx, azioni) {
+  disegna(el, ctx) {
     const { db } = ctx;
     if (ctx.filtro) { f = { ...VUOTO, ...ctx.filtro }; ctx.filtro = null; }
-
-    if (ctx.puo('scrivi')) {
-      azioni.innerHTML = '<button class="b b-pri" id="nuovo" type="button">+ Nuovo movimento</button>';
-      azioni.querySelector('#nuovo').onclick = () => apri(ctx, null);
-    }
 
     const opzCat = db.categorie.filter(c => c.attiva !== false || f.categoria === c.id)
       .sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome))
       .map(c => `<option value="${esc(c.id)}">${c.tipo === 'E' ? '+ ' : '− '}${esc(c.nome)}</option>`).join('');
 
     el.innerHTML = `
+      <p class="muto" style="margin:0 0 10px;font-size:13px">Registro da consultare: ogni movimento si modifica nella sua pagina.</p>
       <div class="filtri">
         <input type="search" id="q" placeholder="Cerca descrizione, documento, nota…" aria-label="Cerca">
         <select id="fTipo" aria-label="Tipo"><option value="">Tutti i tipi</option><option value="E">Entrate</option><option value="U">Uscite</option><option value="G">Giroconti</option></select>
@@ -88,7 +92,8 @@ export default {
     $('#scorri').onscroll = () => disegnaRighe(el, ctx, false);
     $('#finestraRighe').onclick = e => {
       const r = e.target.closest('.riga'); if (!r) return;
-      apri(ctx, db.movimenti.find(m => m.id === r.dataset.id));
+      const m = db.movimenti.find(x => x.id === r.dataset.id);
+      if (m) apri(ctx, m);
     };
     if (ridimensiona) window.removeEventListener('resize', ridimensiona);
     const suResize = () => {
@@ -173,19 +178,58 @@ function disegnaRighe(el, ctx, daCapo) {
 
 function apri(ctx, m) {
   const { db } = ctx;
-  const nuovo = !m;
-  const mov = m ? { ...m } : { tipo: 'U', data: oggiQui().startsWith(String(ctx.anno)) ? oggiQui() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', conto: db.conti[0]?.id || '', contoDest: '', documento: '', nota: '' };
   const o = origine(db, m);
-  const puoModificare = (nuovo ? ctx.puo('scrivi') : ctx.puo('modifica', m)) && !(o && o.soloLettura);
-  const dis = puoModificare ? '' : 'disabled';
+  const dest = paginaDi(db, m);
+  if (dest || !ctx.puo('modifica', m) || (o && o.soloLettura)) leggi(ctx, m, dest);
+  else modifica(ctx, m, o);
+}
+
+function leggi(ctx, m, dest) {
+  const { db } = ctx;
+  const g = m.tipo === 'G';
+  const cat = db.categorie.find(c => c.id === m.categoria);
+  const conto = id => db.conti.find(c => c.id === id)?.nome || '';
+  const doc = m.documento || m.allegato
+    ? `${esc(m.documento || 'Allegato')}${m.allegato ? ` · <button type="button" class="link" data-allegato="${esc(m.allegato)}" data-titolo="${esc(m.descrizione || 'Documento')}">apri</button>` : ''}`
+    : m.tipo === 'U' ? '<span class="pillola warn">manca</span>' : '';
+  const righe = [
+    ['Data', esc(dataIt(giorno(m)))],
+    ['Importo', `<b class="num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${g ? '↔ ' + euro(m.importo) : euro(valore(m))}</b>`],
+    ['Categoria', g ? 'Giroconto' : esc(cat?.nome || 'Senza categoria')],
+    ['Conto', esc(g ? `${conto(m.conto)} → ${conto(m.contoDest)}` : conto(m.conto))],
+    ['Bilancio', g ? 'Non entra' : cat?.voce ? `${esc(cat.voce)} · ${esc(nomeVoce(cat.voce))}` : '<span class="pillola warn">fuori</span>'],
+    doc ? ['Documento', doc] : null
+  ].filter(Boolean);
+
+  ctx.apriFinestra(`
+    <div class="modulo">
+      <h2>${esc(m.descrizione || 'Movimento')}</h2>
+      <ul class="elenco">${righe.map(([t, v]) => `<li><span class="muto">${t}</span><span>${v}</span></li>`).join('')}</ul>
+      ${m.nota ? `<div class="voce-info">${esc(m.nota)}</div>` : ''}
+      <div class="meta">Inserito da ${esc(m.inseritoDa || '?')}${m.modificatoDa ? ` · ultima modifica di ${esc(m.modificatoDa)}` : ''}</div>
+      <div class="riga-bottoni">
+        <span></span>
+        <span class="riga-bottoni"><button type="button" class="b" id="mChiudi">Chiudi</button>${dest ? `<button type="button" class="b b-pri" id="mApri">Apri in ${esc(PAGINE[dest] || dest)}</button>` : ''}</span>
+      </div>
+    </div>`, fin => {
+    fin.querySelector('#mChiudi').onclick = ctx.chiudiFinestra;
+    const a = fin.querySelector('#mApri');
+    if (a) { a.onclick = () => { ctx.chiudiFinestra(); ctx.vai(dest); }; setTimeout(() => a.focus(), 30); }
+  });
+}
+
+function modifica(ctx, m, o) {
+  const { db } = ctx;
+  const mov = { ...m };
   const fissi = !!(o && o.fissi);
-  const fis = fissi ? 'disabled' : dis;
-  const eliminabile = !nuovo && ctx.puo('elimina') && !(o && o.eliminabile === false);
+  const fis = fissi ? 'disabled' : '';
+  const eliminabile = ctx.puo('elimina') && !(o && o.eliminabile === false);
   const opzConti = sel => db.conti.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
 
   ctx.apriFinestra(`
     <form class="modulo" id="modMov" novalidate>
-      <h2>${nuovo ? 'Nuovo movimento' : puoModificare ? 'Modifica movimento' : 'Movimento'}</h2>
+      <h2>Modifica movimento</h2>
+      <div class="spiega">Questo movimento non ha una pagina sua: lo correggi qui.</div>
       ${o ? `<div class="voce-info">${o.testo} <button type="button" class="link" id="mVai">Apri ${esc(o.nome)}</button></div>` : ''}
       <div class="seg" role="group" aria-label="Tipo">
         <button type="button" data-t="E" ${fis}>Entrata</button><button type="button" data-t="U" ${fis}>Uscita</button><button type="button" data-t="G" ${fis}>Giroconto</button>
@@ -194,21 +238,21 @@ function apri(ctx, m) {
         <label class="campo">Data<input type="date" id="mData" value="${esc(mov.data)}" ${fis} required></label>
         <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="mImp" value="${mov.importo === '' ? '' : esc(String(mov.importo).replace('.', ','))}" placeholder="0,00" ${fis} required></label>
       </div>
-      <label class="campo">Descrizione<input type="text" id="mDes" value="${esc(mov.descrizione)}" ${dis} required maxlength="200"></label>
+      <label class="campo">Descrizione<input type="text" id="mDes" value="${esc(mov.descrizione)}" required maxlength="200"></label>
       <div class="due">
-        <label class="campo" id="lCat">Categoria<select id="mCat" ${dis}></select></label>
+        <label class="campo" id="lCat">Categoria<select id="mCat"></select></label>
         <label class="campo"><span id="lConto">Conto</span><select id="mConto" ${fis}>${opzConti(mov.conto)}</select></label>
       </div>
       <label class="campo" id="lDest" hidden>Verso il conto<select id="mDest" ${fis}>${opzConti(mov.contoDest || 'banca')}</select></label>
       <div class="voce-info" id="mVoce"></div>
-      <label class="campo">Documento (n. fattura o scontrino)<input type="text" id="mDoc" value="${esc(mov.documento)}" placeholder="Es. Fattura 12/2026" ${dis} maxlength="120"></label>
-      <label class="campo">Nota<textarea id="mNota" rows="2" ${dis} maxlength="500">${esc(mov.nota)}</textarea></label>
-      ${nuovo ? '' : `<div class="meta">Inserito da ${esc(m.inseritoDa || '?')}${m.modificatoDa ? ` · ultima modifica di ${esc(m.modificatoDa)}` : ''}</div>`}
+      <label class="campo">Documento (n. fattura o scontrino)<input type="text" id="mDoc" value="${esc(mov.documento)}" placeholder="Es. Fattura 12/2026" maxlength="120"></label>
+      <label class="campo">Nota<textarea id="mNota" rows="2" maxlength="500">${esc(mov.nota)}</textarea></label>
+      <div class="meta">Inserito da ${esc(m.inseritoDa || '?')}${m.modificatoDa ? ` · ultima modifica di ${esc(m.modificatoDa)}` : ''}</div>
       <div class="err" id="mErr" role="alert"></div>
       <div class="riga-bottoni">
         <span>${eliminabile ? '<button type="button" class="b b-peri" id="mElimina">Elimina</button>' : ''}</span>
-        <span class="riga-bottoni"><button type="button" class="b" id="mAnnulla">${puoModificare ? 'Annulla' : 'Chiudi'}</button>
-        ${puoModificare ? '<button type="submit" class="b b-pri">Salva</button>' : ''}</span>
+        <span class="riga-bottoni"><button type="button" class="b" id="mAnnulla">Annulla</button>
+        <button type="submit" class="b b-pri">Salva</button></span>
       </div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
@@ -238,7 +282,7 @@ function apri(ctx, m) {
     const vai = $('#mVai');
     if (vai) vai.onclick = () => { ctx.chiudiFinestra(); ctx.vai(o.pagina); };
     aggiornaTipo();
-    if (puoModificare) setTimeout(() => (nuovo ? $('#mImp') : $('#mDes')).focus(), 30);
+    setTimeout(() => $('#mDes').focus(), 30);
 
     const el = $('#mElimina');
     if (el) el.onclick = () => {
@@ -267,15 +311,12 @@ function apri(ctx, m) {
         ...mov, tipo, data, importo, descrizione: descr,
         categoria: tipo === 'G' ? '' : $('#mCat').value,
         conto, contoDest,
-        documento: $('#mDoc').value.trim(), nota: $('#mNota').value.trim(), eliminato: false
+        documento: $('#mDoc').value.trim(), nota: $('#mNota').value.trim(), eliminato: false,
+        modificatoDa: ctx.utente.nome, modificatoIl: new Date().toISOString()
       };
-      if (nuovo) { rec.inseritoDa = ctx.utente.nome; rec.inseritoIl = new Date().toISOString(); }
-      else { rec.modificatoDa = ctx.utente.nome; rec.modificatoIl = new Date().toISOString(); }
-
       salva('movimenti', rec, ctx.utente.nome, `${descr} ${euro(importo)}`).catch(er => ctx.avviso('Salvataggio non riuscito: ' + er.message));
       ctx.chiudiFinestra();
-      if (!data.startsWith(String(ctx.anno))) ctx.avviso(`Salvato nell'esercizio ${data.slice(0, 4)}.`);
-      else ctx.avviso(nuovo ? 'Movimento inserito.' : 'Modifica salvata.');
+      ctx.avviso(data.startsWith(String(ctx.anno)) ? 'Modifica salvata.' : `Salvato nell'esercizio ${data.slice(0, 4)}.`);
       ctx.disegnaAnni?.();
       ctx.ridisegna();
     };

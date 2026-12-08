@@ -258,7 +258,7 @@ function dettaglio(ctx, c) {
           : '<div class="voce-info">Totale scritto a mano, senza il dettaglio dei tagli.</div>'}
       </div>
       ${c.nota ? `<div class="campo">Nota<div class="voce-info ca-nota">${esc(c.nota)}</div></div>` : ''}
-      ${vivo ? `<div class="voce-info">La differenza è stata registrata come ${vivo.tipo === 'E' ? 'entrata' : 'uscita'} di <b>${euro(Number(vivo.importo))}</b> (${esc(vivo.descrizione)}). La trovi in Movimenti${vivo.categoria ? '' : ', ancora senza categoria: sceglila tu'}.</div>` : ''}
+      ${vivo ? `<div class="voce-info">La differenza è stata registrata come ${vivo.tipo === 'E' ? 'entrata' : 'uscita'} di <b>${euro(Number(vivo.importo))}</b> (${esc(vivo.descrizione)}). La trovi in ${vivo.tipo === 'E' ? 'Movimenti' : 'Spese'}${vivo.categoria ? '' : ', ancora senza categoria: sceglila tu'}.</div>` : ''}
       ${puoRegistrare ? `<div class="spiega warn">Prima cerca l'errore: uno scontrino non registrato, un incasso dimenticato, un importo o una data sbagliati. Se proprio non lo trovi, puoi registrare la differenza: il gestionale crea un'${verso} di <b>${euro(Math.abs(dOra))}</b> senza categoria, così i conti tornano con i contanti veri. Non corregge l'errore: lo rende solo visibile nel bilancio.</div>` : ''}
       <div class="meta">Inserita da ${esc(c.inseritoDa || '?')}${c.inseritoIl ? ` il ${dataIt(String(c.inseritoIl).slice(0, 10))}` : ''}</div>
       <div class="riga-bottoni">
@@ -287,7 +287,7 @@ function dettaglio(ctx, c) {
         inseritoDa: chi, inseritoIl: adesso, eliminato: false }, chi, `Differenza di cassa ${cassa.nome} del ${dataIt(c.data)}: ${conSegno(dOra)}`);
       salva('conte', { ...c, movimento: id }, chi, `Conta ${cassa.nome} del ${dataIt(c.data)}: differenza registrata`);
       ctx.chiudiFinestra();
-      ctx.avviso(`Differenza registrata come ${verso}: la trovi in Movimenti, senza categoria.${String(c.data).startsWith(String(ctx.anno)) ? '' : ` È nell'esercizio ${String(c.data).slice(0, 4)}.`}`);
+      ctx.avviso(`Differenza registrata come ${verso}: la trovi in ${dOra > 0 ? 'Movimenti' : 'Spese'}, senza categoria.${String(c.data).startsWith(String(ctx.anno)) ? '' : ` È nell'esercizio ${String(c.data).slice(0, 4)}.`}`);
       ctx.disegnaAnni?.();
       ctx.ridisegna();
     };

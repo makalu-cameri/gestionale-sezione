@@ -77,7 +77,7 @@ export default {
           </button>`).join('')}`).join('')
         : `<div class="vuoto">${uscite.length ? 'Nessuna spesa con questi filtri.' : `Nessuna spesa registrata nel ${anno}.`}</div>`}
       </div>
-      <p class="muto" style="margin:0">Le uscite create da Banca o da Movimenti compaiono qui. Ogni spesa la trovi anche in Movimenti, il registro completo.</p>
+      <p class="muto" style="margin:0">Le uscite create da Banca compaiono qui. Ogni spesa la trovi anche in Movimenti, il registro da consultare.</p>
     </div>`;
 
     const campo = el.querySelector('#spQ');
