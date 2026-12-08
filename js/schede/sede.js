@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -63,7 +63,11 @@ export default {
 function disegna(el, ctx) {
   seguiOggi();
   const { db } = ctx;
-  const listino = listinoSede(db);
+  const annoListino = annoTessera(giorno);
+  const tutte = vociSedeTutte(db);
+  const delAnno = listinoSede(db, annoListino);
+  const listino = [...delAnno, ...tutte.filter(v => bozza.voci[v.id] && !delAnno.some(x => x.id === v.id))];
+  const vociNote = [...listino, ...tutte.filter(v => !listino.some(x => x.id === v.id))];
   const attive = listino.filter(v => v.attiva !== false || bozza.voci[v.id]);
   const delGiorno = sedeAttive(db).filter(r => r.data === giorno);
   const visite = [];
@@ -85,7 +89,7 @@ function disegna(el, ctx) {
   const senzaTessera = daConsegnare.includes('tessera') && daConsegnare.includes('bollino') && bozza.consegna.tessera === 'no';
   if (senzaTessera) bozza.consegna.bollino = 'no';
   const pillConsegna = v => Object.keys(CONSEGNA).map(k => {
-    const r = consegneCoerenti(v.righe, listino).find(x => { const voce = listino.find(l => l.id === x.voce); return voce && consegnaDi(voce) === k; });
+    const r = consegneCoerenti(v.righe, vociNote).find(x => { const voce = vociNote.find(l => l.id === x.voce); return voce && consegnaDi(voce) === k; });
     if (!r) return '';
     return r.consegnato === 'si' ? `<span class="pillola ok">${CONSEGNA[k].breve} ${k === 'tessera' ? 'consegnata' : 'consegnato'}</span>` : r.consegnato === 'no' ? `<span class="pillola no">${CONSEGNA[k].breve} da consegnare</span>` : '';
   }).join('');
@@ -140,6 +144,7 @@ function disegna(el, ctx) {
         ${bozza.visita && !bozza.cognome ?'<div class="spiega warn" style="margin-bottom:10px">Registrazione fatta con nome e cognome insieme: separali nei due campi.</div>' : ''}
         <div class="campo"><span>Cosa fa</span>
           <div class="sede-voci">${attive.map(v => `<button type="button" class="chip" data-voce="${esc(v.id)}" aria-pressed="${!!bozza.voci[v.id]}">${esc(v.nome)}${v.prezzo ? ` <small>${euro(v.prezzo)}</small>` : ''}</button>`).join('')}</div>
+          <small class="muto">Listino del tesseramento ${annoListino}</small>
         </div>
         ${Object.keys(bozza.voci).length ? `<div class="sede-righe">${listino.filter(v => bozza.voci[v.id]).map(riga).join('')}</div>` : ''}
         ${daConsegnare.map(k => `<div class="campo"><span>${CONSEGNA[k].titolo}</span>
@@ -267,7 +272,7 @@ function disegna(el, ctx) {
     const v = visite.find(x => x.visita === b.dataset.modifica);
     bozza = { visita: v.visita, data: giorno, nome: v.soloNome, cognome: v.cognome, metodo: METODI_SEDE.includes(v.metodo) ? v.metodo : '', nota: v.nota || '', voci: {}, consegna: {} };
     for (const r of v.righe) {
-      const voce = listino.find(x => x.id === r.voce);
+      const voce = vociNote.find(x => x.id === r.voce);
       const k = voce ? consegnaDi(voce) : '';
       if (k && r.consegnato) bozza.consegna[k] = r.consegnato;
       const base = voce ? voce.nome : r.descrizione;

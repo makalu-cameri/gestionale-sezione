@@ -1,5 +1,5 @@
 import { salva, sostituisci } from '../dati.js';
-import { euro, esc, dataIt, oggi, listinoSede, sedeAttive, CONSEGNA, consegnaDi, consegneCoerenti, CATEGORIE_SOCIO, categoriaDi, nomeCompleto, chiaveSocio, annoTessera, quoteCentrale, righePiattaforma, categoriaTesto, pulitoNome } from '../modello.js';
+import { euro, esc, dataIt, oggi, listinoSede, vociSedeTutte, sedeAttive, CONSEGNA, consegnaDi, consegneCoerenti, CATEGORIE_SOCIO, categoriaDi, nomeCompleto, chiaveSocio, annoTessera, quoteCentrale, righePiattaforma, categoriaTesto, pulitoNome } from '../modello.js';
 import { leggiFoglio } from '../foglio.js';
 
 let anno = 0;
@@ -76,15 +76,16 @@ function elencoSoci(db, listino, a) {
 
 function disegna(el, ctx) {
   const { db } = ctx;
-  const listino = listinoSede(db);
-  const voce = Object.fromEntries(listino.map(v => [v.id, v]));
+  const tutte = Object.fromEntries(vociSedeTutte(db).map(v => [v.id, v]));
   const anni = new Set([annoTessera(oggi())]);
-  sedeAttive(db).forEach(r => { if (voce[r.voce] && (categoriaDi(voce[r.voce]) || consegnaDi(voce[r.voce]))) anni.add(annoTessera(r.data)); });
+  sedeAttive(db).forEach(r => { if (tutte[r.voce] && (categoriaDi(tutte[r.voce]) || consegnaDi(tutte[r.voce]))) anni.add(annoTessera(r.data)); });
   (db.piattaforma || []).forEach(r => { if (Number(r.anno)) anni.add(Number(r.anno)); });
   const elencoAnni = [...anni].sort((a, b) => b - a);
   if (!anni.has(anno)) anno = annoTessera(oggi());
+  const listino = listinoSede(db, anno);
+  const voce = { ...tutte, ...Object.fromEntries(listino.map(v => [v.id, v])) };
   const Q = quoteCentrale(db, anno);
-  const soci = elencoSoci(db, listino, anno);
+  const soci = elencoSoci(db, Object.values(voce), anno);
   const P = (db.piattaforma || []).filter(r => Number(r.anno) === anno);
   const conPt = P.length > 0;
   const perChiave = new Map();
@@ -189,7 +190,7 @@ function disegna(el, ctx) {
       <div class="carta cifra"><span class="et">Soci ${anno}</span><span class="val num">${soci.length}</span><span class="nota">${soci.filter(s => s.nuovo).length} nuove iscrizioni</span></div>
       <div class="carta cifra"><span class="et">Per categoria</span><span class="so-cat-tot">${CATEGORIE_SOCIO.filter(c => c.id !== 'juniores' || perCat.juniores).map(c => `<span class="cat-${c.id}">${perCat[c.id]} ${perCat[c.id] === 1 ? c.nome.toLowerCase() : c.plurale}</span>`).join('')}</span></div>
       <div class="carta cifra"><span class="et">Da consegnare</span><span class="val num ${daDare('bollino') + daDare('tessera') ? 'u' : 'e'}">${daDare('bollino') + daDare('tessera')}</span><span class="nota">${daDare('bollino')} bollini · ${daDare('tessera')} tessere</span></div>
-      <div class="carta cifra"><span class="et">Alla Sede centrale</span><span class="val num">${euro(dovuto)}</span><span class="nota">${senzaQuota ? `${senzaQuota} voci senza quota: compila Amministrazione › Quote Sede centrale` : 'calcolato dalle Quote Sede centrale'}</span></div>
+      <div class="carta cifra"><span class="et">Alla Sede centrale</span><span class="val num">${euro(dovuto)}</span><span class="nota">${senzaQuota ? `${senzaQuota} voci senza quota: compila Amministrazione › Quote e listino` : 'calcolato da Amministrazione › Quote e listino'}</span></div>
     </div>
     <div class="carta" style="padding:4px 0" id="soLista">${lista()}</div>
     <p class="muto" style="margin:0">Il tesseramento di un anno comprende le iscrizioni e i rinnovi fatti dal 1° novembre dell'anno prima. Le quote pagate con bonifico in banca arriveranno in un prossimo passo.</p>

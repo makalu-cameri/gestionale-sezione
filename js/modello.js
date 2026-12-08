@@ -138,12 +138,34 @@ export const consegnaDi = v => Object.keys(CONSEGNA).find(k => CONSEGNA[k].voce(
 export const PREZZO_NUOVA = 6;
 export const nuovaIscrizione = v => !!v && CONSEGNA.tessera.voce(v);
 
-export function listinoSede(db) {
-  let l = null;
-  try { l = JSON.parse(db.impostazioni.sedeListino || ''); } catch (e) {  }
+export function listiniSedeAnni(db) {
+  let a = {};
+  try { a = JSON.parse(db.impostazioni.sedeListinoAnni || '{}') || {}; } catch (e) { a = {}; }
+  return a && typeof a === 'object' && !Array.isArray(a) ? a : {};
+}
+
+export const listinoProprio = (db, anno) => Array.isArray(listiniSedeAnni(db)[anno]);
+
+export function listinoSede(db, anno) {
+  let l = listiniSedeAnni(db)[anno || annoTessera(oggi())];
+  if (!Array.isArray(l)) try { l = JSON.parse(db.impostazioni.sedeListino || ''); } catch (e) { l = null; }
   if (!Array.isArray(l)) l = LISTINO_INIZIALE.map(v => ({ ...v, attiva: v.id !== 'jun' }));
   return l.map(v => nuovaIscrizione(v) && !(Number(v.prezzo) > 0) ? { ...v, prezzo: PREZZO_NUOVA } : v);
 }
+
+export function vociSedeTutte(db) {
+  const A = listiniSedeAnni(db), m = new Map();
+  [...Object.keys(A).sort().map(k => listinoSede(db, Number(k))), listinoSede(db)].forEach(l => l.forEach(v => m.set(v.id, v)));
+  return [...m.values()];
+}
+
+export function valoriListino(db, anno, L) {
+  const v = { sedeListinoAnni: JSON.stringify({ ...listiniSedeAnni(db), [anno]: L }) };
+  if (anno >= annoTessera(oggi())) v.sedeListino = JSON.stringify(L);
+  return v;
+}
+
+export const tesseramentiEsercizio = anno => [{ anno, da: 1, a: 10 }, { anno: anno + 1, da: 11, a: 12 }];
 
 export function consegneCoerenti(righe, listino) {
   const voce = Object.fromEntries(listino.map(v => [v.id, v]));
@@ -209,7 +231,7 @@ export function quoteCentrale(db, anno) {
   const proprie = anno ? quoteCentraleAnni(db)[anno] : null;
   if (proprie && typeof proprie === 'object') q = { ...proprie };
   else try { q = JSON.parse(db.impostazioni.quoteCentrale || '{}') || {}; } catch (e) { q = {}; }
-  listinoSede(db).filter(nuovaIscrizione).forEach(v => { delete q[v.id]; });
+  listinoSede(db, anno).filter(nuovaIscrizione).forEach(v => { delete q[v.id]; });
   delete q.nuova;
   return q;
 }

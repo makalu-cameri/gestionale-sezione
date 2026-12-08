@@ -1,6 +1,6 @@
 import { salva, elimina, leggiListinoPonte, leggiPonteTutto, caricaDocumento, linkDocumento, ponteSimulazione } from '../dati.js';
 import {
-  euro, esc, dataIt, nuovoId, leggiImporto, MESI, listinoSede, sedeAttive,
+  euro, esc, dataIt, nuovoId, leggiImporto, MESI, listinoSede, annoTessera, sedeAttive,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, effettoSuBanca, statoBanca, regolaPer, movimentoBanca, dataPos, POS_TRANSITO,
   LISTINO_PALESTRA_BASE, categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi
 } from '../modello.js';
@@ -367,7 +367,7 @@ function apriRiga(ctx, id) {
       const testoContanti = (c, versato) => c ? `Contanti incassati in palestra ${c.da ? `dopo il versamento del ${dataIt(c.da)}` : 'finora'}: <b>${euro(c.contanti)}</b> (${c.giorni} ${c.giorni === 1 ? 'giorno' : 'giorni'} di incassi). Versati <b>${euro(versato)}</b>: ${Math.abs(c.contanti - versato) < 0.005 ? 'i conti tornano.' : c.contanti > versato ? `<b>${euro(c.contanti - versato)}</b> restano in palestra.` : `<b>${euro(versato - c.contanti)}</b> in più dei contanti registrati dalla palestra.`}` : '';
       const giroPal = st.mov.find(m => m.tipo === 'G' && m.conto === 'cassa_pal' && m.contoDest === banca);
       const sedePos = dp ? sedeAttive(db).filter(x => x.data === dp && x.metodo === 'POS').reduce((t, x) => t + Number(x.importo), 0) : 0;
-      const listino = listinoSede(db).filter(v => v.attiva !== false);
+      const listino = listinoSede(db, annoTessera(r.data)).filter(v => v.attiva !== false);
       const catPal = categoriePalestra(db);
       const listinoPal = (palestra.voci || LISTINO_PALESTRA_BASE).map((v, i) => ({ id: 'pal' + i, nome: v.nome, prezzo: v.prezzo, categoria: catPal[v.attivita] || '' }));
       const tutteVoci = [...listino, ...listinoPal];
