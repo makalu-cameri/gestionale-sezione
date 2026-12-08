@@ -1,6 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi } from '../modello.js';
+import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione } from '../modello.js';
 
 const SEZIONI = [
   ['categorie', 'Categorie e voci di bilancio'],
@@ -245,7 +245,7 @@ function listino(el, ctx) {
       <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria nei movimenti</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:70px"></th></tr>
       ${L.map(v => `<tr data-id="${esc(v.id)}" class="${v.attiva === false ? 'spenta' : ''}">
         <td><input type="text" data-campo="nome" value="${esc(v.nome)}" maxlength="60" aria-label="Nome voce"></td>
-        <td><input type="text" inputmode="decimal" data-campo="prezzo" value="${v.prezzo ? String(v.prezzo).replace('.', ',') : ''}" placeholder="libero" aria-label="Prezzo"></td>
+        <td><input type="text" inputmode="decimal" data-campo="prezzo" value="${v.prezzo ? String(v.prezzo).replace('.', ',') : ''}" placeholder="${nuovaIscrizione(v) ? 'fisso' : 'libero'}" aria-label="Prezzo"></td>
         <td><select data-campo="categoria" aria-label="Categoria">${opzCat(v.categoria)}</select></td>
         <td class="num">${uso[v.id] || 0}</td>
         <td><input type="checkbox" data-campo="attiva" ${v.attiva !== false ? 'checked' : ''} aria-label="Attiva"></td>
@@ -288,7 +288,7 @@ function listino(el, ctx) {
     }
     if (campo === 'prezzo') {
       const t = e.target.value.trim(), n = t ? leggiImporto(t) : 0;
-      if (!Number.isFinite(n) || n < 0) { e.target.value = v.prezzo ? String(v.prezzo).replace('.', ',') : ''; ctx.avviso('Prezzo non valido.'); return; }
+      if (!Number.isFinite(n) || n < 0 || (nuovaIscrizione(v) && !n)) { e.target.value = v.prezzo ? String(v.prezzo).replace('.', ',') : ''; ctx.avviso(nuovaIscrizione(v) && !n ? 'La nuova iscrizione ha un prezzo fisso: scrivi un importo.' : 'Prezzo non valido.'); return; }
       v.prezzo = n;
     } else v[campo] = e.target.value;
     salvaL(campo === 'prezzo' ? `${v.nome}: ${v.prezzo ? euro(v.prezzo) : 'importo libero'}` : 'Salvato.');
@@ -316,7 +316,7 @@ function listino(el, ctx) {
 function centrale(el, ctx) {
   const { db } = ctx;
   const Q = quoteCentrale(db);
-  const voci = listinoSede(db).filter(v => v.categoria === 'quote' && (v.attiva !== false || Q[v.id]));
+  const voci = listinoSede(db).filter(v => v.categoria === 'quote' && !nuovaIscrizione(v) && (v.attiva !== false || Q[v.id]));
   const cifra = n => n ? String(n).replace('.', ',') : '';
   el.innerHTML = `
     <div class="spiega" style="margin-bottom:12px">Quanto va versato al CAI centrale per ogni voce venduta in sede. Serve a Soci e quote per calcolare quanto la Sezione deve alla Sede centrale.
@@ -330,7 +330,7 @@ function centrale(el, ctx) {
         <td class="num">${v.prezzo && Q[v.id] !== undefined && Q[v.id] !== '' ? euro(Math.round((v.prezzo - Number(Q[v.id])) * 100) / 100) : '<span class="muto">–</span>'}</td>
       </tr>`).join('')}
     </table>
-    <p class="muto" style="margin-bottom:0">Compaiono le voci del listino sede con categoria "Quote sociali". Lascia vuoto se una voce resta tutta alla Sezione.</p>`;
+    <p class="muto" style="margin-bottom:0">Compaiono le voci del listino sede con categoria "Quote sociali". Lascia vuoto se una voce resta tutta alla Sezione. La nuova iscrizione resta sempre tutta alla Sezione.</p>`;
   el.onchange = e => {
     const tr = e.target.closest('tr[data-id]'); if (!tr || !e.target.hasAttribute('data-quota')) return;
     const t = e.target.value.trim(), n = t ? leggiImporto(t) : NaN;

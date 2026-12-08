@@ -1,5 +1,5 @@
 import { salva, sostituisci } from '../dati.js';
-import { euro, esc, dataIt, oggi, listinoSede, sedeAttive, CONSEGNA, consegnaDi, CATEGORIE_SOCIO, categoriaDi, nomeCompleto, chiaveSocio, annoTessera, quoteCentrale, righePiattaforma, categoriaTesto, pulitoNome } from '../modello.js';
+import { euro, esc, dataIt, oggi, listinoSede, sedeAttive, CONSEGNA, consegnaDi, consegneCoerenti, CATEGORIE_SOCIO, categoriaDi, nomeCompleto, chiaveSocio, annoTessera, quoteCentrale, righePiattaforma, categoriaTesto, pulitoNome } from '../modello.js';
 import { leggiFoglio } from '../foglio.js';
 
 let anno = 0;
@@ -62,8 +62,9 @@ function elencoSoci(db, listino, a) {
     s.totale = Math.round(s.righe.reduce((t, r) => t + (Number(r.importo) || 0), 0) * 100) / 100;
     s.quota = Math.round(s.righe.filter(diQuota).reduce((t, r) => t + (Number(r.importo) || 0), 0) * 100) / 100;
     s.consegna = {};
+    const eff = consegneCoerenti(s.righe, listino);
     for (const k of Object.keys(CONSEGNA)) {
-      const rr = s.righe.filter(r => voce[r.voce] && consegnaDi(voce[r.voce]) === k);
+      const rr = eff.filter(r => voce[r.voce] && consegnaDi(voce[r.voce]) === k);
       if (!rr.length) continue;
       s.consegna[k] = rr.some(r => r.consegnato === 'no') ? 'no' : rr.every(r => r.consegnato === 'si') ? 'si' : '';
     }
@@ -115,7 +116,7 @@ function disegna(el, ctx) {
   const daDare = k => soci.filter(s => s.consegna[k] === 'no').length;
   let dovuto = 0, senzaQuota = 0;
   soci.forEach(s => s.righe.forEach(r => {
-    if (!voce[r.voce] || voce[r.voce].categoria !== 'quote') return;
+    if (!voce[r.voce] || voce[r.voce].categoria !== 'quote' || consegnaDi(voce[r.voce]) === 'tessera') return;
     if (Q[r.voce] === undefined) senzaQuota++; else dovuto += Number(Q[r.voce]) || 0;
   }));
   dovuto = Math.round(dovuto * 100) / 100;
@@ -145,7 +146,8 @@ function disegna(el, ctx) {
       <p class="muto" style="margin:10px 0">Assicurazioni attivate: ${assicurazioni(s).length ? assicurazioni(s).map(r => esc(r.descrizione)).join(', ') : 'nessuna oltre a quella base'}.
         ${s.cognome ? '' : '<br><span class="warn-testo">Nome e cognome sono scritti insieme: separali in Serata in sede (Modifica) per il controllo con la piattaforma.</span>'}</p>
       <div class="so-cons">${Object.keys(s.consegna).map(k => `<div class="campo"><span>${CONSEGNA[k].titolo}</span>
-        <div class="seg sino" role="group" aria-label="${CONSEGNA[k].titolo}">${[['si', 'Sì'], ['no', 'No']].map(([val, t]) => `<button type="button" data-cons="${k}" data-val="${val}" data-socio="${esc(s.chiave)}" aria-pressed="${s.consegna[k] === val}">${t}</button>`).join('')}</div>
+        <div class="seg sino" role="group" aria-label="${CONSEGNA[k].titolo}">${[['si', 'Sì'], ['no', 'No']].map(([val, t]) => `<button type="button" data-cons="${k}" data-val="${val}" data-socio="${esc(s.chiave)}" aria-pressed="${s.consegna[k] === val}"${k === 'bollino' && val === 'si' && s.consegna.tessera === 'no' ? ' disabled' : ''}>${t}</button>`).join('')}</div>
+        ${k === 'bollino' && s.consegna.tessera === 'no' ? '<small class="muto">Senza tessera non si consegna il bollino.</small>' : ''}
       </div>`).join('')}</div>
     </div>`;
 
@@ -190,7 +192,7 @@ function disegna(el, ctx) {
       <div class="carta cifra"><span class="et">Alla Sede centrale</span><span class="val num">${euro(dovuto)}</span><span class="nota">${senzaQuota ? `${senzaQuota} voci senza quota: compila Amministrazione › Quote Sede centrale` : 'calcolato dalle Quote Sede centrale'}</span></div>
     </div>
     <div class="carta" style="padding:4px 0" id="soLista">${lista()}</div>
-    <p class="muto" style="margin:0">Il tesseramento di un anno comprende i rinnovi fatti da novembre dell'anno prima. Le quote pagate con bonifico in banca arriveranno in un prossimo passo.</p>
+    <p class="muto" style="margin:0">Il tesseramento di un anno comprende le iscrizioni e i rinnovi fatti dal 1° novembre dell'anno prima. Le quote pagate con bonifico in banca arriveranno in un prossimo passo.</p>
   </div>`;
 
   const scatola = el.querySelector('#soLista');
@@ -198,12 +200,15 @@ function disegna(el, ctx) {
     scatola.querySelectorAll('[data-apri]').forEach(b => b.onclick = () => { aperto = aperto === b.dataset.apri ? '' : b.dataset.apri; disegna(el, ctx); });
     scatola.querySelectorAll('[data-cons]').forEach(b => b.onclick = () => {
       const s = soci.find(x => x.chiave === b.dataset.socio), k = b.dataset.cons, val = b.dataset.val;
+      if (k === 'bollino' && val === 'si' && s.consegna.tessera === 'no') { ctx.avviso('Senza tessera non si consegna il bollino: prima segna la tessera come consegnata.'); return; }
+      const insieme = k === 'tessera' && 'bollino' in s.consegna;
       const chi = ctx.utente.nome, ora = new Date().toISOString();
       for (const r of s.righe) {
-        if (!voce[r.voce] || consegnaDi(voce[r.voce]) !== k || r.consegnato === val) continue;
-        salva('sede', { ...r, consegnato: val, modificatoDa: chi, modificatoIl: ora }, chi, `${nomeCompleto(r)}: ${CONSEGNA[k].breve} ${val === 'si' ? 'consegnato' : 'da consegnare'}`);
+        const kr = voce[r.voce] ? consegnaDi(voce[r.voce]) : '';
+        if (!(kr === k || (insieme && kr === 'bollino')) || r.consegnato === val) continue;
+        salva('sede', { ...r, consegnato: val, modificatoDa: chi, modificatoIl: ora }, chi, `${nomeCompleto(r)}: ${CONSEGNA[kr].breve} ${val === 'si' ? 'consegnato' : 'da consegnare'}`);
       }
-      ctx.avviso(`${nomeCompleto(s)}: ${CONSEGNA[k].breve} ${val === 'si' ? (k === 'tessera' ? 'consegnata' : 'consegnato') : 'da consegnare'}.`);
+      ctx.avviso(`${nomeCompleto(s)}: ${insieme ? 'tessera e bollino' : CONSEGNA[k].breve} ${val === 'si' ? (insieme ? 'consegnati' : k === 'tessera' ? 'consegnata' : 'consegnato') : 'da consegnare'}.`);
       disegna(el, ctx);
     });
   };

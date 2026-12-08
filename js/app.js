@@ -90,6 +90,7 @@ function mostra(id) {
   document.title = s.titolo + ' · Gestionale Sezione CAI Cameri';
   const vista = $('#vista');
   vista.className = 'vista' + (s.piena ? ' piena' : '');
+  ['onclick', 'onchange', 'oninput', 'onkeydown', 'onsubmit', 'onscroll'].forEach(k => { vista[k] = null; });
   $('#azioni').innerHTML = '';
   vista.innerHTML = '';
   s.disegna(vista, ctx, $('#azioni'));

@@ -2,7 +2,7 @@ import { salva, elimina } from '../dati.js';
 import { attivi, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore } from '../modello.js';
 import { origine } from '../origine.js';
 
-const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '' };
+const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '', origine: '' };
 let f = { ...VUOTO };
 let ord = 'data', verso = -1;
 let righe = [];
@@ -10,6 +10,7 @@ let ridimensiona = null;
 const oggiQui = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const fuoriBilancio = (m, cat) => m.tipo !== 'G' && !cat[m.categoria]?.voce;
 const giorno = m => String(m.data || '');
+const ORIGINI = { sed: 'Serata in sede' };
 
 export default {
   id: 'prima-nota',
@@ -38,6 +39,7 @@ export default {
         <button type="button" class="chip" id="fDoc" aria-pressed="false">Senza documento</button>
         <button type="button" class="chip" id="fSenzaCat" aria-pressed="false" title="Senza categoria, o con una categoria senza voce di bilancio">Fuori dal bilancio</button>
         <span id="fVoce"></span>
+        <span id="fOrigine"></span>
         <button type="button" class="link" id="azzera">Azzera filtri</button>
       </div>
       <div class="totali" id="totali"></div>
@@ -71,6 +73,10 @@ export default {
     if (f.voce) {
       $('#fVoce').innerHTML = `<button type="button" class="chip voce" title="Togli questo filtro">Voce ${esc(f.voce)} ✕</button>`;
       $('#fVoce').onclick = () => { f.voce = ''; ctx.ridisegna(); };
+    }
+    if (f.origine) {
+      $('#fOrigine').innerHTML = `<button type="button" class="chip voce" title="Togli questo filtro">Da ${esc(ORIGINI[f.origine] || f.origine)} ✕</button>`;
+      $('#fOrigine').onclick = () => { f.origine = ''; ctx.ridisegna(); };
     }
     el.querySelectorAll('.colonne [data-ord]').forEach(b => {
       if (b.dataset.ord === ord) b.setAttribute('aria-sort', verso > 0 ? 'ascending' : 'descending');
@@ -108,6 +114,7 @@ function calcola(ctx) {
     if (f.senzaDoc && !senzaDocumento(m)) return false;
     if (f.senzaCat && !fuoriBilancio(m, cat)) return false;
     if (f.voce && (cat[m.categoria]?.voce !== f.voce)) return false;
+    if (f.origine && !String(m.id).startsWith(f.origine + '-')) return false;
     if (q && !(`${m.descrizione} ${m.documento} ${m.nota} ${cat[m.categoria]?.nome || ''}`.toLowerCase().includes(q))) return false;
     return true;
   });

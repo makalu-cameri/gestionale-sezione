@@ -121,7 +121,7 @@ const LISTINO_INIZIALE = [
   { id: 'fam', nome: 'Rinnovo socio familiare', prezzo: 25, categoria: 'quote' },
   { id: 'jun', nome: 'Rinnovo socio juniores', prezzo: 31, categoria: 'quote' },
   { id: 'gio', nome: 'Rinnovo socio giovane', prezzo: 16, categoria: 'quote' },
-  { id: 'nuova', nome: 'Nuova iscrizione', prezzo: 0, categoria: 'quote' },
+  { id: 'nuova', nome: 'Nuova iscrizione', prezzo: 6, categoria: 'quote' },
   { id: 'ass1', nome: 'Assicurazione integrativa', prezzo: 12.5, categoria: 'quote' },
   { id: 'ass2', nome: 'Raddoppio massimali', prezzo: 5.15, categoria: 'quote' },
   { id: 'gita', nome: 'Gita o rifugio', prezzo: 0, categoria: 'gite' },
@@ -134,10 +134,21 @@ export const CONSEGNA = {
   tessera: { voce: v => v.id === 'nuova' || /nuova iscri/i.test(v.nome), titolo: 'Tessera consegnata', breve: 'tessera' }
 };
 export const consegnaDi = v => Object.keys(CONSEGNA).find(k => CONSEGNA[k].voce(v)) || '';
+export const PREZZO_NUOVA = 6;
+export const nuovaIscrizione = v => !!v && CONSEGNA.tessera.voce(v);
 
 export function listinoSede(db) {
-  try { const l = JSON.parse(db.impostazioni.sedeListino || ''); if (Array.isArray(l)) return l; } catch (e) {  }
-  return LISTINO_INIZIALE.map(v => ({ ...v, attiva: v.id !== 'jun' }));
+  let l = null;
+  try { l = JSON.parse(db.impostazioni.sedeListino || ''); } catch (e) {  }
+  if (!Array.isArray(l)) l = LISTINO_INIZIALE.map(v => ({ ...v, attiva: v.id !== 'jun' }));
+  return l.map(v => nuovaIscrizione(v) && !(Number(v.prezzo) > 0) ? { ...v, prezzo: PREZZO_NUOVA } : v);
+}
+
+export function consegneCoerenti(righe, listino) {
+  const voce = Object.fromEntries(listino.map(v => [v.id, v]));
+  const tessera = righe.filter(r => voce[r.voce] && consegnaDi(voce[r.voce]) === 'tessera');
+  if (!tessera.some(r => r.consegnato === 'no')) return righe;
+  return righe.map(r => voce[r.voce] && consegnaDi(voce[r.voce]) === 'bollino' && r.consegnato !== 'no' ? { ...r, consegnato: 'no' } : r);
 }
 
 export const CATEGORIE_SOCIO = [
@@ -187,7 +198,11 @@ export function righePiattaforma(righe, annoScelto) {
 }
 
 export function quoteCentrale(db) {
-  try { return JSON.parse(db.impostazioni.quoteCentrale || '{}') || {}; } catch (e) { return {}; }
+  let q = {};
+  try { q = JSON.parse(db.impostazioni.quoteCentrale || '{}') || {}; } catch (e) { q = {}; }
+  listinoSede(db).filter(nuovaIscrizione).forEach(v => { delete q[v.id]; });
+  delete q.nuova;
+  return q;
 }
 
 export function contiSede(db) {
@@ -401,6 +416,6 @@ export function statoSimulazione() {
   const c = configurazioneIniziale();
   return {
     movimenti: [], categorie: c.categorie, conti: c.conti, registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [],
-    impostazioni: { ...c.impostazioni, nomeSezione: 'CAI Sezione di Cameri (simulazione)', quoteCentrale: JSON.stringify({ ord: 27.5, fam: 15.25, gio: 9.5, nuova: 4, ass1: 12.5, ass2: 5.15 }) }
+    impostazioni: { ...c.impostazioni, nomeSezione: 'CAI Sezione di Cameri (simulazione)', quoteCentrale: JSON.stringify({ ord: 27.5, fam: 15.25, gio: 9.5, ass1: 12.5, ass2: 5.15 }) }
   };
 }

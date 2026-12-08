@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, nomeCompleto } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -82,8 +82,10 @@ function disegna(el, ctx) {
   const nomi = [...new Set(sedeAttive(db).filter(r => r.cognome).map(r => r.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const cognomi = [...new Set(sedeAttive(db).map(r => r.cognome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const daConsegnare = Object.keys(CONSEGNA).filter(k => listino.some(v => bozza.voci[v.id] && consegnaDi(v) === k));
+  const senzaTessera = daConsegnare.includes('tessera') && daConsegnare.includes('bollino') && bozza.consegna.tessera === 'no';
+  if (senzaTessera) bozza.consegna.bollino = 'no';
   const pillConsegna = v => Object.keys(CONSEGNA).map(k => {
-    const r = v.righe.find(x => { const voce = listino.find(l => l.id === x.voce); return voce && consegnaDi(voce) === k; });
+    const r = consegneCoerenti(v.righe, listino).find(x => { const voce = listino.find(l => l.id === x.voce); return voce && consegnaDi(voce) === k; });
     if (!r) return '';
     return r.consegnato === 'si' ? `<span class="pillola ok">${CONSEGNA[k].breve} ${k === 'tessera' ? 'consegnata' : 'consegnato'}</span>` : r.consegnato === 'no' ? `<span class="pillola no">${CONSEGNA[k].breve} da consegnare</span>` : '';
   }).join('');
@@ -96,6 +98,10 @@ function disegna(el, ctx) {
     s.tot += Number(r.importo) || 0; s.visite.add(r.visita);
   }
   const elencoSerate = Object.entries(serate).sort((a, b) => b[0].localeCompare(a[0]));
+  const totAnno = tonda(elencoSerate.reduce((t, [, s]) => t + s.tot, 0));
+  const metAnno = {};
+  sedeAttive(db).forEach(r => { if (r.data.startsWith(String(ctx.anno))) metAnno[r.metodo] = (metAnno[r.metodo] || 0) + (Number(r.importo) || 0); });
+  const elencoMet = [...METODI_SEDE, ...Object.keys(metAnno).filter(m => !METODI_SEDE.includes(m))].filter(m => Math.abs(metAnno[m] || 0) > 0.004);
 
   const riga = v => {
     const b = bozza.voci[v.id], libera = !v.prezzo;
@@ -137,7 +143,8 @@ function disegna(el, ctx) {
         </div>
         ${Object.keys(bozza.voci).length ? `<div class="sede-righe">${listino.filter(v => bozza.voci[v.id]).map(riga).join('')}</div>` : ''}
         ${daConsegnare.map(k => `<div class="campo"><span>${CONSEGNA[k].titolo}</span>
-          <div class="seg sino" role="group" aria-label="${CONSEGNA[k].titolo}">${[['si', 'Sì'], ['no', 'No']].map(([val, t]) => `<button type="button" data-cons="${k}" data-val="${val}" aria-pressed="${bozza.consegna[k] === val}">${t}</button>`).join('')}</div>
+          <div class="seg sino" role="group" aria-label="${CONSEGNA[k].titolo}">${[['si', 'Sì'], ['no', 'No']].map(([val, t]) => `<button type="button" data-cons="${k}" data-val="${val}" aria-pressed="${bozza.consegna[k] === val}"${senzaTessera && k === 'bollino' && val === 'si' ? ' disabled' : ''}>${t}</button>`).join('')}</div>
+          ${senzaTessera && k === 'bollino' ? '<small class="muto">Senza tessera non si consegna il bollino.</small>' : ''}
         </div>`).join('')}
         <div class="campo"><span>Come paga</span>
           <div class="seg">${METODI_SEDE.map(m => `<button type="button" data-metodo="${m}" aria-pressed="${bozza.metodo === m}">${m}</button>`).join('')}</div>
@@ -166,7 +173,9 @@ function disegna(el, ctx) {
         : '<p class="muto" style="margin:0">Quando registri qualcuno, gli incassi della serata finiscono da soli nei movimenti.</p>'}
       </div>
       <div class="carta"><h2>Serate del ${ctx.anno}</h2>
-        ${elencoSerate.length ? `<ul class="elenco">${elencoSerate.slice(0, 12).map(([d, s]) => `<li><button type="button" class="link" data-vai="${d}">${dataIt(d)}${d === giorno ? ' <span class="pillola">aperta</span>' : ''}</button><span class="muto">${s.visite.size} reg. · <b class="num">${euro(s.tot)}</b>${confronto(db, d).daFare ? ' <span class="pillola warn">da allineare</span>' : ''}</span></li>`).join('')}</ul>`
+        ${elencoSerate.length ? `<div class="totali"><span>Totale <b class="num">${euro(totAnno)}</b> in ${elencoSerate.length} ${elencoSerate.length === 1 ? 'serata' : 'serate'}</span>${elencoMet.map(m => `<span>${esc(m || 'Metodo non indicato')} <b class="num">${euro(metAnno[m])}</b></span>`).join('')}</div>
+          <ul class="elenco">${elencoSerate.slice(0, 12).map(([d, s]) => `<li><button type="button" class="link" data-vai="${d}"${d === giorno ? ' aria-current="date"' : ''}>${dataIt(d)}${d === giorno ? ' <span class="pillola ok">aperta</span>' : ''}</button><span class="muto">${s.visite.size} reg. · <b class="num">${euro(s.tot)}</b>${confronto(db, d).daFare ? ' <span class="pillola warn">da allineare</span>' : ''}</span></li>`).join('')}</ul>
+          <p class="muto" style="margin-bottom:0">${elencoSerate.length > 12 ? `Qui le ultime 12 serate. ` : ''}<button type="button" class="link" id="apriPNAnno">Tutti i movimenti delle serate del ${ctx.anno}</button></p>`
         : `<p class="muto" style="margin:0">Nessuna serata registrata nel ${ctx.anno}.</p>`}
       </div>
     </div>
@@ -188,7 +197,7 @@ function disegna(el, ctx) {
   $('#giorno').onchange = e => { if (e.target.value) { leggiModulo(); giorno = e.target.value; ridisegna(); } };
   el.querySelectorAll('[data-sposta]').forEach(b => b.onclick = () => { leggiModulo(); giorno = sposta(giorno, Number(b.dataset.sposta)); ridisegna(); });
   const o = $('#oggi'); if (o) o.onclick = () => { leggiModulo(); giorno = oggi(); ridisegna(); };
-  el.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => { leggiModulo(); giorno = b.dataset.vai; ridisegna(); window.scrollTo(0, 0); });
+  el.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => { leggiModulo(); giorno = b.dataset.vai; ridisegna(); el.scrollTop = 0; window.scrollTo(0, 0); });
 
   el.querySelectorAll('[data-voce]').forEach(b => b.onclick = () => {
     leggiModulo();
@@ -205,6 +214,7 @@ function disegna(el, ctx) {
   });
   el.querySelectorAll('[data-cons]').forEach(b => b.onclick = () => {
     bozza.consegna[b.dataset.cons] = b.dataset.val;
+    if (b.dataset.cons === 'tessera' && daConsegnare.includes('bollino')) { leggiModulo(); bozza.consegna.bollino = b.dataset.val; ridisegna(); return; }
     el.querySelectorAll(`[data-cons="${b.dataset.cons}"]`).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   });
   el.querySelectorAll('[data-imp]').forEach(i => i.oninput = aggiornaBottone);
@@ -221,7 +231,7 @@ function disegna(el, ctx) {
     const scelte = listino.filter(v => bozza.voci[v.id]);
     if (!scelte.length) { err.textContent = 'Scegli almeno una cosa tra quelle in "Cosa fa".'; return; }
     if (!METODI_SEDE.includes(bozza.metodo)) { err.textContent = 'Scegli come paga.'; return; }
-    const righe = [];
+    let righe = [];
     for (const v of scelte) {
       const x = bozza.voci[v.id], imp = leggiImporto(x.importo);
       if (!Number.isFinite(imp) || imp <= 0) { err.textContent = `Manca l'importo di "${v.nome}".`; el.querySelector(`[data-imp="${v.id}"]`)?.focus(); return; }
@@ -230,6 +240,7 @@ function disegna(el, ctx) {
       if (k && !bozza.consegna[k]) { err.textContent = `Indica se ${k === 'bollino' ? 'il bollino è stato consegnato' : 'la tessera è stata consegnata'}.`; return; }
       righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp, consegnato: k ? bozza.consegna[k] : '' });
     }
+    righe = consegneCoerenti(righe, listino);
     const chi = ctx.utente.nome, ora = new Date().toISOString();
     const visita = bozza.visita || nuovoId('v');
     const vecchie = bozza.visita ? db.sede.filter(r => r.visita === bozza.visita && !r.eliminato) : [];
@@ -280,5 +291,7 @@ function disegna(el, ctx) {
   const al = $('#allinea');
   if (al) al.onclick = () => { const n = allinea(ctx, giorno); ctx.avviso(`Movimenti allineati (${n} ${n === 1 ? 'movimento' : 'movimenti'}).`); ridisegna(); };
   const pn = $('#apriPN');
-  if (pn) pn.onclick = () => { ctx.vai('prima-nota', { q: `Serata in sede ${dataIt(giorno)}` }); };
+  if (pn) pn.onclick = () => { ctx.vai('prima-nota', { origine: 'sed', q: dataIt(giorno) }); };
+  const pa = $('#apriPNAnno');
+  if (pa) pa.onclick = () => { ctx.vai('prima-nota', { origine: 'sed' }); };
 }

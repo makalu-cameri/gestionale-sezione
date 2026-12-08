@@ -473,3 +473,4 @@ dialog:has(.ca-mod){width:min(640px,calc(100% - 28px))}
 .salita.arrivo .sl-bandiera{transform:scaleY(1)}
 .sl-bandiera line{stroke:#fff;stroke-width:2.5}
 .sl-bandiera path{fill:#d22b2b}
+.elenco button.link[aria-current="date"]{font-weight:700;color:var(--brand-ink)}

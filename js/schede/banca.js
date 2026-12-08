@@ -16,6 +16,38 @@ const incassoPos = m => /^(pal|sed)-/.test(String(m.id)) && (/-pos$/.test(String
 const DOC_ESTRATTO = ['banca_spese', 'interessi'];
 const movimentoRegola = (db, r, g) => movimentoBanca(db, r, prossimoN(db, r), { categoria: g.categoria, conto: g.conto, ...(!g.conto && DOC_ESTRATTO.includes(g.categoria) ? { tipoDoc: 'altro', documento: 'Estratto conto' } : {}) });
 const giorni = (a, b) => Math.round((new Date(a + 'T12:00') - new Date(b + 'T12:00')) / 864e5);
+const nomeDoc = t => (TIPI_DOC.find(x => x[0] === t) || [, ''])[1];
+const numAuto = (t, d) => `${t && t !== 'altro' ? nomeDoc(t) : 'Documento'} del ${dataIt(d)}`;
+const METODI_MOV = { pos: 'POS', bonifico: 'Bonifico', contanti: 'Contanti' };
+
+function metodoMov(db, m) {
+  const id = String(m.id);
+  if (id.startsWith('sed-')) return METODI_MOV[(/-(pos|bonifico|contanti)$/.exec(id) || [])[1]] || 'Altro';
+  if (id.startsWith('pal-')) return METODI_MOV[String((/pagamento (pos|bonifico|contanti)\b/i.exec(m.nota || '') || / · (pos|bonifico|contanti)$/i.exec(m.descrizione || '') || [])[1] || '').toLowerCase()] || 'Altro';
+  if (m.tipo === 'G') {
+    const altro = m.contoDest === contoBanca(db) ? m.conto : m.contoDest;
+    return altro === POS_TRANSITO ? 'POS' : (db.conti.find(c => c.id === altro) || {}).tipo === 'cassa' ? 'Contanti' : '';
+  }
+  const t = `${m.descrizione || ''} ${m.nota || ''} ${m.documento || ''}`.toLowerCase();
+  const trovati = [/\bpos\b/.test(t) && 'POS', /bonif|\bbon\.\s*da\b/.test(t) && 'Bonifico', /contant/.test(t) && 'Contanti'].filter(Boolean);
+  return trovati.length === 1 ? trovati[0] : '';
+}
+
+function metodoRiga(r) {
+  if (!(r.importo > 0)) return '';
+  const c = String(r.causale), t = String(r.descrizione || '').toLowerCase();
+  if (/^(90|92)$/.test(c) || /inc\.?\s*pos\b/.test(t)) return 'POS';
+  if (c === '480' || /bonif|\bbon\.\s*da\b/.test(t)) return 'Bonifico';
+  return dataPos(r) ? 'POS' : '';
+}
+
+function adatto(db, r, m, dopo = 0) {
+  const w = metodoRiga(r);
+  if (giorni(m.data, r.data) > (w === 'POS' ? 0 : dopo)) return false;
+  if (!w) return true;
+  const x = metodoMov(db, m);
+  return w === 'POS' ? x === 'POS' : !x || x === w;
+}
 
 function chiavi(elenco) {
   const visti = {};
@@ -73,7 +105,7 @@ function applicaRegole(ctx, righe) {
 
 function propostaPos(db, r, resto, usati, banca, dp) {
   const ok = db.movimenti.filter(m => {
-    if (m.eliminato || usati.has(m.id) || !incassoPos(m)) return false;
+    if (m.eliminato || usati.has(m.id) || !incassoPos(m) || !adatto(db, r, m)) return false;
     const e = effettoSuBanca(m, banca), d = giorni(r.data, m.data);
     return e > 0 && d >= 0 && d <= 10 && (!dp || m.data <= dp);
   });
@@ -246,7 +278,7 @@ function apriIncolla(ctx) {
         const l = simili[simKey(r)] || [];
         if (l.length) return { r, k: k[i], stato: 'simile', con: l.shift(), scelta: scelta(false) };
         const gemella = Number(k[i].split('#')[1]) > 1;
-        const pn = db.movimenti.filter(m => !m.eliminato && !usati.has(m.id) && !prese.has(m.id) && !rifiutati.has(k[i] + '>' + m.id) && Math.abs(effettoSuBanca(m, banca) - r.importo) < 0.005 && Math.abs(giorni(m.data, r.data)) <= 3);
+        const pn = db.movimenti.filter(m => !m.eliminato && !usati.has(m.id) && !prese.has(m.id) && !rifiutati.has(k[i] + '>' + m.id) && Math.abs(effettoSuBanca(m, banca) - r.importo) < 0.005 && giorni(m.data, r.data) >= -3 && adatto(db, r, m));
         const x = { r, k: k[i], stato: gemella ? 'ripetuta' : 'nuova', scelta: scelta(true) };
         if (pn.length === 1) { x.pn = pn[0]; prese.add(pn[0].id); }
         return x;
@@ -323,8 +355,7 @@ function apriRiga(ctx, id) {
         if (m.eliminato || usati.has(m.id)) return false;
         const e = effettoSuBanca(m, banca);
         if (!e || Math.sign(e) !== Math.sign(st.residuo) || Math.abs(e) > resto + 0.005) return false;
-        const d = giorni(m.data, r.data);
-        return d >= -45 && d <= 10;
+        return giorni(m.data, r.data) >= -45 && adatto(db, r, m, 10);
       }).sort((a, b) => (Math.abs(Math.abs(effettoSuBanca(a, banca)) - resto) < 0.005 ? -1 : 0) - (Math.abs(Math.abs(effettoSuBanca(b, banca)) - resto) < 0.005 ? -1 : 0) || Math.abs(giorni(a.data, r.data)) - Math.abs(giorni(b.data, r.data))).slice(0, 25);
       const dp = dataPos(r), pos = /^(90|92)$/.test(String(r.causale)) || !!dp;
       const prop = pos && !st.fatto && st.residuo > 0 ? propostaPos(db, r, resto, usati, banca, dp) : null;
@@ -389,9 +420,9 @@ function apriRiga(ctx, id) {
           </div>
           <label class="campo">Descrizione<input type="text" id="pDes" value="${esc(r.descrizione)}" maxlength="200"></label>
           ${verso === 'U' ? `
-          <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([k, n]) => `<button type="button" data-doc="${k}" aria-pressed="${doc.tipo === k}">${n}</button>`).join('')}</div></div>
+          <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([k, n]) => `<button type="button" data-doc="${k}" aria-pressed="${doc.tipo === k}">${n}</button>`).join('')}</div><small class="muto">Ripremi il tipo scelto per toglierlo.</small></div>
           <div class="due">
-            <label class="campo">Numero del documento<input type="text" id="pNum" maxlength="60" placeholder="facoltativo"></label>
+            <label class="campo">Numero del documento (facoltativo)<input type="text" id="pNum" maxlength="60" placeholder="Es. 123/2026"></label>
             <div class="campo">Foto o PDF del documento<div id="pAll"></div></div>
           </div>` : `
           <div id="pCtb" hidden>
@@ -450,6 +481,7 @@ function apriRiga(ctx, id) {
         if (t && t.id === 'cinque' && !$('#pScad').value) $('#pScad').value = `${Number(r.data.slice(0, 4)) + 1}${r.data.slice(4)}`;
       };
       if ($('#pCat')) { $('#pCat').addEventListener('change', aggCtb); aggCtb(); }
+      const aggNum = () => { const n = $('#pNum'); if (n) n.placeholder = doc.tipo || doc.file || doc.allegato ? `Se lo lasci vuoto: ${numAuto(doc.tipo, r.data)}` : 'Es. 123/2026'; };
       const disegnaAll = () => {
         const a = $('#pAll');
         if (!a) return;
@@ -459,11 +491,13 @@ function apriRiga(ctx, id) {
           : `<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="pFile" accept="image/*,application/pdf" hidden></label>`;
         const t = $('#pTogli'); if (t) t.onclick = () => { doc.file = null; doc.allegato = ''; disegnaAll(); };
         const i = $('#pFile'); if (i) i.onchange = () => { doc.file = i.files[0] || null; disegnaAll(); };
+        aggNum();
       };
       disegnaAll();
       box.querySelectorAll('[data-doc]').forEach(b => b.onclick = () => {
         doc.tipo = doc.tipo === b.dataset.doc ? '' : b.dataset.doc;
         box.querySelectorAll('[data-doc]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.doc === doc.tipo)));
+        aggNum();
       });
       const pa = $('#pAgg');
       if (pa) pa.onclick = async () => {
@@ -479,7 +513,8 @@ function apriRiga(ctx, id) {
             try { doc.allegato = await caricaDocumento(doc.file, `${r.data} ${descrizione || r.descrizione}`); doc.file = null; }
             catch (er) { err('Documento non caricato: ' + er.message); pa.disabled = false; pa.textContent = 'Aggiungi'; return; }
           }
-          Object.assign(extra, { tipoDoc: doc.tipo, documento: $('#pNum').value.trim(), allegato: doc.allegato });
+          const numero = $('#pNum').value.trim();
+          Object.assign(extra, { tipoDoc: doc.tipo, documento: numero || (doc.tipo || doc.allegato ? numAuto(doc.tipo, r.data) : ''), allegato: doc.allegato });
         }
         const mov = movimentoBanca(db, r, prossimoN(db, r), { categoria: $('#pCat').value, importo: firma * imp, descrizione, ...extra });
         collega(ctx, r, mov, true);
