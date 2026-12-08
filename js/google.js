@@ -78,6 +78,18 @@ export function esci() {
   token = null; email = '';
 }
 
+export async function scaricaFile(url) {
+  if (!sessioneValida()) { const e = new Error('Sessione Google scaduta'); e.scaduta = true; throw e; }
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) {
+    const e = new Error(r.status === 404 ? 'il file non si trova più sul Drive.' : 'errore ' + r.status);
+    e.status = r.status;
+    if (r.status === 401) { e.scaduta = true; token = null; }
+    throw e;
+  }
+  return r.blob();
+}
+
 export async function api(metodo, url, corpo, tipo) {
   if (!sessioneValida()) { const e = new Error('Sessione Google scaduta'); e.scaduta = true; throw e; }
   const r = await fetch(url, {

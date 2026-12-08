@@ -91,7 +91,7 @@ function guida(el, ctx) {
   el.innerHTML = `<div class="carta guida" style="max-width:620px">
     <h2>Guida all'uso del gestionale</h2>
     <p class="muto" style="margin-top:0">Una guida passo passo per chi inizia: cosa c'è in ogni pagina e come si usa.</p>
-    ${url ? `<a class="b b-pri guida-apri" href="${esc(url)}" target="_blank" rel="noopener">Apri la guida</a>
+    ${url ? `<button type="button" class="b b-pri guida-apri" ${google ? `data-allegato="${esc(imp.guidaPdf)}"` : `data-indirizzo="${esc(url)}"`} data-titolo="Guida all'uso del gestionale">Apri la guida</button>
       <p class="muto">${info}</p>` : '<p><b>La guida non è ancora stata caricata.</b></p>'}
     <div class="riga-bottoni" style="justify-content:flex-start;margin-top:14px">
       <label class="b guida-carica" id="guidaEt">${url ? 'Sostituisci la guida' : 'Carica la guida (PDF)'}<input type="file" id="guidaFile" accept="application/pdf" hidden></label>

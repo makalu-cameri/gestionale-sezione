@@ -3,6 +3,7 @@ import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFog
 import { accedi, clientId, foglioId, ricordaClientId, ricordaFoglio, sessioneValida, emailCollegata } from './google.js';
 import { esc } from './modello.js';
 import { icona } from './icone.js';
+import './visore.js';
 import { avviaSalita, fineSalita, fermaSalita } from './salita.js';
 import panoramica from './schede/panoramica.js';
 import primaNota from './schede/primanota.js';

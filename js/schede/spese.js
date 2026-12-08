@@ -14,7 +14,7 @@ window.addEventListener('hashchange', () => { if (location.hash !== '#/spese') {
 function doc(r) {
   if (r.allegato) {
     const url = linkDocumento(r.allegato);
-    return url ? `<span class="sp-clip" title="Apri il documento" data-apri="${esc(url)}">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>';
+    return url ? `<span class="sp-clip" title="Apri il documento" data-allegato="${esc(r.allegato)}">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>';
   }
   return r.documento ? '' : '<span class="pillola warn">manca documento</span>';
 }
@@ -84,7 +84,6 @@ export default {
     campo.oninput = () => { q = campo.value; const p = campo.selectionStart; ctx.ridisegna(); const c = el.querySelector('#spQ'); c.focus(); c.setSelectionRange(p, p); };
     el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { senzaDoc = b.dataset.f === 'doc'; ctx.ridisegna(); });
     el.querySelector('[data-senzadoc]').onclick = () => { senzaDoc = true; ctx.ridisegna(); };
-    el.querySelectorAll('[data-apri]').forEach(a => a.onclick = e => { e.stopPropagation(); window.open(a.dataset.apri, '_blank', 'noopener'); });
     el.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => apri(ctx, db.movimenti.find(m => m.id === b.dataset.mov), null));
     el.querySelectorAll('[data-anticipo]').forEach(b => b.onclick = () => apri(ctx, null, db.anticipi.find(a => a.id === b.dataset.anticipo)));
     el.querySelectorAll('[data-rimborsa]').forEach(b => b.onclick = () => rimborsa(ctx, perSocio[b.dataset.rimborsa], b.dataset.rimborsa));
@@ -145,9 +144,9 @@ function apri(ctx, m, ant) {
     };
     const disegnaAll = () => {
       const url = linkDocumento(allegato);
-      if (sola) { $('#spAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'}</span>` : '<span class="muto">Nessun documento allegato.</span>'; return; }
+      if (sola) { $('#spAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" data-allegato="${esc(allegato)}">Apri il documento</a>` : 'Documento allegato (simulazione)'}</span>` : '<span class="muto">Nessun documento allegato.</span>'; return; }
       $('#spAll').innerHTML = file ? `<span class="sp-file">📎 ${esc(file.name)} <button type="button" class="link" id="spTogli">togli</button></span>`
-        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="spTogli">togli</button></span>`
+        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" data-allegato="${esc(allegato)}">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="spTogli">togli</button></span>`
         : `<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="spFile" accept="image/*,application/pdf" hidden></label>`;
       const t = $('#spTogli'); if (t) t.onclick = () => { file = null; allegato = ''; disegnaAll(); segna(); };
       const i = $('#spFile'); if (i) i.onchange = () => { file = i.files[0] || null; disegnaAll(); segna(); };

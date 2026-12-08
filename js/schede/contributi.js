@@ -1,5 +1,6 @@
 import { salva, elimina, salvaImpostazioni, caricaDocumento, linkDocumento } from '../dati.js';
 import { origine } from '../origine.js';
+import { apriStampa } from '../visore.js';
 import { attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto } from '../modello.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
@@ -28,18 +29,13 @@ function chiDa(db, m, c) {
 function inContanti(db, m) { return (db.conti.find(c => c.id === m.conto) || {}).tipo === 'cassa'; }
 
 function stampa(ctx, titolo, corpo) {
-  const w = window.open('', '_blank');
-  if (!w) { ctx.avviso('Il browser ha bloccato la finestra: consenti i popup per questa pagina.'); return; }
-  w.document.write(`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>${esc(titolo)}</title><style>
+  apriStampa(titolo, `<!doctype html><html lang="it"><head><meta charset="utf-8"><title>${esc(titolo)}</title><style>
     body{font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:720px;margin:32px auto;padding:0 24px}
     h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 8px}.ente{color:#555;margin-bottom:24px}
     table{width:100%;border-collapse:collapse;margin-top:8px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #ddd;vertical-align:top}
     td.n,th.n{text-align:right;white-space:nowrap}.tot td{font-weight:700;border-top:2px solid #1d2433}.firma{margin-top:56px;text-align:right}
     .nota{color:#555;font-size:12.5px;margin-top:24px}@media print{body{margin:0 auto}}
   </style></head><body>${corpo}</body></html>`);
-  w.document.close();
-  w.focus();
-  w.print();
 }
 
 function enteHtml(imp) {
@@ -71,7 +67,7 @@ export default {
 
     const segni = x => {
       const p = [];
-      if (x.m.allegato) { const url = linkDocumento(x.m.allegato); p.push(url ? `<a class="sp-clip" href="${esc(url)}" target="_blank" rel="noopener" data-ferma title="Apri il documento">📎</a>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>'); }
+      if (x.m.allegato) { const url = linkDocumento(x.m.allegato); p.push(url ? `<span class="sp-clip" data-allegato="${esc(x.m.allegato)}" data-ferma title="Apri il documento">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>'); }
       if (x.t.id === 'donazione') p.push(inContanti(db, x.m) ? '<span class="pillola" title="Le donazioni in contanti non danno sconti sulle tasse">contanti</span>' : x.c && x.c.ricevuta ? `<span class="pillola ct-ok">ricevuta ${esc(x.c.ricevuta)}</span>` : x.piu ? '<span class="pillola" title="Più donatori nella stessa serata">più donatori</span>' : '<span class="pillola warn">senza ricevuta</span>');
       if (x.c && x.c.scadenza) p.push(x.c.rendicontatoIl ? '<span class="pillola ct-ok">rendicontato</span>' : '<span class="pillola">da rendicontare</span>');
       return p.join('');
@@ -222,9 +218,9 @@ function apri(ctx, m) {
     };
     const disegnaAll = () => {
       const url = linkDocumento(allegato);
-      if (solo) { $('#ctAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'}</span>` : '<span class="muto">Nessun documento.</span>'; return; }
+      if (solo) { $('#ctAll').innerHTML = allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" data-allegato="${esc(allegato)}">Apri il documento</a>` : 'Documento allegato (simulazione)'}</span>` : '<span class="muto">Nessun documento.</span>'; return; }
       $('#ctAll').innerHTML = file ? `<span class="sp-file">📎 ${esc(file.name)} <button type="button" class="link" id="ctTogli">togli</button></span>`
-        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="ctTogli">togli</button></span>`
+        : allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" data-allegato="${esc(allegato)}">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="ctTogli">togli</button></span>`
         : '<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="ctFile" accept="image/*,application/pdf" hidden></label>';
       const t = $('#ctTogli'); if (t) t.onclick = () => { file = null; allegato = ''; disegnaAll(); };
       const i = $('#ctFile'); if (i) i.onchange = () => { file = i.files[0] || null; disegnaAll(); };

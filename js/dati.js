@@ -1,5 +1,5 @@
 import { statoSimulazione, configurazioneIniziale, nuovoId, attivitaPalestra, leggiImporto } from './modello.js';
-import { api, foglioId } from './google.js';
+import { api, foglioId, scaricaFile } from './google.js';
 import { leggiFoglio } from './foglio.js';
 
 const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi', 'contributi', 'conte'];
@@ -305,6 +305,8 @@ export async function caricaDocumento(file, nome, anno) {
   try { return await invia(await cartellaDocumenti(annoDoc)); }
   catch (e) { if (e.status === 404 && annoDoc) return invia(await cartellaDocumenti(annoDoc, true)); throw e; }
 }
+
+export const leggiDocumento = id => scaricaFile(`${DRIVE}/${encodeURIComponent(id)}?alt=media`);
 
 export const linkDocumento = id => !id || /^prova:/.test(id) ? '' : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
 
