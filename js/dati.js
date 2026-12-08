@@ -306,7 +306,7 @@ export async function caricaDocumento(file, nome, anno) {
   catch (e) { if (e.status === 404 && annoDoc) return invia(await cartellaDocumenti(annoDoc, true)); throw e; }
 }
 
-export const linkDocumento = id => /^prova:/.test(id || '') ? '' : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
+export const linkDocumento = id => !id || /^prova:/.test(id) ? '' : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
 
 export function condividiPonte(id, account) {
   return api('POST', `${DRIVE}/${encodeURIComponent(id)}/permissions?sendNotificationEmail=false&fields=id`, { type: 'user', role: 'writer', emailAddress: account });
