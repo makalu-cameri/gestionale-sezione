@@ -93,6 +93,23 @@ async function assicuraSchede(id) {
   await api('POST', `${SHEETS}/${encodeURIComponent(id)}/values:batchUpdate`, { valueInputOption: 'RAW', data: mancano.map(t => ({ range: `${SCHEDE[t]}!A1`, values: [COLONNE[t]] })) });
 }
 
+async function primaRigaLibera(id, t, quante) {
+  const scheda = SCHEDE[t];
+  const r = await api('GET', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A:A`)}?majorDimension=COLUMNS`);
+  const prima = Math.max(((r?.values || [])[0] || []).length, 1) + 1;
+  const g = await api('GET', `${SHEETS}/${id}?fields=${encodeURIComponent('sheets.properties(sheetId,title,gridProperties.rowCount)')}`);
+  const p = ((g?.sheets) || []).map(s => s.properties).find(x => x.title === scheda);
+  const manca = prima + quante - 1 - (p?.gridProperties?.rowCount || 0);
+  if (p && manca > 0) await api('POST', `${SHEETS}/${id}:batchUpdate`, { requests: [{ appendDimension: { sheetId: p.sheetId, dimension: 'ROWS', length: manca } }] });
+  return prima;
+}
+
+async function scriviInFondo(id, t, record) {
+  const n = await primaRigaLibera(id, t, record.length);
+  await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`${SCHEDE[t]}!A${n}:${ultimaColonna(t)}${n + record.length - 1}`)}?valueInputOption=RAW`, { values: record.map(x => rigaDi(t, x)) });
+  record.forEach((x, i) => righe[t].set(x.id, n + i));
+}
+
 const google = {
   async leggi() {
     const id = foglioId();
@@ -153,11 +170,7 @@ const google = {
       for (let i = 0; i < vecchi.length; i += 500) {
         await api('POST', `${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: vecchi.slice(i, i + 500).map(r => { const n = righe[t].get(r.id); return { range: `${scheda}!A${n}:${fine}${n}`, values: [rigaDi(t, r)] }; }) });
       }
-      if (nuovi.length) {
-        const r = await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A1`)}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`, { values: nuovi.map(x => rigaDi(t, x)) });
-        const m = /![A-Z]+(\d+)/.exec(r?.updates?.updatedRange || '');
-        if (m) nuovi.forEach((x, i) => righe[t].set(x.id, Number(m[1]) + i));
-      }
+      if (nuovi.length) await scriviInFondo(id, t, nuovi);
       return;
     }
     if (op.tipo === 'svuotaRegistro') {
@@ -177,9 +190,7 @@ const google = {
     if (n) {
       await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A${n}:${fine}${n}`)}?valueInputOption=RAW`, { values: [rigaDi(t, op.record)] });
     } else {
-      const r = await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A1`)}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`, { values: [rigaDi(t, op.record)] });
-      const m = /![A-Z]+(\d+)/.exec(r?.updates?.updatedRange || '');
-      if (m) righe[t].set(op.record.id, Number(m[1]));
+      await scriviInFondo(id, t, [op.record]);
     }
   }
 };
