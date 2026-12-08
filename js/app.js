@@ -147,6 +147,7 @@ $('#velo').onclick = chiudiMenu;
 function disegnaAnni() {
   const anni = new Set(db.movimenti.map(m => Number(m.data.slice(0, 4))));
   anni.add(Number(db.impostazioni.annoCorrente) || new Date().getFullYear());
+  if (new Date().getMonth() >= 10) anni.add(new Date().getFullYear() + 1);
   const elenco = [...anni].sort((a, b) => b - a);
   $('#anno').innerHTML = elenco.map(a => `<option value="${a}" ${a === ctx.anno ? 'selected' : ''}>${a}</option>`).join('');
 }
