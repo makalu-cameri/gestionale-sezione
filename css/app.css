@@ -474,3 +474,6 @@ dialog:has(.ca-mod){width:min(640px,calc(100% - 28px))}
 .sl-bandiera line{stroke:#fff;stroke-width:2.5}
 .sl-bandiera path{fill:#d22b2b}
 .elenco button.link[aria-current="date"]{font-weight:700;color:var(--brand-ink)}
+.guida-apri{display:inline-block;font-size:17px;padding:12px 26px;text-decoration:none}
+.guida-apri:hover{text-decoration:none}
+.guida-carica{cursor:pointer}

@@ -247,16 +247,34 @@ export async function creaPonte() {
 
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 
-async function cartellaDocumenti(nuova) {
-  if (db.impostazioni.cartellaDocumenti && !nuova) return db.impostazioni.cartellaDocumenti;
-  let parents;
-  try { parents = (await api('GET', `${DRIVE}/${encodeURIComponent(foglioId())}?fields=parents`)).parents; } catch (e) {  }
-  const meta = { name: 'Gestionale Sezione – documenti', mimeType: 'application/vnd.google-apps.folder', appProperties: { gestionale: 'documenti' } };
-  let c;
-  try { c = await api('POST', `${DRIVE}?fields=id`, parents ? { ...meta, parents } : meta); }
-  catch (e) { if (!parents || e.scaduta) throw e; c = await api('POST', `${DRIVE}?fields=id`, meta); }
-  salvaImpostazioni({ cartellaDocumenti: c.id }, chiAttuale);
-  return c.id;
+const padri = {};
+function cartellaPrincipale() {
+  const id = foglioId();
+  if (!padri[id]) padri[id] = api('GET', `${DRIVE}/${encodeURIComponent(id)}?fields=parents`)
+    .then(r => (r.parents || [])[0] || '', e => { delete padri[id]; if (e.scaduta) throw e; return ''; });
+  return padri[id];
+}
+
+async function nuovaCartella(nome, padre, segno) {
+  const meta = { name: nome, mimeType: 'application/vnd.google-apps.folder', appProperties: { gestionale: segno } };
+  try { return (await api('POST', `${DRIVE}?fields=id`, padre ? { ...meta, parents: [padre] } : meta)).id; }
+  catch (e) { if (!padre || e.scaduta) throw e; return (await api('POST', `${DRIVE}?fields=id`, meta)).id; }
+}
+
+function cartelleAnni() { try { return JSON.parse(db.impostazioni.cartelleAnni || '{}') || {}; } catch (e) { return {}; } }
+
+const inCorso = {};
+async function cartellaDocumenti(anno, nuova) {
+  if (!anno) return cartellaPrincipale();
+  const note = cartelleAnni();
+  if (note[anno] && !nuova) return note[anno];
+  if (!inCorso[anno]) inCorso[anno] = (async () => {
+    const cartellaAnno = await nuovaCartella(String(anno), await cartellaPrincipale(), 'anno');
+    const documenti = await nuovaCartella('Documenti', cartellaAnno, 'documenti');
+    salvaImpostazioni({ cartelleAnni: JSON.stringify({ ...cartelleAnni(), [anno]: documenti }) }, chiAttuale);
+    return documenti;
+  })().finally(() => { delete inCorso[anno]; });
+  return inCorso[anno];
 }
 
 async function riduci(file) {
@@ -272,19 +290,20 @@ async function riduci(file) {
   } catch (e) { return file; }
 }
 
-export async function caricaDocumento(file, nome) {
+export async function caricaDocumento(file, nome, anno) {
+  const annoDoc = anno || (/^(\d{4})-\d{2}-\d{2}/.exec(nome) || [])[1] || '';
   if (modalita !== 'google') return 'prova:' + file.name;
   const f = await riduci(file);
   if (f.size > 15e6) throw new Error('Il file è troppo grande (massimo 15 MB).');
   const est = (/\.(\w{2,5})$/.exec(f.name) || [, f.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
   const invia = async cartella => {
     const confine = 'gs' + Math.random().toString(36).slice(2);
-    const meta = { name: `${nome.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120)}.${est}`, parents: [cartella] };
+    const meta = { name: `${nome.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120)}.${est}`, ...(cartella ? { parents: [cartella] } : {}) };
     const corpo = new Blob([`--${confine}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${confine}\r\nContent-Type: ${f.type || 'application/octet-stream'}\r\n\r\n`, f, `\r\n--${confine}--`]);
     return (await api('POST', `${UPLOAD}?uploadType=multipart&fields=id`, corpo, `multipart/related; boundary=${confine}`)).id;
   };
-  try { return await invia(await cartellaDocumenti()); }
-  catch (e) { if (e.status === 404) return invia(await cartellaDocumenti(true)); throw e; }
+  try { return await invia(await cartellaDocumenti(annoDoc)); }
+  catch (e) { if (e.status === 404 && annoDoc) return invia(await cartellaDocumenti(annoDoc, true)); throw e; }
 }
 
 export const linkDocumento = id => /^prova:/.test(id || '') ? '' : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;

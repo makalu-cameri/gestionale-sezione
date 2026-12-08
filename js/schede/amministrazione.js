@@ -1,8 +1,9 @@
-import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita } from '../dati.js';
+import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
 import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione } from '../modello.js';
 
 const SEZIONI = [
+  ['guida', 'Guida all\'uso'],
   ['categorie', 'Categorie e voci di bilancio'],
   ['conti', 'Conti e casse'],
   ['listino', 'Listino'],
@@ -12,7 +13,8 @@ const SEZIONI = [
   ['registro', 'Registro modifiche'],
   ['dati', 'Dati e collegamento']
 ];
-let sezione = 'categorie';
+let sezione = 'guida';
+let guidaProva = null;
 const PALESTRA_VUOTA = { chiave: '', voci: null, letto: false, errore: false, inCorso: false, quando: 0 };
 let palestra = { ...PALESTRA_VUOTA };
 
@@ -28,7 +30,7 @@ export default {
       sezione = b.dataset.s; ctx.ridisegna();
     };
     const corpo = el.querySelector('#corpo');
-    ({ categorie, conti, listino, centrale, regole, esercizio, registro, dati })[sezione](corpo, ctx);
+    ({ guida, categorie, conti, listino, centrale, regole, esercizio, registro, dati })[sezione](corpo, ctx);
   }
 };
 
@@ -77,6 +79,52 @@ function usiConto(db, id) {
 }
 
 const descrSocio = v => [(CATEGORIE_SOCIO.find(c => c.id === categoriaDi(v)) || {}).nome, (CONSEGNA[consegnaDi(v)] || {}).breve].filter(Boolean).join(', ') || 'nessuna categoria di socio';
+
+function guida(el, ctx) {
+  const imp = ctx.db.impostazioni;
+  const google = ctx.modalita === 'google';
+  const url = google ? linkDocumento(imp.guidaPdf) : guidaProva?.url || '';
+  const quando = google && imp.guidaCaricataIl ? new Date(imp.guidaCaricataIl) : null;
+  const info = !url ? '' : google
+    ? [quando && !isNaN(quando) ? `Caricata il ${quando.toLocaleDateString('it-IT')}` : 'Caricata', imp.guidaCaricataDa ? `da ${esc(imp.guidaCaricataDa)}` : ''].filter(Boolean).join(' ') + '.'
+    : `File scelto: ${esc(guidaProva.nome)}.`;
+  el.innerHTML = `<div class="carta guida" style="max-width:620px">
+    <h2>Guida all'uso del gestionale</h2>
+    <p class="muto" style="margin-top:0">Una guida passo passo per chi inizia: cosa c'è in ogni pagina e come si usa.</p>
+    ${url ? `<a class="b b-pri guida-apri" href="${esc(url)}" target="_blank" rel="noopener">Apri la guida</a>
+      <p class="muto">${info}</p>` : '<p><b>La guida non è ancora stata caricata.</b></p>'}
+    <div class="riga-bottoni" style="justify-content:flex-start;margin-top:14px">
+      <label class="b guida-carica" id="guidaEt">${url ? 'Sostituisci la guida' : 'Carica la guida (PDF)'}<input type="file" id="guidaFile" accept="application/pdf" hidden></label>
+    </div>
+    <div class="err" id="guidaErr" role="alert"></div>
+    <div class="spiega" style="margin-top:12px">${google
+      ? 'Il file resta nella cartella dei documenti della Sezione sul Drive: lo vede solo l\'account della Sezione. Se la sostituisci, quella vecchia resta nella cartella.'
+      : 'Nella simulazione il file non va sul Drive: la guida si apre solo da questo browser e sparisce quando chiudi o ricarichi la pagina.'}</div>
+  </div>`;
+  const inp = el.querySelector('#guidaFile'), et = el.querySelector('#guidaEt'), err = el.querySelector('#guidaErr');
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) { err.textContent = 'Scegli un file PDF.'; inp.value = ''; return; }
+    err.textContent = '';
+    if (!google) {
+      if (guidaProva) URL.revokeObjectURL(guidaProva.url);
+      guidaProva = { url: URL.createObjectURL(f), nome: f.name };
+      ctx.avviso('Guida pronta da aprire (solo in questa simulazione).');
+      ctx.ridisegna();
+      return;
+    }
+    et.firstChild.textContent = 'Carico la guida…'; inp.disabled = true;
+    try {
+      const id = await caricaDocumento(f, 'Guida all\'uso del gestionale');
+      salvaImpostazioni({ guidaPdf: id, guidaCaricataIl: new Date().toISOString(), guidaCaricataDa: chi(ctx) }, chi(ctx)).catch(errore(ctx));
+      ctx.avviso('Guida caricata.');
+      if (sezione === 'guida' && document.querySelector('.schede-int [data-s="guida"][aria-selected="true"]')) ctx.ridisegna();
+    } catch (e) {
+      err.textContent = 'Guida non caricata: ' + e.message;
+      et.firstChild.textContent = url ? 'Sostituisci la guida' : 'Carica la guida (PDF)'; inp.disabled = false; inp.value = '';
+    }
+  };
+}
 
 function categorie(el, ctx) {
   const { db } = ctx;
