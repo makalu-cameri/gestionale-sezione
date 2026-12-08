@@ -14,7 +14,7 @@ window.addEventListener('hashchange', () => { if (location.hash !== '#/spese') {
 function doc(r) {
   if (r.allegato) {
     const url = linkDocumento(r.allegato);
-    return url ? `<span class="sp-clip" title="Apri il documento" data-allegato="${esc(r.allegato)}">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>';
+    return url ? `<span class="sp-clip" title="Apri il documento" data-allegato="${esc(r.allegato)}" data-titolo="${esc(r.descrizione || 'Documento')}">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>';
   }
   return r.documento ? '' : '<span class="pillola warn">manca documento</span>';
 }

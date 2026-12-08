@@ -67,7 +67,7 @@ export default {
 
     const segni = x => {
       const p = [];
-      if (x.m.allegato) { const url = linkDocumento(x.m.allegato); p.push(url ? `<span class="sp-clip" data-allegato="${esc(x.m.allegato)}" data-ferma title="Apri il documento">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>'); }
+      if (x.m.allegato) { const url = linkDocumento(x.m.allegato); p.push(url ? `<span class="sp-clip" data-allegato="${esc(x.m.allegato)}" data-titolo="${esc(x.m.descrizione || 'Documento')}" data-ferma title="Apri il documento">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>'); }
       if (x.t.id === 'donazione') p.push(inContanti(db, x.m) ? '<span class="pillola" title="Le donazioni in contanti non danno sconti sulle tasse">contanti</span>' : x.c && x.c.ricevuta ? `<span class="pillola ct-ok">ricevuta ${esc(x.c.ricevuta)}</span>` : x.piu ? '<span class="pillola" title="Più donatori nella stessa serata">più donatori</span>' : '<span class="pillola warn">senza ricevuta</span>');
       if (x.c && x.c.scadenza) p.push(x.c.rendicontatoIl ? '<span class="pillola ct-ok">rendicontato</span>' : '<span class="pillola">da rendicontare</span>');
       return p.join('');

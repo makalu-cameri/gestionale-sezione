@@ -290,11 +290,28 @@ async function riduci(file) {
   } catch (e) { return file; }
 }
 
+const ARCHIVIO_PROVA = 'gestionaleSezione.simulazione.documenti';
+function archivioProva(modo, azione) {
+  return new Promise((ok, ko) => {
+    const r = indexedDB.open(ARCHIVIO_PROVA, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('file');
+    r.onerror = () => ko(r.error);
+    r.onsuccess = () => {
+      const d = r.result, t = d.transaction('file', modo), q = azione(t.objectStore('file'));
+      t.oncomplete = () => { d.close(); ok(q && q.result); };
+      t.onerror = t.onabort = () => { d.close(); ko(t.error); };
+    };
+  });
+}
+
 export async function caricaDocumento(file, nome, anno) {
   const annoDoc = anno || (/^(\d{4})-\d{2}-\d{2}/.exec(nome) || [])[1] || '';
-  if (modalita !== 'google') return 'prova:' + file.name;
   const f = await riduci(file);
   if (f.size > 15e6) throw new Error('Il file è troppo grande (massimo 15 MB).');
+  if (modalita !== 'google') {
+    const id = 'prova:doc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    try { await archivioProva('readwrite', s => s.put(f, id)); return id; } catch (e) { return 'prova:' + file.name; }
+  }
   const est = (/\.(\w{2,5})$/.exec(f.name) || [, f.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
   const invia = async cartella => {
     const confine = 'gs' + Math.random().toString(36).slice(2);
@@ -306,9 +323,15 @@ export async function caricaDocumento(file, nome, anno) {
   catch (e) { if (e.status === 404 && annoDoc) return invia(await cartellaDocumenti(annoDoc, true)); throw e; }
 }
 
-export const leggiDocumento = id => scaricaFile(`${DRIVE}/${encodeURIComponent(id)}?alt=media`);
+export async function leggiDocumento(id) {
+  if (!/^prova:/.test(id)) return scaricaFile(`${DRIVE}/${encodeURIComponent(id)}?alt=media`);
+  let f = null;
+  try { f = await archivioProva('readonly', s => s.get(id)); } catch (e) {  }
+  if (!f) throw new Error('nella simulazione questo file non è stato conservato, perché era stato allegato prima di questo aggiornamento oppure in un altro browser. Togli l\'allegato e allegalo di nuovo per vederlo.');
+  return f;
+}
 
-export const linkDocumento = id => !id || /^prova:/.test(id) ? '' : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
+export const linkDocumento = id => !id ? '' : /^prova:/.test(id) ? '#' : `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
 
 export function condividiPonte(id, account) {
   return api('POST', `${DRIVE}/${encodeURIComponent(id)}/permissions?sendNotificationEmail=false&fields=id`, { type: 'user', role: 'writer', emailAddress: account });
@@ -496,6 +519,7 @@ export async function ricominciaSimulazione() {
   if (modalita !== 'prova') return;
   localStorage.removeItem(CHIAVE_PROVA);
   localStorage.removeItem(CHIAVE_PONTE);
+  try { await archivioProva('readwrite', s => s.clear()); } catch (e) {  }
   await carica('prova');
 }
 
