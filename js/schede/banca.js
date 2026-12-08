@@ -5,7 +5,7 @@ import {
   LISTINO_PALESTRA_BASE, categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi
 } from '../modello.js';
 
-let f = { stato: 'da', mese: '', q: '' };
+let f = { stato: '', mese: '', q: '' };
 const scelte = new Set();
 let palestra = { voci: null, letto: false, chiave: '', quando: 0 };
 let incassiPal = { righe: null, letto: false, chiave: '', quando: 0 };
@@ -201,7 +201,7 @@ function disegna(el, ctx, azioni) {
             <span class="bk-stato">${s.fatto ? '<span class="pillola ok">sistemata</span>' : s.regola ? '<span class="pillola">regola pronta</span>' : `<span class="pillola warn">${s.mov.length ? 'resto ' + euro(Math.abs(s.residuo)) : 'da sistemare'}</span>`}</span>
           </button>
           <button type="button" class="bk-cestino" data-cestino="${esc(r.id)}" title="Elimina la riga" aria-label="Elimina la riga">${CESTINO}</button>
-        </div>`; }).join('')}</div>` : `<div class="vuoto">${f.stato === 'da' ? `Nessuna riga da sistemare${f.mese || q ? ' con questi filtri' : ` nel ${anno}`}.` : 'Nessuna riga con questi filtri.'}</div>`}
+        </div>`; }).join('')}</div>` : `<div class="vuoto">${f.stato === 'da' ? `Nessuna riga da sistemare${f.mese || q ? ' con questi filtri' : ` nel ${anno}`}.` : f.stato || f.mese || q ? 'Nessuna riga con questi filtri.' : `Nessuna riga dell'estratto nel ${anno}.`}</div>`}
     </div>` : `<div class="carta vuoto-grande">
       <h2>Incolla le righe dell'estratto conto</h2>
       <p class="muto">Dal file che arriva per mail, seleziona le colonne da <b>Data contabile</b> a <b>Descrizione</b> (B–G nel brogliaccio), copia e incolla qui.

@@ -509,6 +509,15 @@ dialog.visore:not([open]){display:none}
 .qc-seg[aria-pressed="false"]{opacity:.8}
 .qc-corso{font-size:11px;font-weight:600;line-height:1.3;border:1px solid currentColor;border-radius:999px;padding:0 7px;background:var(--surface)}
 .qc-mese{text-align:center;font-size:11px;color:var(--muted)}
+.so-mesi{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:3px;max-width:900px;margin:10px 0 2px}
+.so-m{height:30px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.so-m.so-t1{background:var(--brand-soft);color:var(--brand-ink);border-color:transparent}
+.so-m.so-t2{background:var(--acqua-soft);color:var(--acqua);border-color:transparent}
+.so-anni{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));max-width:900px;font-size:11.5px;color:var(--muted);margin-bottom:16px}
+.so-anni span{border-top:1px solid var(--line-strong);padding-top:2px}
+.so-anni span+span{margin-left:6px}
+.carta.so-blocco{border-top:4px solid var(--brand)}
+.carta.so-blocco.so-b2{border-top-color:var(--acqua)}
 .qc-tit{font-size:16px;margin:0 0 8px}
 .qc-tab{max-width:900px}
 .qc-tab th{text-align:left}

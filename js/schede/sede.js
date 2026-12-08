@@ -28,6 +28,13 @@ function sposta(d, n) {
   x.setDate(x.getDate() + n);
   return x.toISOString().slice(0, 10);
 }
+function plausibile(d) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return false;
+  const [a, m, g] = d.split('-').map(Number);
+  if (a < 2000 || a > 2100) return false;
+  const x = new Date(Date.UTC(a, m - 1, g));
+  return x.getUTCMonth() === m - 1 && x.getUTCDate() === g;
+}
 
 export function confronto(db, data) {
   const voluti = movimentiSede(db, data);
@@ -199,7 +206,25 @@ function disegna(el, ctx) {
     $('#registra').textContent = (bozza.visita ? 'Salva le modifiche' : 'Registra') + (t ? ` · ${euro(t)}` : '');
   };
 
-  $('#giorno').onchange = e => { if (e.target.value) { leggiModulo(); giorno = e.target.value; ridisegna(); } };
+  const campoGiorno = $('#giorno');
+  let digitando = false;
+  const applicaGiorno = () => {
+    const v = campoGiorno.value;
+    if (v === giorno || !plausibile(v)) return false;
+    leggiModulo(); giorno = v; ridisegna();
+    return true;
+  };
+  campoGiorno.onpointerdown = () => { digitando = false; };
+  campoGiorno.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); digitando = false; applicaGiorno(); return; }
+    if (!e.altKey && !e.ctrlKey && !e.metaKey && (/^\d$/.test(e.key) || ['ArrowUp', 'ArrowDown', 'Backspace', 'Delete', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key))) digitando = true;
+  };
+  campoGiorno.onchange = () => { if (!digitando) applicaGiorno(); };
+  campoGiorno.onblur = () => {
+    digitando = false;
+    if (!campoGiorno.isConnected) return;
+    if (!applicaGiorno()) campoGiorno.value = giorno;
+  };
   el.querySelectorAll('[data-sposta]').forEach(b => b.onclick = () => { leggiModulo(); giorno = sposta(giorno, Number(b.dataset.sposta)); ridisegna(); });
   const o = $('#oggi'); if (o) o.onclick = () => { leggiModulo(); giorno = oggi(); ridisegna(); };
   el.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => { leggiModulo(); giorno = b.dataset.vai; ridisegna(); el.scrollTop = 0; window.scrollTo(0, 0); });
