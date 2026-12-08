@@ -1,6 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione } from '../modello.js';
+import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione } from '../modello.js';
 
 const SEZIONI = [
   ['guida', 'Guida all\'uso'],
@@ -15,6 +15,7 @@ const SEZIONI = [
 ];
 let sezione = 'guida';
 let guidaProva = null;
+let annoQuote = 0;
 const PALESTRA_VUOTA = { chiave: '', voci: null, letto: false, errore: false, inCorso: false, quando: 0 };
 let palestra = { ...PALESTRA_VUOTA };
 
@@ -353,9 +354,10 @@ function listino(el, ctx) {
       }
       if (!chiediConferma(e.target)) return;
       L.splice(i, 1);
-      const Q = quoteCentrale(db), conQuota = id in Q;
+      const Q = quoteCentrale(db), QA = quoteCentraleAnni(db), conQuota = id in Q || Object.values(QA).some(x => x && id in x);
       delete Q[id];
-      salvaImpostazioni(conQuota ? { sedeListino: JSON.stringify(L), quoteCentrale: JSON.stringify(Q) } : { sedeListino: JSON.stringify(L) }, chi(ctx)).catch(errore(ctx));
+      Object.values(QA).forEach(x => { if (x) delete x[id]; });
+      salvaImpostazioni(conQuota ? { sedeListino: JSON.stringify(L), quoteCentrale: JSON.stringify(Q), quoteCentraleAnni: JSON.stringify(QA) } : { sedeListino: JSON.stringify(L) }, chi(ctx)).catch(errore(ctx));
       ctx.ridisegna();
     }
   };
@@ -363,12 +365,18 @@ function listino(el, ctx) {
 
 function centrale(el, ctx) {
   const { db } = ctx;
-  const Q = quoteCentrale(db);
+  const QA = quoteCentraleAnni(db);
+  const anni = [...new Set([annoTessera(oggi()), ...Object.keys(QA).map(Number), ...(db.sede || []).filter(r => !r.eliminato && r.data).map(r => annoTessera(r.data)), ...(db.piattaforma || []).map(r => Number(r.anno))].filter(Boolean))].sort((a, b) => b - a);
+  if (!anni.includes(annoQuote)) annoQuote = annoTessera(oggi());
+  const proprie = !!QA[annoQuote];
+  const Q = quoteCentrale(db, annoQuote);
   const voci = listinoSede(db).filter(v => v.categoria === 'quote' && !nuovaIscrizione(v) && (v.attiva !== false || Q[v.id]));
   const cifra = n => n ? String(n).replace('.', ',') : '';
   el.innerHTML = `
     <div class="spiega" style="margin-bottom:12px">Quanto va versato al CAI centrale per ogni voce venduta in sede. Serve a Soci e quote per calcolare quanto la Sezione deve alla Sede centrale.
       Si aggiorna ogni anno, quando il CAI centrale comunica le quote.</div>
+    <label class="campo" style="max-width:220px">Tesseramento<select id="annoQuote">${anni.map(a => `<option${a === annoQuote ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
+    <p class="muto" style="margin:6px 0 12px">${proprie ? `Quote del tesseramento ${annoQuote}.` : `Per il ${annoQuote} valgono le quote attuali: se le cambi, diventano le quote del ${annoQuote}.`}</p>
     <table class="tab-dati" style="max-width:820px">
       <tr><th style="width:40%">Voce del listino sede</th><th class="num" style="width:120px">Prezzo in sede</th><th style="width:150px">Alla Sede centrale (€)</th><th class="num">Resta alla Sezione</th></tr>
       ${voci.map(v => `<tr data-id="${esc(v.id)}">
@@ -380,11 +388,14 @@ function centrale(el, ctx) {
     </table>
     <p class="muto" style="margin-bottom:0">Compaiono le voci del listino sede con categoria "Quote sociali". Lascia vuoto se una voce resta tutta alla Sezione. La nuova iscrizione resta sempre tutta alla Sezione.</p>`;
   el.onchange = e => {
+    if (e.target.id === 'annoQuote') { annoQuote = Number(e.target.value); ctx.ridisegna(); return; }
     const tr = e.target.closest('tr[data-id]'); if (!tr || !e.target.hasAttribute('data-quota')) return;
     const t = e.target.value.trim(), n = t ? leggiImporto(t) : NaN;
     if (t && (!Number.isFinite(n) || n < 0)) { e.target.value = cifra(Q[tr.dataset.id]); ctx.avviso('Importo non valido.'); return; }
     if (t) Q[tr.dataset.id] = n; else delete Q[tr.dataset.id];
-    salvaImpostazioni({ quoteCentrale: JSON.stringify(Q) }, chi(ctx)).catch(errore(ctx));
+    const valori = { quoteCentraleAnni: JSON.stringify({ ...QA, [annoQuote]: Q }) };
+    if (annoQuote >= annoTessera(oggi())) valori.quoteCentrale = JSON.stringify(Q);
+    salvaImpostazioni(valori, chi(ctx)).catch(errore(ctx));
     ctx.ridisegna();
   };
 }

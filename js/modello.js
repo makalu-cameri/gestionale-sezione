@@ -119,8 +119,9 @@ export const METODI_SEDE = ['POS', 'Contanti', 'Bonifico'];
 const LISTINO_INIZIALE = [
   { id: 'ord', nome: 'Rinnovo socio ordinario', prezzo: 45, categoria: 'quote' },
   { id: 'fam', nome: 'Rinnovo socio familiare', prezzo: 25, categoria: 'quote' },
-  { id: 'jun', nome: 'Rinnovo socio juniores', prezzo: 31, categoria: 'quote' },
+  { id: 'jun', nome: 'Rinnovo socio juniores', prezzo: 25, categoria: 'quote' },
   { id: 'gio', nome: 'Rinnovo socio giovane', prezzo: 16, categoria: 'quote' },
+  { id: 'gio2', nome: 'Rinnovo socio giovane (secondo figlio)', prezzo: 9, categoria: 'quote' },
   { id: 'nuova', nome: 'Nuova iscrizione', prezzo: 6, categoria: 'quote' },
   { id: 'ass1', nome: 'Assicurazione integrativa', prezzo: 12.5, categoria: 'quote' },
   { id: 'ass2', nome: 'Raddoppio massimali', prezzo: 5.15, categoria: 'quote' },
@@ -190,16 +191,24 @@ export function righePiattaforma(righe, annoScelto) {
     const idCai = testo(r, 'ID').replace(/\.0$/, '');
     out.push({
       id: `${anno}-${idCai || pulito(cognome) + '-' + pulito(nome)}`, anno: String(anno), idCai, uuid: testo(r, 'UUID'), cognome, nome,
-      categoria: testo(r, 'CATEGORIA'), capoNucleo: testo(r, 'CAPO_NUCLEO_UUID'), annoPrima: String(val(r, 'ANNO_PRIMA_ASSOCIAZIONE')).slice(0, 4),
+      categoria: /junior/i.test(testo(r, 'AGEVOLAZIONE_PROMOZIONE')) ? testo(r, 'AGEVOLAZIONE_PROMOZIONE') : testo(r, 'CATEGORIA'), capoNucleo: testo(r, 'CAPO_NUCLEO_UUID'), annoPrima: String(val(r, 'ANNO_PRIMA_ASSOCIAZIONE')).slice(0, 4),
       dataPagamento: giornoIso(val(r, 'DATA_PAGAMENTO')), dataRegistrazione: giornoIso(val(r, 'DATA_REGISTRAZIONE'))
     });
   }
   return out;
 }
 
-export function quoteCentrale(db) {
+export function quoteCentraleAnni(db) {
+  let a = {};
+  try { a = JSON.parse(db.impostazioni.quoteCentraleAnni || '{}') || {}; } catch (e) { a = {}; }
+  return typeof a === 'object' && !Array.isArray(a) ? a : {};
+}
+
+export function quoteCentrale(db, anno) {
   let q = {};
-  try { q = JSON.parse(db.impostazioni.quoteCentrale || '{}') || {}; } catch (e) { q = {}; }
+  const proprie = anno ? quoteCentraleAnni(db)[anno] : null;
+  if (proprie && typeof proprie === 'object') q = { ...proprie };
+  else try { q = JSON.parse(db.impostazioni.quoteCentrale || '{}') || {}; } catch (e) { q = {}; }
   listinoSede(db).filter(nuovaIscrizione).forEach(v => { delete q[v.id]; });
   delete q.nuova;
   return q;

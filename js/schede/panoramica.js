@@ -14,11 +14,16 @@ export default {
     let ent = 0, usc = 0;
     const mesi = Array.from({ length: 12 }, () => ({ e: 0, u: 0 }));
     const perCat = {};
+    const cat = Object.fromEntries(db.categorie.map(c => [c.id, c]));
     for (const m of delAnno) {
+      const c = cat[m.categoria];
+      if (m.tipo === 'G' || !c || !c.voce) continue;
       const i = Number(m.data.slice(5, 7)) - 1;
-      if (m.tipo === 'E') { ent += m.importo; mesi[i].e += m.importo; }
-      if (m.tipo === 'U') { usc += m.importo; mesi[i].u += m.importo; perCat[m.categoria] = (perCat[m.categoria] || 0) + m.importo; }
+      const lato = c.tipo || m.tipo, v = c.tipo && c.tipo !== m.tipo ? -m.importo : m.importo;
+      if (lato === 'E') { ent += v; mesi[i].e += v; }
+      if (lato === 'U') { usc += v; mesi[i].u += v; perCat[m.categoria] = (perCat[m.categoria] || 0) + v; }
     }
+    ent = Math.round(ent * 100) / 100; usc = Math.round(usc * 100) / 100;
     const max = Math.max(1, ...mesi.map(x => Math.max(x.e, x.u)));
     const senzaDoc = delAnno.filter(senzaDocumento).length;
     const aperti = anticipiAperti(db), daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
@@ -34,7 +39,7 @@ export default {
         <div class="carta cifra"><span class="et">Liquidità ${annoInCorso ? 'oggi' : 'al 31/12/' + anno}</span><span class="val num">${euro(totaleLiquidita)}</span><span class="nota">${db.conti.length} conti e casse${futuri ? ` · esclusi ${futuri} movimenti con data futura` : ''}</span></div>
         <div class="carta cifra"><span class="et">Entrate ${anno}</span><span class="val num e">${euro(ent)}</span></div>
         <div class="carta cifra"><span class="et">Uscite ${anno}</span><span class="val num u">${euro(usc)}</span></div>
-        <div class="carta cifra"><span class="et">${ent - usc >= 0 ? 'Avanzo' : 'Disavanzo'} ${anno}</span><span class="val num">${euro(ent - usc)}</span><span class="nota">entrate meno uscite, giroconti esclusi</span></div>
+        <div class="carta cifra"><span class="et">${ent - usc >= 0 ? 'Avanzo' : 'Disavanzo'} ${anno}</span><span class="val num">${euro(ent - usc)}</span><span class="nota">entrate meno uscite, come nel Bilancio ETS</span></div>
       </div>
 
       <div class="griglia g2">
@@ -42,7 +47,7 @@ export default {
           <h2>Entrate e uscite per mese</h2>
           <div class="barre">${mesi.map((x, i) => `
             <div class="mese" title="${MESI[i]}: entrate ${euro(x.e)}, uscite ${euro(x.u)}">
-              <div class="coppia"><div class="bar e" style="height:${x.e / max * 100}%"></div><div class="bar u" style="height:${x.u / max * 100}%"></div></div>
+              <div class="coppia"><div class="bar e" style="height:${Math.max(0, x.e) / max * 100}%"></div><div class="bar u" style="height:${Math.max(0, x.u) / max * 100}%"></div></div>
               <small>${MESI[i]}</small></div>`).join('')}
           </div>
           <div class="legenda"><span><i style="background:var(--in)"></i>Entrate</span><span><i style="background:var(--out-bar)"></i>Uscite</span></div>

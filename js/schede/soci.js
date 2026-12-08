@@ -78,12 +78,12 @@ function disegna(el, ctx) {
   const { db } = ctx;
   const listino = listinoSede(db);
   const voce = Object.fromEntries(listino.map(v => [v.id, v]));
-  const Q = quoteCentrale(db);
   const anni = new Set([annoTessera(oggi())]);
   sedeAttive(db).forEach(r => { if (voce[r.voce] && (categoriaDi(voce[r.voce]) || consegnaDi(voce[r.voce]))) anni.add(annoTessera(r.data)); });
   (db.piattaforma || []).forEach(r => { if (Number(r.anno)) anni.add(Number(r.anno)); });
   const elencoAnni = [...anni].sort((a, b) => b - a);
   if (!anni.has(anno)) anno = annoTessera(oggi());
+  const Q = quoteCentrale(db, anno);
   const soci = elencoSoci(db, listino, anno);
   const P = (db.piattaforma || []).filter(r => Number(r.anno) === anno);
   const conPt = P.length > 0;
