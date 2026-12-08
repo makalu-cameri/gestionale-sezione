@@ -59,16 +59,58 @@ function avviso(testo) {
   timerAvviso = setTimeout(() => a.classList.remove('on'), 2600);
 }
 
+let statoFinestra = '', toccata = false;
+const X_FINESTRA = '<div class="x-zona"><button type="button" class="x-chiudi" aria-label="Chiudi" title="Chiudi">×</button></div>';
+function fotoFinestra(f) {
+  return [...f.querySelectorAll('input,select,textarea,button')].filter(x => !x.closest('.x-zona,.salva-chiedi')).map(x =>
+    x.tagName === 'BUTTON' ? `${x.className}|${x.getAttribute('aria-pressed') || ''}`
+      : x.type === 'checkbox' || x.type === 'radio' ? String(x.checked)
+      : x.type === 'file' ? String(x.files?.length || 0) : x.value).join('\u0001');
+}
 function apriFinestra(html, quandoAperta) {
   const f = $('#finestra');
-  f.innerHTML = html;
+  f.innerHTML = X_FINESTRA + html;
   if (typeof f.showModal === 'function') f.showModal(); else f.setAttribute('open', '');
   if (quandoAperta) quandoAperta(f);
+  if (!f.querySelector(':scope > .x-zona')) f.insertAdjacentHTML('afterbegin', X_FINESTRA);
+  statoFinestra = fotoFinestra(f); toccata = false;
 }
 function chiudiFinestra() {
   const f = $('#finestra');
+  statoFinestra = ''; toccata = false;
   if (f.open && typeof f.close === 'function') f.close(); else f.removeAttribute('open');
 }
+function bottoneSalva(f) {
+  const ok = b => b && !b.disabled && b.offsetParent !== null;
+  const forms = [...f.querySelectorAll('form')];
+  for (const form of forms) { const b = form.querySelector('button[type="submit"]'); if (ok(b)) return b; }
+  return [...f.querySelectorAll('button.b-pri')].find(b => ok(b) && !b.closest('.salva-chiedi')) || null;
+}
+function chiudiChiedendo() {
+  const f = $('#finestra');
+  if (!f.open) return;
+  if (f.querySelector('.salva-chiedi')) return;
+  if (!statoFinestra || !toccata || fotoFinestra(f) === statoFinestra) { chiudiFinestra(); return; }
+  const salva = bottoneSalva(f);
+  f.insertAdjacentHTML('beforeend', `<div class="salva-chiedi" role="alertdialog" aria-labelledby="salvaChiediT"><div class="salva-chiedi-box">
+    <h2 id="salvaChiediT">Vuoi salvare le modifiche?</h2>
+    <p class="muto">Hai cambiato qualcosa in questa finestra e non l'hai ancora salvato.</p>
+    <div class="riga-bottoni"><button type="button" class="b" data-sc="resta">Continua a modificare</button><span class="riga-bottoni"><button type="button" class="b b-peri" data-sc="no">Non salvare</button>${salva ? '<button type="button" class="b b-pri" data-sc="si">Salva</button>' : ''}</span></div>
+  </div></div>`);
+  const box = f.querySelector('.salva-chiedi');
+  box.querySelector(salva ? '[data-sc="si"]' : '[data-sc="resta"]').focus();
+  box.onclick = e => {
+    const s = e.target.closest('[data-sc]')?.dataset.sc;
+    if (!s) return;
+    box.remove();
+    if (s === 'no') chiudiFinestra();
+    else if (s === 'si' && salva) { const form = salva.form; if (form && salva.type === 'submit') form.requestSubmit(salva); else salva.click(); }
+  };
+}
+$('#finestra').addEventListener('click', e => { if (e.target.closest('.x-chiudi')) chiudiChiedendo(); });
+$('#finestra').addEventListener('cancel', e => { e.preventDefault(); const c = $('#finestra .salva-chiedi'); if (c) c.remove(); else chiudiChiedendo(); });
+$('#finestra').addEventListener('close', () => { statoFinestra = ''; toccata = false; });
+['pointerdown', 'keydown'].forEach(t => $('#finestra').addEventListener(t, e => { if (!toccata && statoFinestra && !e.target.closest('.x-zona,.salva-chiedi')) { statoFinestra = fotoFinestra($('#finestra')); toccata = true; } }, true));
 
 let attuale = null;
 function disegnaMenu() {

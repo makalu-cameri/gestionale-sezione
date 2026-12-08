@@ -297,7 +297,7 @@ function valoriAnno(db, A, altro, L, Q) {
 function listino(el, ctx) {
   const { db } = ctx;
   const N = ctx.anno, T = tesseramentiEsercizio(N), inCorso = annoTessera(oggi());
-  if (scelta.esercizio !== N || !T.some(t => t.anno === scelta.anno)) scelta = { esercizio: N, anno: T.some(t => t.anno === inCorso) ? inCorso : T[0].anno };
+  if (scelta.esercizio !== N || !T.some(t => t.anno === scelta.anno)) scelta = { esercizio: N, anno: N };
   const A = scelta.anno, posA = T.findIndex(t => t.anno === A), altro = T[1 - posA].anno;
   const L = listinoSede(db, A);
   const uso = {};

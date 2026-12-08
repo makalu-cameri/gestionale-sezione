@@ -92,6 +92,68 @@ function piano(ctx, totali, tx, R) {
   return mesi;
 }
 
+function incassiRegistrati(ctx, R, anno) {
+  const nomi = Object.fromEntries(ctx.db.categorie.map(c => [c.id, c.nome]));
+  const cats = new Set([...Object.values(R.cat).filter(Boolean), ...['pal_soci', 'pal_terzi'].filter(c => c in nomi)]);
+  const scelti = ctx.db.movimenti.filter(m => !m.eliminato && m.tipo === 'E' && String(m.data || '').startsWith(anno) && cats.has(m.categoria));
+  const validi = scelti.filter(m => !stimato(m));
+  const nomeConto = id => (ctx.db.conti.find(c => c.id === id) || {}).nome || (id ? id : 'Senza conto');
+  const gruppi = chiave => {
+    const per = new Map();
+    for (const m of validi) {
+      const k = m[chiave] || '';
+      const g = per.get(k) || { id: k, nome: chiave === 'categoria' ? nomi[k] || k : nomeConto(k), tot: 0, n: 0 };
+      g.tot += Number(m.importo) || 0; g.n++;
+      per.set(k, g);
+    }
+    return [...per.values()].sort((a, b) => b.tot - a.tot);
+  };
+  const cat = gruppi('categoria'), conti = gruppi('conto');
+  const mesi = Array.from({ length: 12 }, () => ({ tot: 0, n: 0, cat: {}, conto: {} }));
+  for (const m of validi) {
+    const x = mesi[Number(String(m.data).slice(5, 7)) - 1];
+    if (!x) continue;
+    const v = Number(m.importo) || 0;
+    x.tot += v; x.n++;
+    x.cat[m.categoria] = (x.cat[m.categoria] || 0) + v;
+    x.conto[m.conto || ''] = (x.conto[m.conto || ''] || 0) + v;
+  }
+  return { cat, conti, mesi, n: validi.length, tot: validi.reduce((t, m) => t + (Number(m.importo) || 0), 0), stimati: scelti.length - validi.length };
+}
+
+function vistaMovimenti(I, anno, nomeMese, correnteI) {
+  const incassi = n => `${n} ${n === 1 ? 'incasso' : 'incassi'}`;
+  const elenco = I.mesi.map((m, i) => i).filter(i => I.mesi[i].n || i === correnteI);
+  const max = Math.max(...I.mesi.map(m => m.tot), 1);
+  return `<div class="spiega"><b>Dati dai movimenti registrati, non dal gestionale della palestra.</b> Per il ${anno} il ponte non ha pagamenti: qui sotto ci sono gli incassi della palestra già registrati nei movimenti, solo da consultare. Per correggerli usa la pagina Movimenti.</div>
+    <div class="griglia g2">
+      <div class="carta"><h2>Entrate palestra · ${anno}</h2>
+        <ul class="elenco pal-att">
+          ${I.cat.map(c => `<li><span>${esc(c.nome)}<small class="muto">${incassi(c.n)}</small></span><b class="num">${euro(c.tot)}</b></li>`).join('')}
+          <li class="pal-tot"><span><b>Totale incassato</b><small class="muto">${incassi(I.n)}</small></span><b class="num e">${euro(I.tot)}</b></li>
+        </ul>
+      </div>
+      <div class="carta"><h2>Per conto · ${anno}</h2>
+        <ul class="elenco pal-att">
+          ${I.conti.map(c => `<li><span>${esc(c.nome)}<small class="muto">${incassi(c.n)}</small></span><b class="num">${euro(c.tot)}</b></li>`).join('')}
+        </ul>
+      </div>
+    </div>
+    <div class="carta"><h2>Mese per mese · ${anno}</h2>
+      <div class="barre">${I.mesi.map((m, i) => `
+        <div class="mese" title="${MESI[i]}: ${euro(m.tot)}, ${incassi(m.n)}">
+          <div class="coppia"><div class="bar e" style="height:${m.tot / max * 100}%"></div></div>
+          <small>${MESI[i]}</small></div>`).join('')}
+      </div>
+      <div style="overflow-x:auto;margin-top:14px"><table class="tab-dati">
+        <tr><th>Mese</th>${I.cat.map(c => `<th class="num">${esc(c.nome)}</th>`).join('')}<th class="num">Totale</th>${I.conti.map(c => `<th class="num muto">${esc(c.nome)}</th>`).join('')}<th class="num">Incassi</th></tr>
+        ${elenco.map(i => { const m = I.mesi[i]; return `<tr><td>${nomeMese(i)}</td>${I.cat.map(c => `<td class="num">${m.cat[c.id] ? euro(m.cat[c.id]) : '–'}</td>`).join('')}<td class="num"><b>${euro(m.tot)}</b></td>${I.conti.map(c => `<td class="num muto">${m.conto[c.id] ? euro(m.conto[c.id]) : '–'}</td>`).join('')}<td class="num">${m.n || '–'}</td></tr>`; }).join('')}
+        <tr><td><b>Totale</b></td>${I.cat.map(c => `<td class="num"><b>${euro(c.tot)}</b></td>`).join('')}<td class="num"><b>${euro(I.tot)}</b></td>${I.conti.map(c => `<td class="num muto"><b>${euro(c.tot)}</b></td>`).join('')}<td class="num"><b>${I.n}</b></td></tr>
+      </table></div>
+      <p class="muto" style="margin-bottom:0">Solo lettura: entrate registrate nei movimenti con le categorie della palestra. Qui non si registra nulla, per non creare doppioni.${I.stimati ? ` ${I.stimati === 1 ? 'Escluso 1 movimento stimato' : `Esclusi ${I.stimati} movimenti stimati`}.` : ''}</p>
+    </div>`;
+}
+
 function registra(ctx, st, nome) {
   const chi = ctx.utente.nome, ora = new Date().toISOString();
   const record = [
@@ -201,6 +263,8 @@ function mostra(el, ctx, totali, transazioni, id, prova, sim) {
   const catE = ctx.db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
   const sel = (chiave, valore, opzioni) => `<select data-regola="${esc(chiave)}"${valore ? '' : ' style="border-color:var(--warn)"'}><option value="">Scegli…</option>${opzioni.map(o => `<option value="${esc(o.id)}"${o.id === valore ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select>`;
   const nomeMese = i => `${MESI[i]}${i === correnteI ? ' <small class="muto">fino a oggi</small>' : ''}`;
+  const registrati = delAnno.length ? null : incassiRegistrati(ctx, R, anno);
+  const daMov = registrati && registrati.n ? registrati : null;
 
   el.innerHTML = `<div class="griglia" style="gap:16px">
     ${!tx.length ? `<div class="spiega">${prova ? 'Nella simulazione i pagamenti della palestra arrivano da un file: caricalo qui sotto, in «Ponte di simulazione».' : 'I singoli pagamenti della palestra (ingressi, carnet, abbonamenti) compariranno qui e nei movimenti appena il gestionale della palestra comincerà a mandarli.'}</div>` : ''}
@@ -213,7 +277,7 @@ function mostra(el, ctx, totali, transazioni, id, prova, sim) {
       <div class="err" id="ponteErr" role="alert"></div>
     </div>` : ''}
     ${vecchio ? `<div class="spiega warn">L'ultimo aggiornamento dalla palestra è del ${esc(quando)}: controlla che il gestionale della palestra funzioni.</div>` : ''}
-    <div class="griglia g2">
+    ${daMov ? vistaMovimenti(daMov, anno, nomeMese, correnteI) : `<div class="griglia g2">
       <div class="carta"><h2>Entrate palestra · ${anno}</h2>
         <ul class="elenco pal-att">
           ${att.map(a => `<li><span>${esc(a)}${NOTE[a] ? `<small class="muto">${esc(NOTE[a])}</small>` : ''}</span><b class="num">${euro(perAtt[a])}</b></li>`).join('')}
@@ -236,8 +300,8 @@ function mostra(el, ctx, totali, transazioni, id, prova, sim) {
       </table></div>` : `<p class="muto">Nessun incasso della palestra nel ${anno}.</p>`}
       <p class="muto" style="margin-bottom:0">Il ponte non contiene nomi né dati personali.</p>
       ${senzaAnno ? `<p class="u" style="margin-bottom:0">${senzaAnno} ${senzaAnno === 1 ? 'pagamento è' : 'pagamenti sono'} senza metodo (POS, contanti o bonifico) e non ${senzaAnno === 1 ? 'viene registrato' : 'vengono registrati'}: correggili nel gestionale della palestra.</p>` : ''}
-    </div>
-    ${tx.length ? `<div class="carta"><h2>Versamenti della cassa palestra · ${anno}</h2>
+    </div>`}
+    ${tx.length && !daMov ? `<div class="carta"><h2>Versamenti della cassa palestra · ${anno}</h2>
       ${versAnno.length ? `<div style="overflow-x:auto"><table class="tab-dati">
         <tr><th>Versamento</th><th>Incassi in contanti</th><th class="num">Contanti incassati</th><th class="num">Versato</th><th class="num">Differenza</th></tr>
         ${versAnno.map(v => `<tr><td>${dataIt(v.a)}</td><td class="muto">${v.giorni} ${v.giorni === 1 ? 'giorno' : 'giorni'}${v.da ? ` dal ${dataIt(v.da)}` : ''}</td><td class="num">${euro(v.contanti)}</td><td class="num">${euro(v.versato)}</td><td class="num">${differenza(v.diff)}</td></tr>`).join('')}
