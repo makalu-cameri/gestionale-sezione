@@ -98,7 +98,7 @@ function guida(el, ctx) {
     </div>
     <div class="err" id="guidaErr" role="alert"></div>
     <div class="spiega" style="margin-top:12px">${google
-      ? 'Il file resta nella cartella dei documenti della Sezione sul Drive: lo vede solo l\'account della Sezione. Se la sostituisci, quella vecchia resta nella cartella.'
+      ? 'Il file resta sul Drive, nella cartella dove si trova il foglio dei dati: lo vede solo l\'account della Sezione. Se la sostituisci, quella vecchia resta nella cartella.'
       : 'Nella simulazione il file non va sul Drive: la guida si apre solo da questo browser e sparisce quando chiudi o ricarichi la pagina.'}</div>
   </div>`;
   const inp = el.querySelector('#guidaFile'), et = el.querySelector('#guidaEt'), err = el.querySelector('#guidaErr');
