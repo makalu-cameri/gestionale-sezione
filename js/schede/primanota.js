@@ -10,9 +10,10 @@ let ridimensiona = null;
 const fuoriBilancio = (m, cat) => m.tipo !== 'G' && !cat[m.categoria]?.voce;
 const giorno = m => String(m.data || '');
 const ORIGINI = { sed: 'Serata in sede', pal: 'Palestra', cnt: 'Cassa', bnk: 'Banca', rim: 'Spese' };
-const PAGINE = { sede: 'Serata in sede', palestra: 'Palestra', spese: 'Spese', contributi: 'Contributi' };
+const PAGINE = { sede: 'Serata in sede', palestra: 'Palestra', spese: 'Spese', contributi: 'Contributi', cassa: 'Cassa' };
 
 function paginaDi(db, m) {
+  if (String(m.id).startsWith('cnt-sposta-')) return 'cassa';
   const o = origine(db, m);
   if (o && o.soloLettura) return o.pagina;
   if (m.tipo === 'U') return 'spese';
@@ -214,7 +215,7 @@ function leggi(ctx, m, dest) {
     </div>`, fin => {
     fin.querySelector('#mChiudi').onclick = ctx.chiudiFinestra;
     const a = fin.querySelector('#mApri');
-    if (a) { a.onclick = () => { ctx.chiudiFinestra(); ctx.vai(dest); }; setTimeout(() => a.focus(), 30); }
+    if (a) { a.onclick = () => { ctx.chiudiFinestra(); ctx.vai(dest, dest === 'cassa' ? { sposta: m.id } : null); }; setTimeout(() => a.focus(), 30); }
   });
 }
 
