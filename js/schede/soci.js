@@ -99,12 +99,18 @@ function disegna(el, ctx) {
     const b = { ...d, voce, soci, P, conPt: P.length > 0 };
     const perChiave = new Map();
     P.forEach(r => { const k = chiaveSocio(r); perChiave.set(k, [...(perChiave.get(k) || []), r]); });
+    const abbina = s => {
+      const t = perChiave.get(s.chiave) || [];
+      if (t.length || s.cognome) return t;
+      const n = pulitoNome(s.nome);
+      return P.filter(r => pulitoNome(r.nome + r.cognome) === n || pulitoNome(r.cognome + r.nome) === n);
+    };
     const usate = new Set();
+    if (d.parz && P.length) elencoSoci(db, Object.values(voce), d.anno, '', '').forEach(s => abbina(s).forEach(r => usate.add(r.id)));
     for (const s of soci) {
       s.b = b;
       s.id = `${d.anno}|${s.chiave}`;
-      let trovati = perChiave.get(s.chiave) || [];
-      if (!trovati.length && !s.cognome) { const n = pulitoNome(s.nome); trovati = P.filter(r => pulitoNome(r.nome + r.cognome) === n || pulitoNome(r.cognome + r.nome) === n); }
+      const trovati = abbina(s);
       s.pt = trovati[0] || null;
       s.problemi = [];
       if (trovati.length > 1) s.problemi.push(`${trovati.length} soci con lo stesso nome in piattaforma`);
