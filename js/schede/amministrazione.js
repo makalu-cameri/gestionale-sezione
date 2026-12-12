@@ -553,6 +553,10 @@ function esercizio(el, ctx) {
       <label class="campo">Esercizio proposto all'apertura<input type="number" id="eAnno" value="${esc(imp.annoCorrente || '')}" min="2000" max="2100"></label>
       <label class="campo">Modello di rendiconto<select id="eMod"><option value="D" ${imp.modello !== 'E' ? 'selected' : ''}>Modello D (per cassa)</option><option value="E" ${imp.modello === 'E' ? 'selected' : ''}>Modello E aggregato (in valutazione)</option></select></label>
     </div>
+    <div class="due">
+      <label class="campo">I conti partono dal<input type="date" id="eInizio" value="${esc(imp.inizioConti || '')}" min="2000-01-01" max="2100-12-31"></label>
+    </div>
+    <p class="muto" style="margin:-4px 0 10px">Le serate prima di questa data valgono solo per i soci, non per i conti.</p>
     <div class="spiega">Il Modello E aggregato vale per gli enti con entrate sotto i 60.000 €: è da confermare con il commercialista. Per ora il bilancio usa sempre lo schema del Modello D.</div>
     <div class="riga-bottoni"><div class="err" id="eErr" role="alert"></div><button class="b b-pri">Salva</button></div></form>`;
   el.querySelector('#fEs').onsubmit = e => {
@@ -564,8 +568,12 @@ function esercizio(el, ctx) {
     if (!nome) { err.textContent = 'Scrivi il nome dell\'ente: compare sul rendiconto e sulle ricevute.'; return; }
     if (cf && !/^(\d{11}|[A-Z0-9]{16})$/.test(cf)) { err.textContent = 'Il codice fiscale dell\'ente ha 11 cifre (o 16 caratteri): controllalo.'; return; }
     if (!Number.isInteger(anno) || anno < 2000 || anno > 2100) { err.textContent = 'Scrivi un esercizio valido, per esempio ' + new Date().getFullYear() + '.'; return; }
+    const inizio = el.querySelector('#eInizio').value.trim();
+    const di = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inizio);
+    const dataOk = di && (d => d.getUTCFullYear() === +di[1] && d.getUTCMonth() + 1 === +di[2] && d.getUTCDate() === +di[3])(new Date(Date.UTC(+di[1], +di[2] - 1, +di[3])));
+    if (inizio && (!dataOk || +di[1] < 2000 || +di[1] > 2100)) { err.textContent = 'Scrivi una data valida per l\'inizio dei conti, per esempio 01/01/2025.'; return; }
     err.textContent = '';
-    salvaImpostazioni({ nomeSezione: nome, cfSezione: cf, runts: el.querySelector('#eRunts').value.trim(), sedeSezione: el.querySelector('#eSede').value.trim(), firmaRicevute: el.querySelector('#eFirma').value.trim(), annoCorrente: anno, modello: el.querySelector('#eMod').value }, chi(ctx)).catch(errore(ctx));
+    salvaImpostazioni({ nomeSezione: nome, cfSezione: cf, runts: el.querySelector('#eRunts').value.trim(), sedeSezione: el.querySelector('#eSede').value.trim(), firmaRicevute: el.querySelector('#eFirma').value.trim(), annoCorrente: anno, modello: el.querySelector('#eMod').value, inizioConti: inizio }, chi(ctx)).catch(errore(ctx));
     ctx.disegnaAnni?.();
     ctx.avviso('Impostazioni salvate.');
   };

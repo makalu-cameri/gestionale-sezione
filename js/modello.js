@@ -300,8 +300,11 @@ export function categoriePalestra(db) {
 }
 
 export const sedeAttive = db => (db.sede || []).filter(r => !r.eliminato);
+export const inizioConti = db => /^\d{4}-\d{2}-\d{2}$/.test(String(db.impostazioni.inizioConti || '')) ? db.impostazioni.inizioConti : '';
+export const primaDeiConti = (db, data) => !!inizioConti(db) && String(data).slice(0, 10) < inizioConti(db);
 
 export function movimentiSede(db, data) {
+  if (primaDeiConti(db, data)) return [];
   const conti = contiSede(db);
   const nomi = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
   const gruppi = {};
@@ -447,6 +450,6 @@ export function statoSimulazione() {
   const c = configurazioneIniziale();
   return {
     movimenti: [], categorie: c.categorie, conti: c.conti, registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [],
-    impostazioni: { ...c.impostazioni, nomeSezione: 'CAI Sezione di Cameri (simulazione)', quoteCentrale: JSON.stringify({ ord: 27.5, fam: 15.25, gio: 9.5, ass1: 12.5, ass2: 5.15 }) }
+    impostazioni: { ...c.impostazioni, nomeSezione: 'CAI Sezione di Cameri (simulazione)', inizioConti: '2025-01-01', quoteCentrale: JSON.stringify({ ord: 27.5, fam: 15.25, gio: 9.5, ass1: 12.5, ass2: 5.15 }) }
   };
 }

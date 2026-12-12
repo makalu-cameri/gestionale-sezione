@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -89,6 +89,7 @@ function disegna(el, ctx) {
   const spostata = bozza.visita && bozza.data && bozza.data !== giorno;
   const totale = delGiorno.reduce((t, r) => t + (Number(r.importo) || 0), 0);
   const st = confronto(db, giorno);
+  const fuori = primaDeiConti(db, giorno);
   const nomiConti = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
   const nomi = [...new Set(sedeAttive(db).filter(r => r.cognome).map(r => r.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const cognomi = [...new Set(sedeAttive(db).map(r => r.cognome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -112,6 +113,7 @@ function disegna(el, ctx) {
   const totAnno = tonda(elencoSerate.reduce((t, [, s]) => t + s.tot, 0));
   const metAnno = {};
   sedeAttive(db).forEach(r => { if (r.data.startsWith(String(ctx.anno))) metAnno[r.metodo] = (metAnno[r.metodo] || 0) + (Number(r.importo) || 0); });
+  const tuttePrima = elencoSerate.every(([d]) => primaDeiConti(db, d));
   const elencoMet = [...METODI_SEDE, ...Object.keys(metAnno).filter(m => !METODI_SEDE.includes(m))].filter(m => Math.abs(metAnno[m] || 0) > 0.004);
 
   const riga = v => {
@@ -133,9 +135,10 @@ function disegna(el, ctx) {
       </div>
       <b class="sede-lungo">${lungo(giorno)}</b>
     </div>
+    ${fuori ? `<div class="spiega">Prima dell'inizio dei conti (dal ${dataIt(inizioConti(db))}): vale solo per i soci, non entra in cassa né nel bilancio.</div>` : ''}
     <div class="griglia g4 sede-cifre">
       <div class="carta cifra"><span class="et">Incassato nella serata</span><span class="val num e">${euro(totale)}</span><span class="nota">${visite.length ? `${visite.length} ${visite.length === 1 ? 'registrazione' : 'registrazioni'}` : 'ancora nessuno'}</span></div>
-      ${METODI_SEDE.map(m => `<div class="carta cifra"><span class="et">${m}</span><span class="val num">${euro(perMet[m])}</span><span class="nota">${m === 'POS' ? 'da ritrovare nell\'estratto conto' : m === 'Contanti' ? 'in cassa sede' : 'da controllare in banca'}</span></div>`).join('')}
+      ${METODI_SEDE.map(m => `<div class="carta cifra"><span class="et">${m}</span><span class="val num">${euro(perMet[m])}</span><span class="nota">${fuori ? 'fuori dai conti' : m === 'POS' ? 'da ritrovare nell\'estratto conto' : m === 'Contanti' ? 'in cassa sede' : 'da controllare in banca'}</span></div>`).join('')}
       ${altriMet.map(m => `<div class="carta cifra"><span class="et">${esc(m || 'Metodo non indicato')}</span><span class="val num">${euro(perMet[m])}</span><span class="nota">metodo fuori elenco: correggi la registrazione</span></div>`).join('')}
     </div>
     <div class="sede-corpo">
@@ -179,15 +182,15 @@ function disegna(el, ctx) {
     </div>
     <div class="griglia g2">
       <div class="carta"><h2>Nei movimenti</h2>
-        ${st.daFare ? `<div class="spiega warn" style="margin-bottom:10px">I movimenti non corrispondono alle registrazioni di questa serata.</div><button type="button" class="b b-pri" id="allinea">Allinea i movimenti</button>` : ''}
+        ${st.daFare ? `<div class="spiega warn" style="margin-bottom:10px">${fuori ? 'Ci sono movimenti di questa serata da togliere.' : 'I movimenti non corrispondono alle registrazioni di questa serata.'}</div><button type="button" class="b b-pri" id="allinea">Allinea i movimenti</button>` : ''}
         ${st.voluti.length ? `<ul class="elenco">${st.voluti.map(v => `<li><span>${esc(v.descrizione.split(' · ').slice(1).join(' · '))}<br><small class="muto">${esc(nomiConti[v.conto] || 'conto da scegliere')}</small></span><b class="num">${euro(v.importo)}</b></li>`).join('')}</ul>
           <p class="muto" style="margin-bottom:0">Un'entrata per categoria e metodo di pagamento, aggiornata da sola a ogni registrazione. <button type="button" class="link" id="apriPN">Apri nei movimenti</button></p>`
-        : '<p class="muto" style="margin:0">Quando registri qualcuno, gli incassi della serata finiscono da soli nei movimenti.</p>'}
+        : fuori && st.daFare ? '' : `<p class="muto" style="margin:0">${fuori ? 'Nessun movimento: serata prima dell\'inizio dei conti.' : 'Quando registri qualcuno, gli incassi della serata finiscono da soli nei movimenti.'}</p>`}
       </div>
       <div class="carta"><h2>Serate del ${ctx.anno}</h2>
         ${elencoSerate.length ? `<div class="totali"><span>Totale <b class="num">${euro(totAnno)}</b> in ${elencoSerate.length} ${elencoSerate.length === 1 ? 'serata' : 'serate'}</span>${elencoMet.map(m => `<span>${esc(m || 'Metodo non indicato')} <b class="num">${euro(metAnno[m])}</b></span>`).join('')}</div>
-          <ul class="elenco">${elencoSerate.slice(0, 12).map(([d, s]) => `<li><button type="button" class="link" data-vai="${d}"${d === giorno ? ' aria-current="date"' : ''}>${dataIt(d)}${d === giorno ? ' <span class="pillola ok">aperta</span>' : ''}</button><span class="muto">${s.visite.size} reg. · <b class="num">${euro(s.tot)}</b>${confronto(db, d).daFare ? ' <span class="pillola warn">da allineare</span>' : ''}</span></li>`).join('')}</ul>
-          <p class="muto" style="margin-bottom:0">${elencoSerate.length > 12 ? `Qui le ultime 12 serate. ` : ''}<button type="button" class="link" id="apriPNAnno">Tutti i movimenti delle serate del ${ctx.anno}</button></p>`
+          <ul class="elenco">${elencoSerate.slice(0, 12).map(([d, s]) => `<li><button type="button" class="link" data-vai="${d}"${d === giorno ? ' aria-current="date"' : ''}>${dataIt(d)}${d === giorno ? ' <span class="pillola ok">aperta</span>' : ''}</button><span class="muto">${s.visite.size} reg. · <b class="num">${euro(s.tot)}</b>${confronto(db, d).daFare ? ' <span class="pillola warn">da allineare</span>' : primaDeiConti(db, d) ? ' <span class="pillola">solo soci</span>' : ''}</span></li>`).join('')}</ul>
+          <p class="muto" style="margin-bottom:0">${elencoSerate.length > 12 ? `Qui le ultime 12 serate. ` : ''}${tuttePrima ? 'Serate prima dell\'inizio dei conti: nessun movimento.' : `<button type="button" class="link" id="apriPNAnno">Tutti i movimenti delle serate del ${ctx.anno}</button>`}</p>`
         : `<p class="muto" style="margin:0">Nessuna serata registrata nel ${ctx.anno}.</p>`}
       </div>
     </div>
