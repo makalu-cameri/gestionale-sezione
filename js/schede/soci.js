@@ -1,5 +1,5 @@
 import { salva, sostituisci } from '../dati.js';
-import { euro, esc, dataIt, oggi, listinoSede, vociSedeTutte, sedeAttive, CONSEGNA, consegnaDi, consegneCoerenti, CATEGORIE_SOCIO, categoriaDi, nomeCompleto, chiaveSocio, annoTessera, quoteCentrale, righePiattaforma, categoriaTesto, pulitoNome } from '../modello.js';
+import { euro, esc, dataIt, oggi, listinoSede, vociSedeTutte, sedeAttive, CONSEGNA, consegnaDi, consegneCoerenti, CATEGORIE_SOCIO, categoriaDi, nomeCompleto, chiaveSocio, annoTessera, quoteCentrale, righePiattaforma, categoriaTesto, pulitoNome, inizioConti, primaDeiConti } from '../modello.js';
 import { leggiFoglio } from '../foglio.js';
 
 let vista = { esercizio: 0, tipo: 'es' };
@@ -15,6 +15,7 @@ export default {
 };
 
 const pl = (n, uno, piu) => `${n} ${n === 1 ? uno : piu}`;
+const pagatoIl = r => r.dataPagamento || r.dataRegistrazione || '';
 
 function annoDa(x) {
   if (x instanceof Date) return isNaN(x) ? '' : String(x.getFullYear());
@@ -115,26 +116,38 @@ function disegna(el, ctx) {
         if (s.pt.annoPrima && nuovoPt !== s.nuovo) s.problemi.push(nuovoPt ? 'in piattaforma è una nuova iscrizione' : 'in piattaforma è un rinnovo');
       }
     }
-    b.soloPt = P.filter(r => !usate.has(r.id) && (!d.parz || dentro(r))).map(r => ({ ...r, b }));
+    const liberi = P.filter(r => !usate.has(r.id) && (!d.parz || dentro(r))).map(r => ({ ...r, b }));
+    const pc = r => !!pagatoIl(r) && primaDeiConti(db, pagatoIl(r));
+    b.primaConti = liberi.filter(r => pc(r)).map(r => ({ ...r, pc: true }));
+    b.soloPt = liberi.filter(r => !pc(r));
+    b.n = soci.length + b.primaConti.length;
+    b.nuovi = soci.filter(s => s.nuovo).length + b.primaConti.filter(r => r.annoPrima && r.annoPrima === String(d.anno)).length;
     b.mancanti = b.conPt ? soci.filter(s => !s.pt).length : 0;
     b.discordi = soci.filter(s => s.problemi.length).length;
     b.caricato = P.reduce((u, r) => r.caricatoIl > u ? r.caricatoIl : u, '');
     b.perUuid = Object.fromEntries(P.filter(r => r.uuid).map(r => [r.uuid, r]));
     b.perCat = Object.fromEntries(CATEGORIE_SOCIO.map(c => [c.id, 0]));
     soci.forEach(s => { if (s.categoria) b.perCat[s.categoria]++; });
+    b.primaConti.forEach(r => { const c = categoriaTesto(r.categoria); if (c) b.perCat[c]++; });
     b.daDare = k => soci.filter(s => s.consegna[k] === 'no').length;
     let dovuto = 0, senzaQuota = 0;
     soci.forEach(s => s.righe.forEach(r => {
       if (!voce[r.voce] || voce[r.voce].categoria !== 'quote' || consegnaDi(voce[r.voce]) === 'tessera') return;
       if (Q[r.voce] === undefined) senzaQuota++; else dovuto += Number(Q[r.voce]) || 0;
     }));
+    b.primaConti.forEach(r => {
+      const c = categoriaTesto(r.categoria);
+      const v = c && listino.find(x => x.categoria === 'quote' && categoriaDi(x) === c && consegnaDi(x) === 'bollino');
+      if (!v || Q[v.id] === undefined) senzaQuota++; else dovuto += Number(Q[v.id]) || 0;
+    });
     b.dovuto = Math.round(dovuto * 100) / 100;
     b.senzaQuota = senzaQuota;
-    b.prima = d.parz ? 0 : soci.filter(s => s.data < `${N}-01-01`).length;
+    b.prima = d.parz ? 0 : soci.filter(s => s.data < `${N}-01-01`).length + b.primaConti.filter(r => pagatoIl(r) < `${N}-01-01`).length;
     return b;
   });
   const soci = blocchi.flatMap(b => b.soci);
   const soloPt = blocchi.flatMap(b => b.soloPt);
+  const primaConti = blocchi.flatMap(b => b.primaConti);
   const conPt = blocchi.some(b => b.conPt);
   const ordine = x => `${x.cognome || x.nome} ${x.nome}`.toLowerCase();
   soci.sort((a, b) => ordine(a).localeCompare(ordine(b)) || a.b.anno - b.b.anno);
@@ -182,7 +195,15 @@ function disegna(el, ctx) {
     const cerca = s => !testo || nomeCompleto(s).toLowerCase().includes(testo) || `${s.cognome} ${s.nome}`.toLowerCase().includes(testo);
     const visibili = soci.filter(s => cerca(s) && (!filtro || (filtro === 'cons' ? Object.values(s.consegna).includes('no') : (s.b.conPt && !s.pt) || s.problemi.length)));
     const arancioni = !filtro || filtro === 'pt' ? soloPt.filter(cerca) : [];
-    return visibili.length || arancioni.length ? `<div class="so-elenco">${visibili.map(s => `<div class="so-blocco${s.id === aperto ? ' aperto' : ''}">
+    const tutti = [...visibili, ...(filtro ? [] : primaConti.filter(cerca))].sort((a, b) => ordine(a).localeCompare(ordine(b)) || a.b.anno - b.b.anno);
+    const rigaPc = r => `<div class="so-blocco${'pc:' + r.id === aperto ? ' aperto' : ''}">
+        <button type="button" class="so-riga con-pt" data-apri="${esc('pc:' + r.id)}" aria-expanded="${'pc:' + r.id === aperto}">
+          <span class="so-pt si" title="In piattaforma">✓</span><span class="so-chi"><b>${chiPt(r)}${tag(r.b)}</b><small><span class="cat-${categoriaTesto(r.categoria) || 'nessuna'}">${esc(bello(r.categoria) || 'Categoria non indicata')}</span> · pagato il ${dataIt(pagatoIl(r))}</small></span>
+          <span class="so-stato"><span class="pillola">prima dei conti</span></span>
+        </button>
+        ${'pc:' + r.id === aperto ? `<div class="so-dett"><p class="muto" style="margin:4px 0">${infoPt(r)}${famiglia(r) ? `<br>${famiglia(r)}` : ''}<br>Pagato prima dell'inizio dei conti (${dataIt(inizioConti(db))}): importo e consegne non sono nel gestionale.</p></div>` : ''}
+      </div>`;
+    return tutti.length || arancioni.length ? `<div class="so-elenco">${tutti.map(s => s.pc ? rigaPc(s) : `<div class="so-blocco${s.id === aperto ? ' aperto' : ''}">
         <button type="button" class="so-riga${conPt ? ' con-pt' : ''}" data-apri="${esc(s.id)}" aria-expanded="${s.id === aperto}">
           ${segno(s)}<span class="so-chi"><b>${esc(s.cognome ? `${s.cognome} ${s.nome}` : s.nome)}${tag(s.b)}</b><small><span class="cat-${s.categoria || 'nessuna'}">${nomeCat(s.categoria)}</span> · ${s.nuovo ? 'nuova iscrizione' : 'rinnovo'} del ${dataIt(s.data)}</small></span>
           <span class="so-stato">${s.problemi.length ? '<span class="pillola warn">da controllare</span>' : ''}${s.omonimi ? '<span class="pillola warn">possibili omonimi</span>' : ''}${Object.keys(s.consegna).map(k => pill(s, k)).join('')}</span>
@@ -196,20 +217,20 @@ function disegna(el, ctx) {
         ${'pt:' + r.id === aperto ? `<div class="so-dett"><p class="muto" style="margin:4px 0">${infoPt(r)}${famiglia(r) ? `<br>${famiglia(r)}` : ''}</p>
           <p class="warn-testo" style="margin:4px 0 0">È nella piattaforma CAI ma non risulta nessun pagamento registrato nel gestionale. Se ha pagato in sede, registralo in Serata in sede alla data giusta (con nome e cognome uguali alla piattaforma); se ha pagato con bonifico lo collegheremo dalla Banca.</p></div>` : ''}
       </div>`).join('')}</div>`
-      : `<div class="vuoto">${soci.length || soloPt.length ? 'Nessun socio con questi filtri.' : es ? `Nessun socio registrato in Serata in sede nel ${N}.` : `Nessun socio registrato per il tesseramento ${N}.`}</div>`;
+      : `<div class="vuoto">${soci.length || soloPt.length || primaConti.length ? 'Nessun socio con questi filtri.' : es ? `Nessun socio registrato in Serata in sede nel ${N}.` : `Nessun socio registrato per il tesseramento ${N}.`}</div>`;
   };
 
   const carta = b => `<div class="carta so-blocco${b.b2 ? ' so-b2' : ''}">
       <h2 class="qc-tit">${b.titolo}${corso(b.anno)}</h2>
-      ${b.soci.length ? `<div class="griglia g4">
-        <div class="cifra"><span class="et">Soci</span><span class="val num">${b.soci.length}</span><span class="nota">${pl(b.soci.filter(s => s.nuovo).length, 'nuova iscrizione', 'nuove iscrizioni')}${b.prima ? ` · ${b.prima} ${b.prima === 1 ? 'pagato' : 'pagati'} nel ${N - 1}` : ''}</span></div>
+      ${b.n ? `<div class="griglia g4">
+        <div class="cifra"><span class="et">Soci</span><span class="val num">${b.n}</span><span class="nota">${pl(b.nuovi, 'nuova iscrizione', 'nuove iscrizioni')}${b.prima ? ` · ${b.prima} ${b.prima === 1 ? 'pagato' : 'pagati'} nel ${N - 1}` : ''}</span></div>
         <div class="cifra"><span class="et">Per categoria</span><span class="so-cat-tot">${CATEGORIE_SOCIO.filter(c => c.id !== 'juniores' || b.perCat.juniores).map(c => `<span class="cat-${c.id}">${b.perCat[c.id]} ${b.perCat[c.id] === 1 ? c.nome.toLowerCase() : c.plurale}</span>`).join('')}</span></div>
         <div class="cifra"><span class="et">Da consegnare</span><span class="val num ${b.daDare('bollino') + b.daDare('tessera') ? 'u' : 'e'}">${b.daDare('bollino') + b.daDare('tessera')}</span><span class="nota">${pl(b.daDare('bollino'), 'bollino', 'bollini')} · ${pl(b.daDare('tessera'), 'tessera', 'tessere')}</span></div>
         <div class="cifra"><span class="et">Alla Sede centrale</span><span class="val num">${euro(b.dovuto)}</span>${b.senzaQuota ? `<span class="nota" title="Compila Amministrazione › Quote e listino">${pl(b.senzaQuota, 'voce', 'voci')} senza quota</span>` : ''}</div>
       </div>` : `<p class="muto" style="margin:0">${b.vuoto}</p>`}
     </div>`;
   const rigaPt = b => {
-    const n = b.soci.length, si = n - b.mancanti, sp = b.soloPt.length;
+    const n = b.n, si = n - b.mancanti, sp = b.soloPt.length;
     return `Piattaforma ${b.anno}: ${si} su ${n} in piattaforma${b.mancanti ? `, <b>${b.mancanti} non ancora</b>` : ''}${sp ? `, <b>${sp} solo in piattaforma</b>` : ''}${b.discordi ? `, <b>${b.discordi} con dati diversi</b>` : ''}${!b.mancanti && !sp && !b.discordi ? ', tutto corrisponde' : ''} · file del ${dataIt(b.caricato.slice(0, 10))}`;
   };
   const conFile = blocchi.filter(b => b.conPt);
@@ -264,14 +285,19 @@ function disegna(el, ctx) {
       if (!righe.length) { ctx.avviso('Il file non contiene soci.'); return; }
       const ora = new Date().toISOString();
       const anniFile = [...new Set(righe.map(r => r.anno))];
-      const tenute = (db.piattaforma || []).filter(r => !anniFile.includes(String(r.anno)));
-      sostituisci('piattaforma', [...tenute, ...righe.map(r => ({ ...r, caricatoIl: ora }))], ctx.utente.nome, `File piattaforma "${f.name}": ${pl(righe.length, 'socio', 'soci')} ${anniFile.join(', ')}`);
+      const nuove = new Map(righe.map(r => [r.id, { ...r, caricatoIl: ora }]));
+      const vecchie = db.piattaforma || [];
+      const giaC = new Set(vecchie.map(r => r.id));
+      const conta = Object.fromEntries(anniFile.map(a => [a, { nuovi: 0, agg: 0 }]));
+      nuove.forEach(r => conta[r.anno][giaC.has(r.id) ? 'agg' : 'nuovi']++);
+      const esito = anniFile.slice().sort().map(a => `Piattaforma ${a}: ${pl(conta[a].nuovi, 'nuovo', 'nuovi')}, ${pl(conta[a].agg, 'aggiornato', 'aggiornati')}.`).join(' ');
+      sostituisci('piattaforma', [...vecchie.map(r => nuove.get(r.id) || r), ...[...nuove.values()].filter(r => !giaC.has(r.id))], ctx.utente.nome, `File piattaforma "${f.name}": ${esito}`);
       const nf = anniFile.map(Number).filter(Boolean).sort((a, b) => a - b);
       const visti = blocchi.map(b => b.anno);
       const fuori = nf.filter(a => !visti.includes(a));
       filtro = ''; aperto = '';
       const dove = fuori.map(a => a === N + 1 ? `Per il ${a} passa a «Esercizio ${N}» o scegli l'esercizio ${a}.` : `Per il ${a} scegli in alto l'esercizio ${a}.`).join(' ');
-      ctx.avviso(`${righe.length === 1 ? 'Caricato' : 'Caricati'} ${pl(righe.length, 'socio', 'soci')} ${anniFile.join(', ')} dalla piattaforma.${dove ? ' ' + dove : ''}`);
+      ctx.avviso(`${esito}${dove ? ' ' + dove : ''}`);
       disegna(el, ctx);
     } catch (err) {
       ctx.avviso('Non riesco a leggere il file: ' + err.message);
