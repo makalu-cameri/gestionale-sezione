@@ -1,4 +1,4 @@
-import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, linkDocumento } from '../dati.js';
+import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, cestinaDocumento, attendiSalvataggi, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
 import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, valoriListino, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione } from '../modello.js';
 
@@ -98,7 +98,7 @@ function guida(el, ctx) {
     </div>
     <div class="err" id="guidaErr" role="alert"></div>
     <div class="spiega" style="margin-top:12px">${google
-      ? 'Il file resta sul Drive, nella cartella dove si trova il foglio dei dati: lo vede solo l\'account della Sezione. Se la sostituisci, quella vecchia resta nella cartella.'
+      ? 'Il file resta sul Drive, nella cartella dove si trova il foglio dei dati: lo vede solo l\'account della Sezione. Se la sostituisci, quella vecchia va nel cestino del Drive.'
       : 'Nella simulazione il file non va sul Drive: la guida si apre solo da questo browser e sparisce quando chiudi o ricarichi la pagina.'}</div>
   </div>`;
   const inp = el.querySelector('#guidaFile'), et = el.querySelector('#guidaEt'), err = el.querySelector('#guidaErr');
@@ -115,9 +115,23 @@ function guida(el, ctx) {
     }
     et.firstChild.textContent = 'Carico la guida…'; inp.disabled = true;
     try {
+      const vecchio = imp.guidaPdf;
       const id = await caricaDocumento(f, 'Guida all\'uso del gestionale');
-      salvaImpostazioni({ guidaPdf: id, guidaCaricataIl: new Date().toISOString(), guidaCaricataDa: chi(ctx) }, chi(ctx)).catch(errore(ctx));
-      ctx.avviso('Guida caricata.');
+      let salvato = true;
+      try {
+        await salvaImpostazioni({ guidaPdf: id, guidaCaricataIl: new Date().toISOString(), guidaCaricataDa: chi(ctx) }, chi(ctx));
+        await attendiSalvataggi();
+      } catch (e) {
+        salvato = false;
+        errore(ctx)(e);
+      }
+      if (salvato) {
+        let tolta = true;
+        if (vecchio && vecchio !== id) {
+          try { await cestinaDocumento(vecchio); } catch (e) { tolta = false; }
+        }
+        ctx.avviso(tolta ? 'Guida caricata.' : 'Guida caricata. La guida vecchia non è stata tolta dal Drive: toglila a mano.');
+      }
       if (sezione === 'guida' && document.querySelector('.schede-int [data-s="guida"][aria-selected="true"]')) ctx.ridisegna();
     } catch (e) {
       err.textContent = 'Guida non caricata: ' + e.message;

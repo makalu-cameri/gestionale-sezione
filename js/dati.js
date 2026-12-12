@@ -34,6 +34,16 @@ async function svuota() {
     lavorando = false;
   }
 }
+export function attendiSalvataggi() {
+  return new Promise((ok, ko) => {
+    const guarda = st => {
+      if (st.ultimoErrore) { ascoltatori.delete(guarda); ko(new Error(st.ultimoErrore === 'SCADUTA' ? 'sessione scaduta' : st.ultimoErrore)); }
+      else if (!st.inCorso) { ascoltatori.delete(guarda); ok(); }
+    };
+    ascoltatori.add(guarda);
+    guarda({ inCorso: coda.length, ultimoErrore });
+  });
+}
 export function riprova() { ultimoErrore = ''; avvisa(); svuota(); }
 
 const CHIAVE_PROVA = 'gestionaleSezione.simulazione.v1';
@@ -332,6 +342,11 @@ export async function caricaDocumento(file, nome, anno) {
   };
   try { return await invia(await cartellaDocumenti(annoDoc)); }
   catch (e) { if (e.status === 404 && annoDoc) return invia(await cartellaDocumenti(annoDoc, true)); throw e; }
+}
+
+export async function cestinaDocumento(id) {
+  if (!id || /^prova:/.test(id) || modalita !== 'google') return;
+  await api('PATCH', `${DRIVE}/${encodeURIComponent(id)}?fields=id`, { trashed: true });
 }
 
 export async function leggiDocumento(id) {
