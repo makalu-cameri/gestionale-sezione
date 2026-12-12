@@ -166,17 +166,68 @@ function registra(ctx, st, nome) {
   return st.daFare;
 }
 
+function allinea(ctx, totali, transazioni) {
+  const tx = transazioni || [];
+  const esito = { fatti: 0, inBanca: 0, mesi: 0 };
+  const anni = new Set([...tx, ...totali.filter(r => !r.stima)].map(r => r.mese.slice(0, 4)));
+  if (!anni.size) return esito;
+  const stati = piano(ctx, totali, tx, regole(ctx));
+  for (const mese of Object.keys(stati).sort()) {
+    const s = stati[mese];
+    if (!s.daFare || s.mancano || s.bloccato || !anni.has(mese.slice(0, 4))) continue;
+    esito.fatti += registra(ctx, s, `${MESI_LUNGHI[Number(mese.slice(5, 7)) - 1]} ${mese.slice(0, 4)}`);
+    esito.inBanca += s.inBanca;
+    esito.mesi++;
+  }
+  return esito;
+}
+
+async function leggi(ctx) {
+  if (ctx.modalita !== 'google') {
+    const p = ponteSimulazione();
+    return { totali: [], transazioni: p ? p.righe : null, id: null, prova: true, sim: p };
+  }
+  const id = String(ctx.db.impostazioni.ponteId || '');
+  if (!id) return null;
+  const p = await leggiPonteTutto(id);
+  return { totali: p.totali || [], transazioni: p.transazioni, id, prova: false, sim: null };
+}
+
+let inCorso = null;
+
+function corsa(ctx) {
+  if (!inCorso) inCorso = leggi(ctx)
+    .then(d => ({ d, esito: d ? allinea(ctx, d.totali, d.transazioni) : { fatti: 0, inBanca: 0, mesi: 0 } }))
+    .finally(() => { inCorso = null; });
+  return inCorso;
+}
+
+export async function allineaPalestra(ctx) {
+  return (await corsa(ctx)).esito;
+}
+
+function avvisaEsito(ctx, e) {
+  if (!e.fatti) return;
+  ctx.avviso(`Palestra: ${e.fatti === 1 ? 'registrato 1 movimento' : `registrati ${e.fatti} movimenti`}.${e.inBanca ? ` ${e.inBanca} ${e.inBanca === 1 ? 'riga della banca' : 'righe della banca'} da ricontrollare.` : ''}`);
+}
+
+function aggiorna(el, ctx, d) {
+  avvisaEsito(ctx, allinea(ctx, d.totali, d.transazioni));
+  mostra(el, ctx, d);
+}
+
 export default {
   id: 'palestra',
   titolo: 'Palestra',
   disegna(el, ctx) {
-    const google = ctx.modalita === 'google';
-    const id = String(ctx.db.impostazioni.ponteId || '');
-    if (!google) { const p = ponteSimulazione(); mostra(el, ctx, [], p ? p.righe : null, null, true, p); return; }
-    if (!id) { collega(el, ctx); return; }
-    el.innerHTML = '<div class="scheletro"><div></div><div></div><div></div></div>';
-    leggiPonteTutto(id)
-      .then(p => mostra(el, ctx, p.totali, p.transazioni, id, false))
+    if (ctx.modalita === 'google' && !ctx.db.impostazioni.ponteId) { collega(el, ctx); return; }
+    if (ctx.modalita === 'google') el.innerHTML = '<div class="scheletro"><div></div><div></div><div></div></div>';
+    corsa(ctx)
+      .then(({ d, esito }) => {
+        if (!d) { collega(el, ctx); return; }
+        avvisaEsito(ctx, esito);
+        mostra(el, ctx, d);
+      })
       .catch(e => {
         el.innerHTML = `<div class="spiega warn">Non riesco a leggere il foglio ponte: ${esc(e.message)}</div>`;
       });
@@ -208,7 +259,8 @@ function collega(el, ctx) {
   };
 }
 
-function mostra(el, ctx, totali, transazioni, id, prova, sim) {
+function mostra(el, ctx, d) {
+  const { totali, transazioni, id, prova, sim } = d;
   const anno = String(ctx.anno);
   const R = regole(ctx);
   const tx = transazioni || [];
@@ -242,7 +294,7 @@ function mostra(el, ctx, totali, transazioni, id, prova, sim) {
   const ultimoMese = anno < adesso.slice(0, 4) ? 12 : anno === adesso.slice(0, 4) ? Number(adesso.slice(5, 7)) : 0;
   const correnteI = anno === adesso.slice(0, 4) ? ultimoMese - 1 : -1;
   const elencoMesi = Array.from({ length: ultimoMese }, (_, i) => i).filter(i => mesi[i].tot || statoDi(i).registrati || statoDi(i).daFare || i === correnteI);
-  const pronti = elencoMesi.map(i => [i, statoDi(i)]).filter(([, s]) => s.daFare && !s.mancano && !s.bloccato);
+  const mancaRegola = elencoMesi.some(i => statoDi(i).mancano && !statoDi(i).bloccato);
   const ultimo = [...tx, ...totali.filter(r => !r.stima)].reduce((u, r) => r.aggiornato > u ? r.aggiornato : u, '');
   const vecchio = !prova && ultimo && (Date.now() - new Date(ultimo).getTime()) > 2 * 864e5;
   const quando = ultimo ? new Date(ultimo).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
@@ -251,13 +303,12 @@ function mostra(el, ctx, totali, transazioni, id, prova, sim) {
   const V = versamentiPalestra(ctx.db, tx);
   const versAnno = V.elenco.filter(v => v.a.startsWith(anno));
   const differenza = d => Math.abs(d) < 0.005 ? '<span class="muto">pari</span>' : d > 0 ? `<span class="u">${euro(d)}</span> <small class="muto">restano in palestra</small>` : `<span class="e">${euro(-d)}</span> <small class="muto">versati in più</small>`;
-  const cellaStato = (s, i, m) => statoMese(s, i, m) + (s.senza ? ` <span class="pillola warn">${s.senza} senza metodo</span>` : '');
-  const statoMese = (s, i, m) => {
-    if (s.bloccato) return '<span class="pillola warn" title="Nel ponte mancano i pagamenti di questo mese già registrati: la palestra sta aggiornando il ponte. Riprova tra poco.">in aggiornamento</span>';
-    if (!s.daFare && !s.registrati) return s.senza ? '' : '<span class="muto">–</span>';
-    if (!s.daFare) return '<span class="pillola">registrato</span>';
+  const cellaStato = s => statoMese(s) + (s.senza ? ` <span class="pillola warn">${s.senza} senza metodo</span>` : '');
+  const statoMese = s => {
+    if (s.bloccato) return '<span class="pillola warn" title="Nel ponte mancano pagamenti di questo mese già registrati: la palestra sta aggiornando il ponte. Si sistema da solo.">in aggiornamento</span>';
     if (s.mancano) return '<span class="pillola warn">manca categoria o conto</span>';
-    return `<button class="b" type="button" data-registra="${i}">${s.registrati ? 'Aggiorna' : 'Registra'}</button>${s.inBanca ? ` <span class="pillola warn" title="Uno o più movimenti da cambiare sono già abbinati a righe della banca: quelle righe torneranno da sistemare.">${s.inBanca} in banca</span>` : ''}`;
+    if (!s.daFare && !s.registrati) return s.senza ? '' : '<span class="muto">–</span>';
+    return '<span class="pillola">registrato</span>';
   };
   const senzaAnno = elencoMesi.reduce((t, i) => t + statoDi(i).senza, 0);
   const catE = ctx.db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
@@ -295,10 +346,11 @@ function mostra(el, ctx, totali, transazioni, id, prova, sim) {
     <div class="carta"><h2>Mese per mese · ${anno}</h2>
       ${elencoMesi.length ? `<div style="overflow-x:auto"><table class="tab-dati">
         <tr><th>Mese</th>${att.map(a => `<th class="num">${esc(a)}</th>`).join('')}<th class="num">Totale</th>${metodiUsati.map(m => `<th class="num muto">${esc(m)}</th>`).join('')}<th>Movimenti</th></tr>
-        ${elencoMesi.map(i => { const m = mesi[i]; return `<tr><td>${nomeMese(i)}</td>${att.map(a => `<td class="num">${m.att[a] ? euro(m.att[a]) : '–'}</td>`).join('')}<td class="num"><b>${euro(m.tot)}</b></td>${metodiUsati.map(k => `<td class="num muto">${m.met[k] ? euro(m.met[k]) : '–'}</td>`).join('')}<td>${cellaStato(statoDi(i), i, m)}</td></tr>`; }).join('')}
-        <tr><td><b>Totale</b></td>${att.map(a => `<td class="num"><b>${euro(perAtt[a])}</b></td>`).join('')}<td class="num"><b>${euro(tot.tutto)}</b></td>${metodiUsati.map(k => `<td class="num muto"><b>${euro(perMet[k])}</b></td>`).join('')}<td>${pronti.length > 1 ? `<button class="b b-pri" type="button" id="registraTutto">Registra tutti (${pronti.length} mesi)</button>` : ''}</td></tr>
+        ${elencoMesi.map(i => { const m = mesi[i]; return `<tr><td>${nomeMese(i)}</td>${att.map(a => `<td class="num">${m.att[a] ? euro(m.att[a]) : '–'}</td>`).join('')}<td class="num"><b>${euro(m.tot)}</b></td>${metodiUsati.map(k => `<td class="num muto">${m.met[k] ? euro(m.met[k]) : '–'}</td>`).join('')}<td>${cellaStato(statoDi(i))}</td></tr>`; }).join('')}
+        <tr><td><b>Totale</b></td>${att.map(a => `<td class="num"><b>${euro(perAtt[a])}</b></td>`).join('')}<td class="num"><b>${euro(tot.tutto)}</b></td>${metodiUsati.map(k => `<td class="num muto"><b>${euro(perMet[k])}</b></td>`).join('')}<td></td></tr>
       </table></div>` : `<p class="muto">Nessun incasso della palestra nel ${anno}.</p>`}
-      <p class="muto" style="margin-bottom:0">Il ponte non contiene nomi né dati personali.</p>
+      <p class="muto" style="margin-bottom:0">I pagamenti della palestra entrano da soli nei movimenti. Il ponte non contiene nomi né dati personali.</p>
+      ${mancaRegola ? '<p class="u" style="margin-bottom:0">I mesi senza categoria o conto si registrano appena li scegli in «Categorie e conti», qui sotto.</p>' : ''}
       ${senzaAnno ? `<p class="u" style="margin-bottom:0">${senzaAnno} ${senzaAnno === 1 ? 'pagamento è' : 'pagamenti sono'} senza metodo (POS, contanti o bonifico) e non ${senzaAnno === 1 ? 'viene registrato' : 'vengono registrati'}: correggili nel gestionale della palestra.</p>` : ''}
     </div>`}
     ${tx.length && !daMov ? `<div class="carta"><h2>Versamenti della cassa palestra · ${anno}</h2>
@@ -325,7 +377,7 @@ function mostra(el, ctx, totali, transazioni, id, prova, sim) {
     </div>`}
   </div>`;
 
-  const ridisegna = () => mostra(el, ctx, totali, transazioni, id, prova, sim);
+  const ridisegna = () => aggiorna(el, ctx, d);
   const pf = el.querySelector('#ponteFile');
   if (pf) pf.onchange = async () => {
     const f = pf.files[0]; if (!f) return;
@@ -351,19 +403,6 @@ function mostra(el, ctx, totali, transazioni, id, prova, sim) {
     const chi = ctx.utente.nome, ora = new Date().toISOString();
     salvaMolti('movimenti', via.map(m => ({ ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora })), chi, `Palestra: tolti ${via.length} movimenti stimati`);
     ctx.avviso(`${via.length} ${via.length === 1 ? 'movimento stimato tolto' : 'movimenti stimati tolti'}${stimatiBanca ? `, ${stimatiBanca} lasciati perché abbinati in Banca` : ''}.`);
-    ridisegna();
-  };
-  el.querySelectorAll('[data-registra]').forEach(b => b.onclick = () => {
-    const i = Number(b.dataset.registra), nome = `${MESI_LUNGHI[i]} ${anno}`;
-    const n = registra(ctx, statoDi(i), nome);
-    ctx.avviso(`${nome}: ${n} ${n === 1 ? 'movimento registrato' : 'movimenti registrati'}.`);
-    ridisegna();
-  });
-  const tutto = el.querySelector('#registraTutto');
-  if (tutto) tutto.onclick = () => {
-    if (tutto.dataset.conferma !== '1') { tutto.dataset.conferma = '1'; tutto.textContent = `Conferma: registra ${pronti.length} mesi`; return; }
-    const n = pronti.reduce((t, [i, s]) => t + registra(ctx, s, `${MESI_LUNGHI[i]} ${anno}`), 0);
-    ctx.avviso(`${n} movimenti della palestra registrati.`);
     ridisegna();
   };
   if (!prova) accessi(el.querySelector('#accessiPonte'), ctx, id);

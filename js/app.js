@@ -9,7 +9,7 @@ import panoramica from './schede/panoramica.js';
 import primaNota from './schede/primanota.js';
 import bilancio from './schede/bilancio.js';
 import amministrazione from './schede/amministrazione.js';
-import palestra from './schede/palestra.js';
+import palestra, { allineaPalestra } from './schede/palestra.js';
 import sede from './schede/sede.js';
 import banca from './schede/banca.js';
 import soci from './schede/soci.js';
@@ -259,6 +259,11 @@ async function entra(m) {
   ctx.disegnaAnni = disegnaAnni;
   disegnaStato({ inCorso: 0, ultimoErrore: '' });
   mostra(location.hash.replace('#/', '') || 'panoramica');
+  if (attuale !== 'palestra') allineaPalestra(ctx).then(e => {
+    if (!e.fatti || attuale === 'palestra') return;
+    ctx.avviso(`Palestra: ${e.fatti === 1 ? 'registrato 1 movimento' : `registrati ${e.fatti} movimenti`}.${e.inBanca ? ` ${e.inBanca} ${e.inBanca === 1 ? 'riga della banca' : 'righe della banca'} da ricontrollare.` : ''}`);
+    if (['panoramica', 'prima-nota', 'bilancio', 'cassa'].includes(attuale) && !$('#finestra').open) mostra(attuale);
+  }).catch(() => {});
 }
 
 $('#versione').textContent = 'versione ' + CONFIG.versione;
