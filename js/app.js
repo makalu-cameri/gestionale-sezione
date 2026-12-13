@@ -31,7 +31,8 @@ const GRUPPI = [
   ['', [panoramica]],
   ['Entrate', [sede, palestra, contributi]],
   ['Uscite', [spese]],
-  ['Controllo', [primaNota, banca, cassa]],
+  ['Riepilogo', [primaNota]],
+  ['Controllo', [banca, cassa]],
   ['Soci', [soci]],
   ['Risultati', [bilancio]],
   ['-', [prossime.social, amministrazione]]

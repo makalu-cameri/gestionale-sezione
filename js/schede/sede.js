@@ -11,6 +11,21 @@ const tonda = n => Math.round(n * 100) / 100;
 let giorno = oggi();
 let visto = giorno;
 let bozza = nuova();
+let trovata = '';
+
+const piatto = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function cercaVisite(db, testo) {
+  const parole = piatto(testo).split(/\s+/).filter(Boolean);
+  if (parole.join('').length < 2) return [];
+  const per = new Map();
+  for (const r of sedeAttive(db)) {
+    let v = per.get(r.visita);
+    if (!v) { v = { visita: r.visita, data: r.data, nome: nomeCompleto(r), tot: 0, ora: String(r.inseritoIl || '') }; per.set(r.visita, v); }
+    v.tot += Number(r.importo) || 0;
+  }
+  return [...per.values()].filter(v => { const n = piatto(v.nome); return parole.every(p => n.includes(p)); })
+    .sort((a, b) => b.data.localeCompare(a.data) || b.ora.localeCompare(a.ora)).slice(0, 10);
+}
 
 function seguiOggi() {
   const ora = oggi();
@@ -134,6 +149,10 @@ function disegna(el, ctx) {
         ${giorno !== oggi() ? '<button type="button" class="link" id="oggi">Torna a oggi</button>' : ''}
       </div>
       <b class="sede-lungo">${lungo(giorno)}</b>
+      <div style="position:relative;flex:1 1 220px;max-width:max(300px, (600px - 100%) * 999)">
+        <input type="search" id="sCerca" placeholder="Cerca un socio" aria-label="Cerca un socio nelle serate" role="combobox" aria-autocomplete="list" aria-controls="sTrovati" aria-expanded="false" autocomplete="off" style="width:100%">
+        <ul id="sTrovati" role="listbox" aria-label="Serate trovate" hidden style="position:absolute;z-index:20;top:calc(100% + 4px);right:0;width:max(100%,280px);margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;box-shadow:0 10px 30px rgba(24,33,47,.15);max-height:60vh;overflow:auto"></ul>
+      </div>
     </div>
     ${fuori ? `<div class="spiega">Prima dell'inizio dei conti (dal ${dataIt(inizioConti(db))}): vale solo per i soci, non entra in cassa né nel bilancio.</div>` : ''}
     <div class="griglia g4 sede-cifre">
@@ -172,8 +191,8 @@ function disegna(el, ctx) {
         </div>
       </form>
       <div class="carta">
-        <h2>Registrati ${giorno === oggi() ? 'stasera' : 'in questa serata'}</h2>
-        ${visite.length ? `<ul class="sede-elenco">${visite.slice().reverse().map(v => `<li${v.visita === bozza.visita ? ' class="in-modifica"' : ''}>
+        <h2>Registrati ${giorno === oggi() ? 'stasera' : `il ${dataIt(giorno)}`}</h2>
+        ${visite.length ? `<ul class="sede-elenco">${visite.slice().reverse().map(v => `<li data-visita="${esc(v.visita)}"${v.visita === bozza.visita ? ' class="in-modifica"' : v.visita === trovata ? ' style="background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn);margin:0 -10px;padding:10px;border-radius:8px"' : ''}>
             <div class="sede-chi"><b>${esc(v.nome)}</b><span class="muto">${v.righe.map(r => esc(r.descrizione)).join(' · ')}${v.nota ? ` · <i>${esc(v.nota)}</i>` : ''}</span></div>
             <div class="sede-quanto"><b class="num">${euro(v.tot)}</b><span class="pillola">${esc(v.metodo)}</span>${pillConsegna(v)}</div>
             <div class="sede-azioni"><button type="button" class="link" data-modifica="${esc(v.visita)}">Modifica</button><button type="button" class="link rosso" data-elimina="${esc(v.visita)}">Elimina</button></div>
@@ -229,7 +248,61 @@ function disegna(el, ctx) {
     if (!applicaGiorno()) campoGiorno.value = giorno;
   };
   el.querySelectorAll('[data-sposta]').forEach(b => b.onclick = () => { leggiModulo(); giorno = sposta(giorno, Number(b.dataset.sposta)); ridisegna(); });
-  const o = $('#oggi'); if (o) o.onclick = () => { leggiModulo(); giorno = oggi(); ridisegna(); };
+  const esercizio = d => {
+    const a = Number(d.slice(0, 4));
+    if (a === ctx.anno) return;
+    ctx.disegnaAnni?.();
+    const sel = document.getElementById('anno');
+    if (sel && [...sel.options].some(o => Number(o.value) === a)) { ctx.anno = a; sessionStorage.setItem('anno', a); ctx.disegnaAnni?.(); }
+  };
+  const o = $('#oggi'); if (o) o.onclick = () => { leggiModulo(); giorno = oggi(); esercizio(giorno); ridisegna(); };
+  const cerca = $('#sCerca'), trovati = $('#sTrovati');
+  let risultati = [], scelto = 0;
+  const chiudiCerca = () => { trovati.hidden = true; trovati.innerHTML = ''; cerca.setAttribute('aria-expanded', 'false'); cerca.removeAttribute('aria-activedescendant'); };
+  const segna = i => {
+    scelto = i;
+    trovati.querySelectorAll('[role=option]').forEach((o, k) => {
+      o.setAttribute('aria-selected', String(k === i));
+      o.firstElementChild.style.background = k === i ? 'var(--brand-soft)' : 'none';
+      if (k === i) { cerca.setAttribute('aria-activedescendant', o.id); o.scrollIntoView({ block: 'nearest' }); }
+    });
+  };
+  const vaiA = v => {
+    leggiModulo(); seguiOggi();
+    giorno = v.data; trovata = v.visita;
+    esercizio(giorno);
+    ridisegna();
+    const li = [...el.querySelectorAll('[data-visita]')].find(x => x.dataset.visita === v.visita);
+    trovata = '';
+    if (!li) return;
+    const r = el.getBoundingClientRect(), c = li.closest('.carta').getBoundingClientRect(), l = li.getBoundingClientRect();
+    if (c.top >= r.top && l.bottom <= r.bottom) return;
+    const cima = l.bottom - c.top + 24 <= el.clientHeight ? c.top : l.top;
+    el.scrollTo({ top: el.scrollTop + cima - r.top - 12, behavior: 'smooth' });
+  };
+  cerca.oninput = () => {
+    risultati = cercaVisite(db, cerca.value);
+    const corto = piatto(cerca.value).replace(/\s/g, '').length < 2;
+    if (corto) { chiudiCerca(); return; }
+    trovati.innerHTML = risultati.length ? risultati.map((v, i) => `<li role="option" id="sTrovato${i}" aria-selected="false"><button type="button" data-trovato="${i}" tabindex="-1" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:7px 9px;font:inherit;color:inherit;cursor:pointer">
+        <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v.nome)}</b><b class="num">${euro(v.tot)}</b>
+        <small class="muto">${dataIt(v.data)}</small>
+      </button></li>`).join('') : '<li class="muto" style="padding:8px 10px">Nessuno trovato</li>';
+    trovati.hidden = false;
+    cerca.setAttribute('aria-expanded', 'true');
+    trovati.querySelectorAll('[data-trovato]').forEach(b => {
+      b.onmousedown = e => e.preventDefault();
+      b.onclick = () => vaiA(risultati[Number(b.dataset.trovato)]);
+    });
+    if (risultati.length) segna(0); else cerca.removeAttribute('aria-activedescendant');
+  };
+  cerca.onkeydown = e => {
+    if (e.key === 'Escape') { if (!trovati.hidden) { e.preventDefault(); chiudiCerca(); } else if (cerca.value) { e.preventDefault(); cerca.value = ''; } }
+    else if (e.key === 'Enter') { e.preventDefault(); if (risultati.length && !trovati.hidden) vaiA(risultati[scelto] || risultati[0]); }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && risultati.length && !trovati.hidden) { e.preventDefault(); segna((scelto + (e.key === 'ArrowDown' ? 1 : risultati.length - 1)) % risultati.length); }
+  };
+  cerca.onfocus = () => { if (trovati.hidden && cerca.value) cerca.oninput(); };
+  cerca.onblur = () => setTimeout(() => { if (cerca.isConnected && document.activeElement !== cerca) chiudiCerca(); }, 150);
   el.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => { leggiModulo(); giorno = b.dataset.vai; ridisegna(); el.scrollTop = 0; window.scrollTo(0, 0); });
 
   el.querySelectorAll('[data-voce]').forEach(b => b.onclick = () => {
