@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -96,6 +96,7 @@ function disegna(el, ctx) {
   for (const r of delGiorno) {
     let v = visite.find(x => x.visita === r.visita);
     if (!v) { v = { visita: r.visita, nome: nomeCompleto(r), soloNome: r.nome, cognome: r.cognome || '', metodo: r.metodo, nota: r.nota, righe: [], tot: 0, ora: r.inseritoIl }; visite.push(v); }
+    if (!v.metodo && r.metodo) v.metodo = r.metodo;
     v.righe.push(r); v.tot += Number(r.importo) || 0;
   }
   const perMet = Object.fromEntries(METODI_SEDE.map(m => [m, 0]));
@@ -116,6 +117,8 @@ function disegna(el, ctx) {
     if (!r) return '';
     return r.consegnato === 'si' ? `<span class="pillola ok">${CONSEGNA[k].breve} ${k === 'tessera' ? 'consegnata' : 'consegnato'}</span>` : r.consegnato === 'no' ? `<span class="pillola no">${CONSEGNA[k].breve} da consegnare</span>` : '';
   }).join('');
+  const soloGratis = listino.some(v => bozza.voci[v.id]) && listino.filter(v => bozza.voci[v.id]).every(gratis);
+  const testoBottone = t => (bozza.visita ? 'Salva le modifiche' : 'Registra') + (t ? ` · ${euro(t)}` : soloGratis ? ' · gratis' : '');
   const totBozza = tonda(Object.values(bozza.voci).reduce((t, x) => t + (leggiImporto(x.importo) || 0), 0));
 
   const serate = {};
@@ -132,11 +135,11 @@ function disegna(el, ctx) {
   const elencoMet = [...METODI_SEDE, ...Object.keys(metAnno).filter(m => !METODI_SEDE.includes(m))].filter(m => Math.abs(metAnno[m] || 0) > 0.004);
 
   const riga = v => {
-    const b = bozza.voci[v.id], libera = !v.prezzo;
+    const b = bozza.voci[v.id], libera = !v.prezzo && !gratis(v);
     return `<div class="sede-riga${libera ? ' libera' : ''}" data-riga="${esc(v.id)}">
       <span>${esc(v.nome)}</span>
       ${libera ? `<input type="text" data-dett="${esc(v.id)}" value="${esc(b.dett || '')}" placeholder="${v.id === 'gita' ? 'Quale gita o rifugio' : 'Descrizione'}" maxlength="80" aria-label="Descrizione ${esc(v.nome)}">` : ''}
-      <input type="text" inputmode="decimal" data-imp="${esc(v.id)}" value="${esc(b.importo)}" placeholder="€" aria-label="Importo ${esc(v.nome)}">
+      ${gratis(v) ? '<span class="muto" style="text-align:right">gratis</span>' : `<input type="text" inputmode="decimal" data-imp="${esc(v.id)}" value="${esc(b.importo)}" placeholder="€" aria-label="Importo ${esc(v.nome)}">`}
     </div>`;
   };
 
@@ -172,7 +175,7 @@ function disegna(el, ctx) {
         ${spostata ? `<div class="spiega warn" style="margin-bottom:10px">Questa registrazione è del ${dataIt(bozza.data)}: salvando passa a ${esc(lungo(giorno))}. Se non vuoi spostarla, torna al ${dataIt(bozza.data)} o premi Annulla.</div>` : ''}
         ${bozza.visita && !bozza.cognome ?'<div class="spiega warn" style="margin-bottom:10px">Registrazione fatta con nome e cognome insieme: separali nei due campi.</div>' : ''}
         <div class="campo"><span>Cosa fa</span>
-          <div class="sede-voci">${attive.map(v => `<button type="button" class="chip" data-voce="${esc(v.id)}" aria-pressed="${!!bozza.voci[v.id]}">${esc(v.nome)}${v.prezzo ? ` <small>${euro(v.prezzo)}</small>` : ''}</button>`).join('')}</div>
+          <div class="sede-voci">${attive.map(v => `<button type="button" class="chip" data-voce="${esc(v.id)}" aria-pressed="${!!bozza.voci[v.id]}">${esc(v.nome)}${gratis(v) ? ' <small>gratis</small>' : v.prezzo ? ` <small>${euro(v.prezzo)}</small>` : ''}</button>`).join('')}</div>
           <small class="muto">Listino del tesseramento ${annoListino}</small>
         </div>
         ${Object.keys(bozza.voci).length ? `<div class="sede-righe">${listino.filter(v => bozza.voci[v.id]).map(riga).join('')}</div>` : ''}
@@ -180,21 +183,21 @@ function disegna(el, ctx) {
           <div class="seg sino" role="group" aria-label="${CONSEGNA[k].titolo}">${[['si', 'Sì'], ['no', 'No']].map(([val, t]) => `<button type="button" data-cons="${k}" data-val="${val}" aria-pressed="${bozza.consegna[k] === val}"${senzaTessera && k === 'bollino' && val === 'si' ? ' disabled' : ''}>${t}</button>`).join('')}</div>
           ${senzaTessera && k === 'bollino' ? '<small class="muto">Senza tessera non si consegna il bollino.</small>' : ''}
         </div>`).join('')}
-        <div class="campo"><span>Come paga</span>
+        ${soloGratis ? '' : `<div class="campo"><span>Come paga</span>
           <div class="seg">${METODI_SEDE.map(m => `<button type="button" data-metodo="${m}" aria-pressed="${bozza.metodo === m}">${m}</button>`).join('')}</div>
-        </div>
+        </div>`}
         <label class="campo">Nota (facoltativa)<input type="text" id="sNota" value="${esc(bozza.nota)}" maxlength="200"></label>
         <div class="err" id="sErr" role="alert"></div>
         <div class="riga-bottoni">
           ${bozza.visita || bozza.nome || bozza.cognome || Object.keys(bozza.voci).length ? '<button type="button" class="link" id="annulla">Annulla</button>' : '<span></span>'}
-          <button class="b b-pri" id="registra">${bozza.visita ? 'Salva le modifiche' : 'Registra'}${totBozza ? ` · ${euro(totBozza)}` : ''}</button>
+          <button class="b b-pri" id="registra">${testoBottone(totBozza)}</button>
         </div>
       </form>
       <div class="carta">
         <h2>Registrati ${giorno === oggi() ? 'stasera' : `il ${dataIt(giorno)}`}</h2>
         ${visite.length ? `<ul class="sede-elenco">${visite.slice().reverse().map(v => `<li data-visita="${esc(v.visita)}"${v.visita === bozza.visita ? ' class="in-modifica"' : v.visita === trovata ? ' style="background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn);margin:0 -10px;padding:10px;border-radius:8px"' : ''}>
             <div class="sede-chi"><b>${esc(v.nome)}</b><span class="muto">${v.righe.map(r => esc(r.descrizione)).join(' · ')}${v.nota ? ` · <i>${esc(v.nota)}</i>` : ''}</span></div>
-            <div class="sede-quanto"><b class="num">${euro(v.tot)}</b><span class="pillola">${esc(v.metodo)}</span>${pillConsegna(v)}</div>
+            <div class="sede-quanto"><b class="num">${euro(v.tot)}</b>${v.metodo ? `<span class="pillola">${esc(v.metodo)}</span>` : v.tot > 0.004 ? '<span class="pillola warn">metodo non indicato</span>' : '<span class="pillola">gratis</span>'}${pillConsegna(v)}</div>
             <div class="sede-azioni"><button type="button" class="link" data-modifica="${esc(v.visita)}">Modifica</button><button type="button" class="link rosso" data-elimina="${esc(v.visita)}">Elimina</button></div>
           </li>`).join('')}</ul>` : `<div class="vuoto">Nessuna registrazione${giorno === oggi() ? ' stasera' : ''}.</div>`}
       </div>
@@ -225,7 +228,7 @@ function disegna(el, ctx) {
   const aggiornaBottone = () => {
     leggiModulo();
     const t = tonda(Object.values(bozza.voci).reduce((s, x) => s + (leggiImporto(x.importo) || 0), 0));
-    $('#registra').textContent = (bozza.visita ? 'Salva le modifiche' : 'Registra') + (t ? ` · ${euro(t)}` : '');
+    $('#registra').textContent = testoBottone(t);
   };
 
   const campoGiorno = $('#giorno');
@@ -336,15 +339,16 @@ function disegna(el, ctx) {
     const intero = `${nome} ${cognome}`;
     const scelte = listino.filter(v => bozza.voci[v.id]);
     if (!scelte.length) { err.textContent = 'Scegli almeno una cosa tra quelle in "Cosa fa".'; return; }
-    if (!METODI_SEDE.includes(bozza.metodo)) { err.textContent = 'Scegli come paga.'; return; }
+    const daPagare = scelte.some(v => !gratis(v));
+    if (daPagare && !METODI_SEDE.includes(bozza.metodo)) { err.textContent = 'Scegli come paga.'; return; }
     let righe = [];
     for (const v of scelte) {
-      const x = bozza.voci[v.id], imp = leggiImporto(x.importo);
-      if (!Number.isFinite(imp) || imp <= 0) { err.textContent = `Manca l'importo di "${v.nome}".`; el.querySelector(`[data-imp="${v.id}"]`)?.focus(); return; }
+      const x = bozza.voci[v.id], imp = gratis(v) ? 0 : leggiImporto(x.importo);
+      if (!gratis(v) && (!Number.isFinite(imp) || imp <= 0)) { err.textContent = `Manca l'importo di "${v.nome}".`; el.querySelector(`[data-imp="${v.id}"]`)?.focus(); return; }
       const dett = String(x.dett || '').trim();
       const k = consegnaDi(v);
       if (k && !bozza.consegna[k]) { err.textContent = `Indica se ${k === 'bollino' ? 'il bollino è stato consegnato' : 'la tessera è stata consegnata'}.`; return; }
-      righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp, consegnato: k ? bozza.consegna[k] : '' });
+      righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp, metodo: gratis(v) ? '' : bozza.metodo, consegnato: k ? bozza.consegna[k] : '' });
     }
     righe = consegneCoerenti(righe, listino);
     const chi = ctx.utente.nome, ora = new Date().toISOString();
@@ -354,16 +358,16 @@ function disegna(el, ctx) {
     for (const r of vecchie) elimina('sede', r.id, chi, `${nomeCompleto(r)}: ${r.descrizione} (modificata)`);
     for (const r of righe) {
       salva('sede', {
-        id: nuovoId('s'), visita, data: giorno, nome, cognome, ...r, metodo: bozza.metodo, nota: bozza.nota.trim(),
+        id: nuovoId('s'), visita, data: giorno, nome, cognome, ...r, nota: bozza.nota.trim(),
         inseritoDa: inizio ? inizio.inseritoDa : chi, inseritoIl: inizio ? inizio.inseritoIl : ora,
         modificatoDa: inizio ? chi : '', modificatoIl: inizio ? ora : '', eliminato: false
-      }, chi, `${intero}: ${r.descrizione} ${euro(r.importo)} ${bozza.metodo}`);
+      }, chi, `${intero}: ${r.descrizione} ${r.metodo ? `${euro(r.importo)} ${r.metodo}` : 'gratis'}`);
     }
     const date = new Set([giorno, ...vecchie.map(r => r.data)]);
     date.forEach(d => allinea(ctx, d));
     const tot = tonda(righe.reduce((t, r) => t + r.importo, 0));
     const altre = [...date].filter(d => d !== giorno);
-    ctx.avviso(`${bozza.visita ? 'Modificato' : 'Registrato'}: ${intero} · ${euro(tot)} ${bozza.metodo}${altre.length ? ` (spostato dal ${altre.map(dataIt).join(', ')})` : ''}`);
+    ctx.avviso(`${bozza.visita ? 'Modificato' : 'Registrato'}: ${intero} · ${daPagare ? `${euro(tot)} ${bozza.metodo}` : 'gratis'}${altre.length ? ` (spostato dal ${altre.map(dataIt).join(', ')})` : ''}`);
     bozza = nuova();
     ridisegna();
     $('#sNome').focus();

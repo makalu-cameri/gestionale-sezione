@@ -182,7 +182,7 @@ function disegna(el, ctx) {
   const dettaglio = s => `<div class="so-dett">
       <table class="tab-dati">
         <tr><th>Data</th><th>Cosa</th><th class="num">Importo</th><th>Pagamento</th></tr>
-        ${s.righe.map(r => `<tr><td>${dataIt(r.data)}</td><td>${esc(r.descrizione)}${r.nota ? `<br><small class="muto">${esc(r.nota)}</small>` : ''}</td><td class="num">${euro(Number(r.importo) || 0)}</td><td>${esc(r.metodo)}</td></tr>`).join('')}
+        ${s.righe.map(r => `<tr><td>${dataIt(r.data)}</td><td>${esc(r.descrizione)}${r.nota ? `<br><small class="muto">${esc(r.nota)}</small>` : ''}</td><td class="num">${euro(Number(r.importo) || 0)}</td><td>${!r.metodo && !(Number(r.importo) || 0) ? '<span class="muto">gratis</span>' : esc(r.metodo)}</td></tr>`).join('')}
         ${s.quota !== s.totale ? `<tr><td colspan="2">Quote associative</td><td class="num">${euro(s.quota)}</td><td></td></tr>` : ''}
         <tr><td colspan="2"><b>${s.quota !== s.totale ? 'Totale pagato in sede' : 'Totale pagato (tutto quote)'}</b></td><td class="num"><b>${euro(s.totale)}</b></td><td></td></tr>
       </table>

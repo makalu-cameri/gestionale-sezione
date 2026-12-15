@@ -1,6 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, cestinaDocumento, attendiSalvataggi, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, valoriListino, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione } from '../modello.js';
+import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, valoriListino, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis } from '../modello.js';
 
 const SEZIONI = [
   ['guida', 'Guida all\'uso'],
@@ -282,7 +282,9 @@ const INIZIALI = ['G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'];
 const cifra = n => n ? String(n).replace('.', ',') : '';
 const quotaDi = (Q, id) => Q[id] !== undefined && Q[id] !== '' && Number.isFinite(Number(Q[id])) ? Number(Q[id]) : null;
 const conQuota = v => !!v && v.categoria === 'quote' && !nuovaIscrizione(v);
-const resta = (v, Q) => v && v.prezzo && quotaDi(Q, v.id) !== null ? euro(Math.round((v.prezzo - quotaDi(Q, v.id)) * 100) / 100) : '<span class="muto">–</span>';
+const resta = (v, Q) => v && (v.prezzo || gratis(v)) && quotaDi(Q, v.id) !== null ? euro(Math.round(((Number(v.prezzo) || 0) - quotaDi(Q, v.id)) * 100) / 100) : '<span class="muto">–</span>';
+const prezzoSede = v => gratis(v) ? 'gratis' : v.prezzo ? euro(v.prezzo) : '<span class="muto">libero</span>';
+const prezzoCampo = v => gratis(v) ? 'gratis' : v.prezzo ? String(v.prezzo).replace('.', ',') : '';
 
 function anniDaProteggere(db, A, altro) {
   if (A < annoTessera(oggi())) return [];
@@ -346,7 +348,7 @@ function listino(el, ctx) {
       const v = d.v[id]; if (!v) return null;
       const p = Number(v.prezzo) || 0, q = conQuota(v) ? quotaDi(d.Q, id) : undefined;
       return {
-        sede: p ? euro(p) : '<span class="muto">libero</span>', kSede: String(p),
+        sede: prezzoSede(v), kSede: gratis(v) ? 'gratis' : String(p),
         centr: q === undefined ? '<span class="muto">—</span>' : q === null ? '<span class="muto">vuota</span>' : euro(q), kCentr: String(q)
       };
     };
@@ -384,7 +386,7 @@ function listino(el, ctx) {
       <tr><th style="width:40%">Voce del listino sede</th><th class="num" style="width:120px">Prezzo in sede</th><th style="width:150px">Alla Sede centrale (€)</th><th class="num">Resta alla Sezione</th></tr>
       ${voci.map(v => `<tr data-id="${esc(v.id)}">
         <td>${esc(v.nome)}</td>
-        <td class="num">${v.prezzo ? euro(v.prezzo) : '<span class="muto">libero</span>'}</td>
+        <td class="num">${prezzoSede(v)}</td>
         <td><input type="text" inputmode="decimal" data-quota value="${cifra(Q[v.id])}" placeholder="da scrivere" aria-label="Quota alla Sede centrale per ${esc(v.nome)} nel ${A}"></td>
         <td class="num qc-resta">${resta(v, Q)}</td>
       </tr>`).join('')}
@@ -404,13 +406,13 @@ function listino(el, ctx) {
       <h2>Modifichi il tesseramento ${A}</h2>
       <p class="muto" style="margin:4px 0 14px">Vale per gli incassi da novembre ${A - 1} a ottobre ${A}. Le modifiche valgono solo per il ${A} e per le registrazioni nuove: quelle già fatte restano come sono.</p>
       <h3>Listino sede</h3>
-      <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite, donazioni).
+      <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite, donazioni); 0 = gratis.
         Attenzione al nome delle quote: Soci e quote riconosce ordinari, familiari, giovani, juniores e nuove iscrizioni anche dal nome.</div>
       <table class="tab-dati" id="qcListino">
         <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria nei movimenti</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:70px"></th></tr>
         ${L.map(v => `<tr data-id="${esc(v.id)}" class="${v.attiva === false ? 'spenta' : ''}">
           <td><input type="text" data-campo="nome" value="${esc(v.nome)}" maxlength="60" aria-label="Nome voce"></td>
-          <td><input type="text" inputmode="decimal" data-campo="prezzo" value="${v.prezzo ? String(v.prezzo).replace('.', ',') : ''}" placeholder="${nuovaIscrizione(v) ? 'fisso' : 'libero'}" aria-label="Prezzo"></td>
+          <td><input type="text" inputmode="decimal" data-campo="prezzo" value="${prezzoCampo(v)}" placeholder="${nuovaIscrizione(v) ? 'fisso' : 'libero'}" aria-label="Prezzo"></td>
           <td><select data-campo="categoria" aria-label="Categoria">${opzCat(v.categoria)}</select></td>
           <td class="num">${uso[v.id] || 0}</td>
           <td><input type="checkbox" data-campo="attiva" ${v.attiva !== false ? 'checked' : ''} aria-label="Attiva"></td>
@@ -476,11 +478,14 @@ function listino(el, ctx) {
       return;
     }
     if (campo === 'prezzo') {
-      const t = e.target.value.trim(), n = t ? leggiImporto(t) : 0;
-      if (!Number.isFinite(n) || n < 0 || (nuovaIscrizione(v) && !n)) { e.target.value = v.prezzo ? String(v.prezzo).replace('.', ',') : ''; ctx.avviso(nuovaIscrizione(v) && !n ? 'La nuova iscrizione ha un prezzo fisso: scrivi un importo.' : 'Prezzo non valido.'); return; }
+      const t = e.target.value.trim(), n = !t ? 0 : /^gratis$/i.test(t) ? 0 : leggiImporto(t);
+      if (!Number.isFinite(n) || n < 0 || (nuovaIscrizione(v) && !t)) { e.target.value = prezzoCampo(v); ctx.avviso(nuovaIscrizione(v) && !t ? 'La nuova iscrizione ha un prezzo fisso: scrivi un importo (0 = gratis).' : 'Prezzo non valido.'); return; }
+      if (t && !n && !gratis(v) && uso[v.id]) { e.target.value = prezzoCampo(v); ctx.avviso('Voce già usata: per una voce gratis aggiungine una nuova con + Voce.'); return; }
       v.prezzo = n;
+      if (t && !n) v.gratis = true; else delete v.gratis;
+      e.target.value = prezzoCampo(v);
     } else v[campo] = e.target.value;
-    salvaL(campo === 'prezzo' ? `${v.nome} nel ${A}: ${v.prezzo ? euro(v.prezzo) : 'importo libero'}` : 'Salvato.');
+    salvaL(campo === 'prezzo' ? `${v.nome} nel ${A}: ${gratis(v) ? 'gratis' : v.prezzo ? euro(v.prezzo) : 'importo libero'}` : 'Salvato.');
   };
   el.onclick = e => {
     const seg = e.target.closest('[data-tess]');
