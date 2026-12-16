@@ -46,7 +46,7 @@ h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.01em}
 .chi{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .link{border:0;background:none;color:var(--brand-ink);padding:0;font-weight:600;font-size:13px}
 .stato{color:var(--muted);display:flex;align-items:center;gap:6px}
-.stato::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--in)}
+.stato::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--in)}
 .stato.salvo::before{background:var(--brand);animation:pulsa 1s infinite}
 .stato.errore{color:var(--warn)} .stato.errore::before{background:var(--warn)}
 .modalita{font-size:12px;background:var(--warn-soft);color:var(--warn);border-radius:6px;padding:4px 8px;font-weight:600}

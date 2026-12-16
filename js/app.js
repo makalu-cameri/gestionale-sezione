@@ -154,7 +154,7 @@ function disegnaAnni() {
 }
 $('#anno').onchange = e => { ctx.anno = Number(e.target.value); sessionStorage.setItem('anno', ctx.anno); ctx.ridisegna(); };
 
-function disegnaStato({ inCorso, ultimoErrore }) {
+function disegnaStato({ inCorso, ultimoErrore, pausa }) {
   const s = $('#stato');
   const scaduta = ultimoErrore === 'SCADUTA' || (ctx.modalita === 'google' && ctx.utente.nome && !sessioneValida());
   s.className = 'stato' + (inCorso && !ultimoErrore ? ' salvo' : ultimoErrore || scaduta ? ' errore' : '');
@@ -168,7 +168,7 @@ function disegnaStato({ inCorso, ultimoErrore }) {
     s.innerHTML = `Salvataggio non riuscito (${inCorso} in attesa): ${esc(ultimoErrore)} · <button type="button" class="link" id="riprova">Riprova</button>`;
     $('#riprova').onclick = riprova;
   } else {
-    s.textContent = inCorso ? `Salvataggio in corso (${inCorso})…` : 'Tutto salvato';
+    s.textContent = inCorso && pausa ? `Google chiede una pausa: riprovo da solo (${inCorso} da salvare)` : inCorso ? `Salvataggio in corso (${inCorso})…` : 'Tutto salvato';
   }
 }
 suStato(disegnaStato);

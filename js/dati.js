@@ -9,26 +9,65 @@ let magazzino = null;
 export let modalita = 'prova';
 
 const coda = [];
-let lavorando = false, ultimoErrore = '';
+let lavorando = false, ultimoErrore = '', pausa = false;
 const ascoltatori = new Set();
 export function suStato(fn) { ascoltatori.add(fn); }
-function avvisa() { ascoltatori.forEach(fn => fn({ inCorso: coda.length, ultimoErrore })); }
+function avvisa() { ascoltatori.forEach(fn => fn({ inCorso: coda.length, ultimoErrore, pausa })); }
 export const salvataggiInSospeso = () => coda.length;
+
+const aspetta = ms => new Promise(r => setTimeout(r, ms));
+const PAUSE = [15000, 30000, 60000, 60000, 60000];
+const A_GRUPPI = new Set(['salva', 'molti', 'impostazioni']);
+const GRUPPO_MASSIMO = 500;
+let giri = [];
+
+function prossimoGruppo() {
+  if (!A_GRUPPI.has(coda[0].tipo)) return [coda[0]];
+  const gruppo = [];
+  let righeTotali = 0;
+  for (const op of coda) {
+    if (!A_GRUPPI.has(op.tipo)) break;
+    righeTotali += op.tipo === 'molti' ? op.record.length : 1;
+    if (gruppo.length && righeTotali > GRUPPO_MASSIMO) break;
+    gruppo.push(op);
+  }
+  return gruppo;
+}
+
+async function ritmo() {
+  const ora = Date.now();
+  giri = giri.filter(t => ora - t < 60000);
+  await aspetta(giri.length >= 20 ? 3000 : 150);
+  giri.push(Date.now());
+}
 
 function accoda(op) { coda.push(op); avvisa(); svuota(); }
 async function svuota() {
   if (lavorando) return;
   lavorando = true;
+  let tentativi = 0;
   try {
     while (coda.length) {
-      await magazzino.esegui(coda[0]);
-      coda.shift();
+      if (modalita === 'google') await ritmo();
+      const gruppo = prossimoGruppo();
+      try {
+        await magazzino.esegui(gruppo);
+      } catch (e) {
+        if (![429, 500, 502, 503].includes(e.status) || tentativi >= PAUSE.length) throw e;
+        pausa = true;
+        avvisa();
+        await aspetta(PAUSE[tentativi++]);
+        continue;
+      }
+      coda.splice(0, gruppo.length);
+      tentativi = 0;
+      pausa = false;
       ultimoErrore = '';
       avvisa();
     }
   } catch (e) {
-
-    ultimoErrore = e.scaduta ? 'SCADUTA' : (e.message || String(e));
+    pausa = false;
+    ultimoErrore = e.scaduta ? 'SCADUTA' : e.status === 429 ? 'Google chiede una pausa, riprova tra qualche minuto' : (e.message || String(e));
     avvisa();
   } finally {
     lavorando = false;
@@ -103,21 +142,78 @@ async function assicuraSchede(id) {
   await api('POST', `${SHEETS}/${encodeURIComponent(id)}/values:batchUpdate`, { valueInputOption: 'RAW', data: mancano.map(t => ({ range: `${SCHEDE[t]}!A1`, values: [COLONNE[t]] })) });
 }
 
-async function primaRigaLibera(id, t, quante) {
-  const scheda = SCHEDE[t];
-  const r = await api('GET', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A:A`)}?majorDimension=COLUMNS`);
-  const prima = Math.max(((r?.values || [])[0] || []).length, 1) + 1;
-  const g = await api('GET', `${SHEETS}/${id}?fields=${encodeURIComponent('sheets.properties(sheetId,title,gridProperties.rowCount)')}`);
-  const p = ((g?.sheets) || []).map(s => s.properties).find(x => x.title === scheda);
-  const manca = prima + quante - 1 - (p?.gridProperties?.rowCount || 0);
-  if (p && manca > 0) await api('POST', `${SHEETS}/${id}:batchUpdate`, { requests: [{ appendDimension: { sheetId: p.sheetId, dimension: 'ROWS', length: manca } }] });
-  return prima;
+const capienza = {};
+
+async function postiPerNuovi(id, nuovi) {
+  const tabelle = Object.keys(nuovi);
+  const qs = tabelle.map(t => 'ranges=' + encodeURIComponent(`${SCHEDE[t]}!A:A`)).join('&');
+  const r = await api('GET', `${SHEETS}/${id}/values:batchGet?${qs}&majorDimension=COLUMNS`);
+  const posti = {};
+  tabelle.forEach((t, i) => {
+    const colonna = ((r?.valueRanges?.[i]?.values || [])[0] || []).map(String);
+    const gia = new Map();
+    colonna.forEach((x, k) => { if (k && x) gia.set(x, k + 1); });
+    const presenti = nuovi[t].filter(x => gia.has(String(x.id)));
+    presenti.forEach(x => righe[t].set(x.id, gia.get(String(x.id))));
+    posti[t] = { prima: Math.max(colonna.length, 1) + 1, presenti, inFondo: nuovi[t].filter(x => !gia.has(String(x.id))) };
+  });
+  const fine = t => posti[t].prima + posti[t].inFondo.length - 1;
+  if (tabelle.some(t => posti[t].inFondo.length && fine(t) > (capienza[t]?.righe || 0))) {
+    const g = await api('GET', `${SHEETS}/${id}?fields=${encodeURIComponent('sheets.properties(sheetId,title,gridProperties.rowCount)')}`);
+    for (const { properties: p } of g?.sheets || []) {
+      const t = Object.keys(SCHEDE).find(k => SCHEDE[k] === p.title);
+      if (t) capienza[t] = { foglio: p.sheetId, righe: p.gridProperties?.rowCount || 0 };
+    }
+    const corte = tabelle.filter(t => capienza[t] && posti[t].inFondo.length && fine(t) > capienza[t].righe);
+    if (corte.length) {
+      const aggiunte = corte.map(t => ({ t, length: fine(t) - capienza[t].righe + 50 }));
+      await api('POST', `${SHEETS}/${id}:batchUpdate`, { requests: aggiunte.map(a => ({ appendDimension: { sheetId: capienza[a.t].foglio, dimension: 'ROWS', length: a.length } })) });
+      aggiunte.forEach(a => { capienza[a.t].righe += a.length; });
+    }
+  }
+  return posti;
 }
 
-async function scriviInFondo(id, t, record) {
-  const n = await primaRigaLibera(id, t, record.length);
-  await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`${SCHEDE[t]}!A${n}:${ultimaColonna(t)}${n + record.length - 1}`)}?valueInputOption=RAW`, { values: record.map(x => rigaDi(t, x)) });
-  record.forEach((x, i) => righe[t].set(x.id, n + i));
+async function scriviInsieme(id, operazioni) {
+  const per = {};
+  let impostazioni = null;
+  for (const op of operazioni) {
+    if (op.tipo === 'impostazioni') { impostazioni = op.valori; continue; }
+    const m = per[op.tabella] || (per[op.tabella] = new Map());
+    for (const r of op.tipo === 'molti' ? op.record : [op.record]) m.set(r.id, r);
+  }
+  const blocchi = [];
+  const suRiga = (t, r) => { const n = righe[t].get(r.id); blocchi.push({ range: `${SCHEDE[t]}!A${n}:${ultimaColonna(t)}${n}`, values: [rigaDi(t, r)] }); };
+  const nuovi = {};
+  for (const [t, m] of Object.entries(per)) {
+    for (const r of m.values()) {
+      if (righe[t].has(r.id)) suRiga(t, r); else (nuovi[t] || (nuovi[t] = [])).push(r);
+    }
+  }
+  if (Object.keys(nuovi).length) {
+    const posti = await postiPerNuovi(id, nuovi);
+    for (const [t, { prima, presenti, inFondo }] of Object.entries(posti)) {
+      presenti.forEach(r => suRiga(t, r));
+      if (inFondo.length) blocchi.push({
+        range: `${SCHEDE[t]}!A${prima}:${ultimaColonna(t)}${prima + inFondo.length - 1}`, values: inFondo.map(r => rigaDi(t, r)),
+        fatto: () => inFondo.forEach((r, i) => righe[t].set(r.id, prima + i))
+      });
+    }
+  }
+  if (impostazioni) {
+    const valori = [COLONNE.impostazioni, ...Object.entries(impostazioni).map(([k, v]) => [k, String(v)])];
+    blocchi.push({ range: `Impostazioni!A1:B${valori.length}`, values: valori });
+  }
+  for (let i = 0; i < blocchi.length; i += 500) {
+    const pezzo = blocchi.slice(i, i + 500);
+    try {
+      await api('POST', `${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: pezzo.map(({ range, values }) => ({ range, values })) });
+    } catch (e) {
+      Object.keys(capienza).forEach(t => delete capienza[t]);
+      throw e;
+    }
+    pezzo.forEach(b => b.fatto?.());
+  }
 }
 
 const google = {
@@ -159,13 +255,9 @@ const google = {
     return out;
   },
 
-  async esegui(op) {
-    const id = encodeURIComponent(foglioId());
-    if (op.tipo === 'impostazioni') {
-      const valori = [COLONNE.impostazioni, ...Object.entries(op.valori).map(([k, v]) => [k, String(v)])];
-      await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`Impostazioni!A1:B${valori.length}`)}?valueInputOption=RAW`, { values: valori });
-      return;
-    }
+  async esegui(gruppo) {
+    const id = encodeURIComponent(foglioId()), op = gruppo[0];
+    if (A_GRUPPI.has(op.tipo)) { await scriviInsieme(id, gruppo); return; }
     if (op.tipo === 'sostituisci') {
       const t = op.tabella, scheda = SCHEDE[t];
       await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A2:${ultimaColonna(t)}`)}:clear`, {});
@@ -174,34 +266,15 @@ const google = {
       op.record.forEach((r, i) => righe[t].set(r.id, i + 2));
       return;
     }
-    if (op.tipo === 'molti') {
-      const t = op.tabella, scheda = SCHEDE[t], fine = ultimaColonna(t);
-      const vecchi = op.record.filter(r => righe[t].has(r.id)), nuovi = op.record.filter(r => !righe[t].has(r.id));
-      for (let i = 0; i < vecchi.length; i += 500) {
-        await api('POST', `${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: vecchi.slice(i, i + 500).map(r => { const n = righe[t].get(r.id); return { range: `${scheda}!A${n}:${fine}${n}`, values: [rigaDi(t, r)] }; }) });
-      }
-      if (nuovi.length) await scriviInFondo(id, t, nuovi);
-      return;
-    }
     if (op.tipo === 'svuotaRegistro') {
       await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`Registro!A2:${ultimaColonna('registro')}`)}:clear`, {});
       righe.registro.clear();
       return;
     }
-    const t = op.tabella, scheda = SCHEDE[t], fine = ultimaColonna(t);
-    const n = righe[t].get(op.id || op.record?.id);
-    if (op.tipo === 'rimuovi') {
-      if (!n) return;
-      await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A${n}:${fine}${n}`)}:clear`, {});
-      righe[t].delete(op.id);
-      return;
-    }
-
-    if (n) {
-      await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent(`${scheda}!A${n}:${fine}${n}`)}?valueInputOption=RAW`, { values: [rigaDi(t, op.record)] });
-    } else {
-      await scriviInFondo(id, t, [op.record]);
-    }
+    const t = op.tabella, n = righe[t].get(op.id);
+    if (!n) return;
+    await api('POST', `${SHEETS}/${id}/values/${encodeURIComponent(`${SCHEDE[t]}!A${n}:${ultimaColonna(t)}${n}`)}:clear`, {});
+    righe[t].delete(op.id);
   }
 };
 
