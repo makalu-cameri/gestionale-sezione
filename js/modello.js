@@ -165,6 +165,19 @@ export function valoriListino(db, anno, L) {
   return v;
 }
 
+export function listinoNegliAltriAnni(db, valori, anno, cambia) {
+  const A = valori.sedeListinoAnni ? JSON.parse(valori.sedeListinoAnni) : listiniSedeAnni(db);
+  for (const k of Object.keys(A)) if (Number(k) !== Number(anno) && Array.isArray(A[k])) A[k] = cambia(A[k]);
+  const v = { ...valori, sedeListinoAnni: JSON.stringify(A) };
+  if (!valori.sedeListino) {
+    let base = null;
+    try { base = JSON.parse(db.impostazioni.sedeListino || ''); } catch (e) { base = null; }
+    if (!Array.isArray(base)) base = LISTINO_INIZIALE.map(x => ({ ...x, attiva: x.id !== 'jun' }));
+    v.sedeListino = JSON.stringify(cambia(base));
+  }
+  return v;
+}
+
 export const tesseramentiEsercizio = anno => [{ anno, da: 1, a: 10 }, { anno: anno + 1, da: 11, a: 12 }];
 
 export function consegneCoerenti(righe, listino) {

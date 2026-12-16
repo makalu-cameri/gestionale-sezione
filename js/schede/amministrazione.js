@@ -1,6 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, cestinaDocumento, attendiSalvataggi, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, valoriListino, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis } from '../modello.js';
+import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, valoriListino, listiniSedeAnni, listinoNegliAltriAnni, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis } from '../modello.js';
 
 const SEZIONI = [
   ['guida', 'Guida all\'uso'],
@@ -46,9 +46,9 @@ function blocco(el, testo) {
   b.scrollIntoView?.({ block: 'nearest' });
 }
 
-function chiediConferma(b) {
+function chiediConferma(b, testo = 'Conferma eliminazione') {
   if (b.dataset.conferma === '1') return true;
-  b.dataset.conferma = '1'; b.classList.add('rosso'); b.textContent = 'Conferma eliminazione';
+  b.dataset.conferma = '1'; b.classList.add('rosso'); b.textContent = testo;
   return false;
 }
 
@@ -292,6 +292,10 @@ function anniDaProteggere(db, A, altro) {
   return [...anni].filter(b => b && b < A);
 }
 
+const leggiJson = t => { try { return JSON.parse(t || '') || null; } catch (e) { return null; } };
+const inCopia = v => ({ ...v, attiva: false, copia: true });
+const haCopie = (db, id) => [...Object.values(listiniSedeAnni(db)), leggiJson(db.impostazioni.sedeListino)].some(l => Array.isArray(l) && l.some(x => x.copia && x.id === id));
+
 function valoriAnno(db, A, altro, L, Q) {
   const proteggi = anniDaProteggere(db, A, altro);
   const v = {};
@@ -299,6 +303,11 @@ function valoriAnno(db, A, altro, L, Q) {
     Object.assign(v, valoriListino(db, A, L));
     const fermi = Object.fromEntries(proteggi.filter(b => !listinoProprio(db, b)).map(b => [b, listinoSede(db, b)]));
     if (Object.keys(fermi).length) v.sedeListinoAnni = JSON.stringify({ ...fermi, ...JSON.parse(v.sedeListinoAnni) });
+    const base = leggiJson(db.impostazioni.sedeListino);
+    if (v.sedeListino && Array.isArray(base)) {
+      const copie = new Map(base.filter(x => x.copia).map(x => [x.id, x]));
+      v.sedeListino = JSON.stringify(L.map(x => copie.get(x.id) || x));
+    }
   }
   if (Q) {
     const QA = quoteCentraleAnni(db);
@@ -307,6 +316,20 @@ function valoriAnno(db, A, altro, L, Q) {
     v.quoteCentraleAnni = JSON.stringify(QA);
     if (A >= annoTessera(oggi())) v.quoteCentrale = JSON.stringify(Q);
   }
+  return v;
+}
+
+function valoriTuttiGliAnni(db, A, altro, L, cambia) {
+  const v = valoriAnno(db, A, altro, L), tutti = listinoNegliAltriAnni(db, v, A, cambia);
+  if (v.sedeListino) tutti.sedeListino = JSON.stringify(cambia(JSON.parse(v.sedeListino)));
+  return tutti;
+}
+
+function quoteSenza(db, id) {
+  const v = {}, QA = quoteCentraleAnni(db), Q = leggiJson(db.impostazioni.quoteCentrale);
+  const anni = Object.values(QA).filter(q => q && id in q);
+  if (anni.length) { anni.forEach(q => { delete q[id]; }); v.quoteCentraleAnni = JSON.stringify(QA); }
+  if (Q && id in Q) { delete Q[id]; v.quoteCentrale = JSON.stringify(Q); }
   return v;
 }
 
@@ -342,7 +365,7 @@ function listino(el, ctx) {
   const confronto = () => {
     const D = T.map(t => {
       const l = listinoSede(db, t.anno);
-      return { anno: t.anno, l, v: Object.fromEntries(l.filter(v => v.attiva !== false).map(v => [v.id, v])), Q: quoteCentrale(db, t.anno) };
+      return { anno: t.anno, l, v: Object.fromEntries(l.filter(v => v.attiva !== false).map(v => [v.id, v])), spente: l.filter(v => v.attiva === false), Q: quoteCentrale(db, t.anno) };
     });
     const valori = (d, id) => {
       const v = d.v[id]; if (!v) return null;
@@ -353,26 +376,31 @@ function listino(el, ctx) {
       };
     };
     const cambio = (html, si) => si ? `<span class="qc-cambio">${html}</span>` : html;
-    const celle = (x, prima) => !x ? '<td colspan="2" class="muto qc-no">non c\'è</td>'
+    const celle = (x, prima, spenta) => !x ? `<td colspan="2" class="muto qc-no">${spenta ? 'non attiva' : 'non c\'è'}</td>`
       : `<td class="num">${cambio(x.sede, prima && prima.kSede !== x.kSede)}</td><td class="num">${cambio(x.centr, prima && prima.kCentr !== x.kCentr)}</td>`;
     const ids = [...new Set([...D[0].l, ...D[1].l].map(v => v.id))].filter(id => D.some(d => d.v[id]));
     const anniDi = id => D.map(d => !!d.v[id]);
-    const chiaveNome = id => String((D[0].v[id] || D[1].v[id]).nome || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const pulisci = v => String(v.nome || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const chiaveNome = id => pulisci(D[0].v[id] || D[1].v[id]);
     const abbinate = new Set();
     const coppie = ids.flatMap((id, i) => {
       if (abbinate.has(id)) return [];
       const [nelPrimo, nelSecondo] = anniDi(id);
       if (nelPrimo && nelSecondo) return [[id, id]];
       const altra = ids.slice(i + 1).find(x => !abbinate.has(x) && anniDi(x)[0] === nelSecondo && anniDi(x)[1] === nelPrimo && chiaveNome(x) === chiaveNome(id));
-      if (!altra) return [[id, id]];
-      abbinate.add(altra);
-      return [nelPrimo ? [id, altra] : [altra, id]];
+      const l = D[nelPrimo ? 1 : 0], spenta = altra || l.spente.some(v => v.id === id) ? null
+        : l.spente.find(v => !abbinate.has(v.id) && !ids.includes(v.id) && pulisci(v) === chiaveNome(id));
+      const compagna = altra || spenta?.id;
+      if (!compagna) return [[id, id]];
+      abbinate.add(compagna);
+      return [nelPrimo ? [id, compagna] : [compagna, id]];
     });
     const righe = coppie.map(c => {
       const vSel = D[posA].v[c[posA]], vAlt = D[1 - posA].v[c[1 - posA]], nome = (vSel || vAlt).nome;
       const nota = vSel && vAlt && vAlt.id === vSel.id && vAlt.nome !== vSel.nome ? ` <small class="muto">(nel ${D[1 - posA].anno}: ${esc(vAlt.nome)})</small>` : '';
       const [a, b] = D.map((d, i) => valori(d, c[i]));
-      return `<tr><td>${esc(nome)}${nota}</td>${celle(a, null)}${celle(b, a)}</tr>`;
+      const [sa, sb] = D.map((d, i) => d.spente.some(v => v.id === c[i]));
+      return `<tr><td>${esc(nome)}${nota}</td>${celle(a, null, sa)}${celle(b, a, sb)}</tr>`;
     }).join('');
     const QA = quoteCentraleAnni(db);
     const note = T.flatMap(t => [
@@ -416,12 +444,12 @@ function listino(el, ctx) {
     <div id="qcConfronto">${confronto()}</div>
     <div class="carta qc-modifica qc-m${posA + 1}">
       <h2>Modifichi il tesseramento ${A}</h2>
-      <p class="muto" style="margin:4px 0 14px">Vale per gli incassi da novembre ${A - 1} a ottobre ${A}. Le modifiche valgono solo per il ${A} e per le registrazioni nuove: quelle già fatte restano come sono.</p>
+      <p class="muto" style="margin:4px 0 14px">Vale per gli incassi da novembre ${A - 1} a ottobre ${A}. Le modifiche valgono solo per il ${A}; le voci nuove compaiono anche negli altri anni, non attive. Le registrazioni già fatte restano come sono.</p>
       <h3>Listino sede</h3>
       <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite, donazioni); 0 = gratis.
         Attenzione al nome delle quote: Soci e quote riconosce ordinari, familiari, giovani, juniores e nuove iscrizioni anche dal nome.</div>
       <table class="tab-dati" id="qcListino">
-        <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria nei movimenti</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:70px"></th></tr>
+        <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria nei movimenti</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:110px"></th></tr>
         ${L.map(v => `<tr data-id="${esc(v.id)}" class="${v.attiva === false ? 'spenta' : ''}">
           <td><input type="text" data-campo="nome" value="${esc(v.nome)}" maxlength="60" aria-label="Nome voce"></td>
           <td><input type="text" inputmode="decimal" data-campo="prezzo" value="${prezzoCampo(v)}" placeholder="libero" aria-label="Prezzo"></td>
@@ -458,8 +486,9 @@ function listino(el, ctx) {
     el.querySelector('#qcConfronto').innerHTML = confronto();
     el.querySelector('#qcQuote').innerHTML = tabQuote();
   };
-  const salvaL = descr => {
-    salvaImpostazioni(valoriAnno(db, A, altro, L), chi(ctx)).catch(errore(ctx));
+  const salvaL = (descr, origine) => {
+    const copia = l => l.map(x => x.copia && x.id === origine.id ? inCopia(origine) : x);
+    salvaImpostazioni(origine && haCopie(db, origine.id) ? valoriTuttiGliAnni(db, A, altro, L, copia) : valoriAnno(db, A, altro, L), chi(ctx)).catch(errore(ctx));
     aggiorna();
     ctx.avviso(descr || 'Salvato.');
   };
@@ -480,12 +509,14 @@ function listino(el, ctx) {
     const tr = e.target.closest('#qcListino tr[data-id]'); if (!tr) return;
     const v = L.find(x => x.id === tr.dataset.id), campo = e.target.dataset.campo;
     if (!v) return;
-    if (campo === 'attiva') { v.attiva = e.target.checked; tr.classList.toggle('spenta', !v.attiva); salvaL(`${v.nome}: ${v.attiva ? 'attiva' : 'non attiva'} nel ${A}`); return; }
+    const origine = v.copia ? null : v;
+    if (campo === 'attiva') { delete v.copia; v.attiva = e.target.checked; tr.classList.toggle('spenta', !v.attiva); salvaL(`${v.nome}: ${v.attiva ? 'attiva' : 'non attiva'} nel ${A}`); return; }
     if (campo === 'nome') {
       const n = e.target.value.trim(); if (!n) { e.target.value = v.nome; return; }
       const prima = descrSocio(v);
+      delete v.copia;
       v.nome = n;
-      salvaL('Salvato.');
+      salvaL('Salvato.', origine);
       if (descrSocio(v) !== prima) blocco(el, `Attenzione: con il nuovo nome Soci e quote conta «${n}» in modo diverso (prima: ${prima}; ora: ${descrSocio(v)}). Se non era voluto, rimetti il nome di prima.`);
       return;
     }
@@ -496,16 +527,19 @@ function listino(el, ctx) {
       if (t && !n) v.gratis = true; else delete v.gratis;
       e.target.value = prezzoCampo(v);
     } else v[campo] = e.target.value;
-    salvaL(campo === 'prezzo' ? `${v.nome} nel ${A}: ${gratis(v) ? 'gratis' : v.prezzo ? euro(v.prezzo) : 'importo libero'}` : 'Salvato.');
+    delete v.copia;
+    salvaL(campo === 'prezzo' ? `${v.nome} nel ${A}: ${gratis(v) ? 'gratis' : v.prezzo ? euro(v.prezzo) : 'importo libero'}` : 'Salvato.', origine);
   };
   el.onclick = e => {
     const seg = e.target.closest('[data-tess]');
     if (seg) { if (Number(seg.dataset.tess) !== A) { scelta.anno = Number(seg.dataset.tess); ctx.ridisegna(); } return; }
     if (e.target.id === 'rileggiPal') { palestra = { ...PALESTRA_VUOTA, chiave }; ctx.ridisegna(); return; }
     if (e.target.id === 'nuovaVoce') {
-      L.push({ id: nuovoId('l'), nome: 'Nuova voce', prezzo: 0, categoria: '', attiva: true });
-      salvaImpostazioni(valoriAnno(db, A, altro, L), chi(ctx)).catch(errore(ctx));
+      const nuova = { id: nuovoId('l'), nome: 'Nuova voce', prezzo: 0, categoria: '', attiva: true };
+      L.push(nuova);
+      salvaImpostazioni(valoriTuttiGliAnni(db, A, altro, L, l => [...l.filter(x => x.id !== nuova.id), inCopia(nuova)]), chi(ctx)).catch(errore(ctx));
       ctx.ridisegna();
+      ctx.avviso('Voce aggiunta. Negli altri anni è pronta, da attivare.');
       return;
     }
     if (e.target.hasAttribute('data-elimina')) {
@@ -515,12 +549,11 @@ function listino(el, ctx) {
         blocco(el, `«${L[i].nome}» non si può togliere: la usano ${elencoUsi([[uso[id], 'incasso della Serata in sede', 'incassi della Serata in sede']])}. ${L[i].attiva !== false ? `Togli invece la spunta «Attiva»: nel ${A} sparisce dalla Serata in sede e gli incassi già fatti restano.` : `È già disattivata: nel ${A} non compare nella Serata in sede.`}`);
         return;
       }
-      if (!chiediConferma(e.target)) return;
-      L.splice(i, 1);
-      const Q = quoteCentrale(db, A), conQ = id in Q;
-      delete Q[id];
-      salvaImpostazioni(valoriAnno(db, A, altro, L, conQ ? Q : null), chi(ctx)).catch(errore(ctx));
+      if (!chiediConferma(e.target, 'Elimina da tutti gli anni')) return;
+      const [tolta] = L.splice(i, 1);
+      salvaImpostazioni({ ...valoriTuttiGliAnni(db, A, altro, L, l => l.filter(x => x.id !== id)), ...quoteSenza(db, id) }, chi(ctx)).catch(errore(ctx));
       ctx.ridisegna();
+      ctx.avviso(`${tolta.nome}: eliminata da tutti gli anni.`);
     }
   };
 }
