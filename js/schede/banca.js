@@ -2,7 +2,7 @@ import { salva, elimina, leggiListinoPonte, leggiPonteTutto, caricaDocumento, li
 import {
   euro, esc, dataIt, nuovoId, leggiImporto, MESI, listinoSede, gratis, annoTessera, sedeAttive,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, effettoSuBanca, statoBanca, regolaPer, movimentoBanca, dataPos, POS_TRANSITO,
-  LISTINO_PALESTRA_BASE, categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi
+  LISTINO_PALESTRA_BASE, categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto, inizioConti, primaDeiConti, GIOVANI
 } from '../modello.js';
 
 let f = { stato: '', mese: '', q: '' };
@@ -126,6 +126,95 @@ function propostaPos(db, r, resto, usati, banca, dp) {
   const scelta = esatte.find(x => date[x.j] === dp) || esatte[0] || vicina;
   const mov = perData.slice(scelta.i, scelta.j + 1).flat();
   return { mov, esatta: esatte.includes(scelta), somma: Math.round(mov.reduce((t, m) => t + effettoSuBanca(m, banca), 0) * 100) / 100 };
+}
+
+const accreditoPos = r => r.importo > 0 && !!dataPos(r) && String(r.causale) !== '780' && metodoRiga(r) === 'POS';
+const cent = n => Math.round((Number(n) || 0) * 100);
+const sommaCent = (l, f) => l.reduce((t, x) => t + cent(f(x)), 0);
+const palMensile = m => /^pal-\d{4}-\d{2}-/.test(String(m.id));
+const idMensile = x => `pal-${String(x.data).slice(0, 7)}-${x.attivita === GIOVANI ? 'corsigiovani' : String(x.attivita || '').toLowerCase().replace(/[^a-z0-9]/g, '')}-pos`;
+
+function quadroPos(db, r, perId, ponte) {
+  const banca = contoBanca(db);
+  const giornoDi = m => incassoPos(m) && !palMensile(m) ? m.data : '';
+  const righe = db.banca.filter(x => !x.eliminato && x.importo > 0).map(x => ({ x, dp: accreditoPos(x) ? dataPos(x) : '', mov: collegatiDi(x).map(id => perId[id]).filter(m => m && !m.eliminato) }));
+  const date = new Set([dataPos(r)]), dentro = new Set();
+  for (let prima = -1; prima !== dentro.size;) {
+    prima = dentro.size;
+    for (const q of righe) {
+      const sue = [q.dp, ...q.mov.map(giornoDi)].filter(Boolean);
+      if (dentro.has(q) || !sue.some(d => date.has(d))) continue;
+      dentro.add(q);
+      sue.forEach(d => date.add(d));
+    }
+  }
+  const giorniQ = [...date].sort(), ultimoGiorno = giorniQ[giorniQ.length - 1];
+  const collegati = [...dentro].flatMap(q => q.mov);
+  const idCollegati = new Set(collegati.map(m => m.id));
+
+  const visite = new Map();
+  for (const x of sedeAttive(db)) {
+    if (!date.has(x.data) || x.metodo !== 'POS' || !cent(x.importo)) continue;
+    const k = x.data + '|' + (x.visita || x.id);
+    const v = visite.get(k) || { data: x.data, nome: nomeCompleto(x), voci: [], tot: 0 };
+    v.voci.push(x.descrizione); v.tot += cent(x.importo);
+    visite.set(k, v);
+  }
+  const sede = [...visite.values()].sort((a, b) => a.data.localeCompare(b.data));
+
+  const letti = Array.isArray(ponte) && ponte.length > 0;
+  const delPonte = letti ? ponte.filter(x => date.has(x.data) && !idCollegati.has(idMensile(x))) : [];
+  const pal = delPonte.filter(x => /^pos$/i.test(x.metodo)).sort((a, b) => a.data.localeCompare(b.data));
+  const senzaMetodo = delPonte.filter(x => !/^(pos|contanti|bonifico)$/i.test(x.metodo)).length;
+  const fresco = letti ? ponte.reduce((u, x) => /^\d{4}-\d{2}-\d{2}/.test(x.aggiornato || '') && x.aggiornato > u ? x.aggiornato : u, '').slice(0, 10) : '';
+  const fermo = letti && !pal.length && fresco && fresco < ultimoGiorno ? fresco : '';
+
+  const coperto = m => {
+    if (!giornoDi(m)) return false;
+    if (String(m.id).startsWith('sed-')) return sede.some(v => v.data === m.data);
+    return pal.some(x => x.id ? `pal-t-${x.id}` === m.id : x.data === m.data);
+  };
+  const altri = collegati.filter(m => m.tipo === 'E' && effettoSuBanca(m, banca) > 0 && !coperto(m));
+  const differenze = db.movimenti.filter(m => !m.eliminato && (m.tipo === 'E' || m.tipo === 'U') && m.conto === POS_TRANSITO && !/^(sed|pal)-/.test(String(m.id)) && giorniQ.some(d => String(m.descrizione || '').includes(dataIt(d))));
+  const arrivi = [...dentro].map(q => q.x).sort((a, b) => a.data.localeCompare(b.data) || b.importo - a.importo);
+
+  const tot = { sede: sede.reduce((t, v) => t + v.tot, 0), pal: sommaCent(pal, x => x.importo), altri: sommaCent(altri, m => m.importo), arrivi: sommaCent(arrivi, x => x.importo), differenze: sommaCent(differenze, m => m.tipo === 'E' ? m.importo : -m.importo) };
+  return { giorni: giorniQ, sede, pal, letti, fermo, senzaMetodo, altri, differenze, arrivi, tot, incassati: tot.sede + tot.pal + tot.altri, scarto: tot.arrivi - tot.sede - tot.pal - tot.altri - tot.differenze };
+}
+
+function riquadroPos(db, r, perId, ponte, inLettura, aperti) {
+  const q = quadroPos(db, r, perId, ponte), piu = q.giorni.length > 1;
+  const soldi = c => `<b class="num">${c < 0 ? '−' : ''}${euro(Math.abs(c) / 100)}</b>`;
+  const conSegno = c => `<b class="num">${segno(c / 100)}</b>`;
+  const quante = (n, uno, tanti) => `${n} ${n === 1 ? uno : tanti}`;
+  const giornate = q.giorni.map(dataIt);
+  const titolo = piu ? `dei giorni ${giornate.slice(0, -1).join(', ')} e ${giornate[giornate.length - 1]}` : `del ${giornate[0]}`;
+  const testa = (t, c) => `<div class="bk-pos-testa"><span>${t}</span>${c === null ? '' : soldi(c)}</div>`;
+  const riga = (t, v = '') => `<div class="bk-pos-riga"><span>${t}</span>${v}</div>`;
+  const apribile = (k, t, v, voci) => `<details data-ap="${k}"${aperti.has(k) ? ' open' : ''}><summary class="bk-pos-riga"><span>${t}</span>${v}</summary><ul>${voci.join('')}</ul></details>`;
+  const voce = (data, nome, dett, c) => `<li><span>${piu ? `${dataIt(data)} · ` : ''}${esc(nome)}${dett ? `<small class="muto">${esc(dett)}</small>` : ''}</span><span class="num">${euro(c / 100)}</span></li>`;
+  const mai = q.giorni.filter(d => primaDeiConti(db, d) && q.sede.some(v => v.data === d)).length;
+  const notaSede = mai ? `<small class="muto">${piu ? 'In parte prima' : 'Prima'} dell'inizio dei conti (${dataIt(inizioConti(db))}): non è nei movimenti.</small>` : '';
+  const sede = q.sede.length
+    ? apribile('sede', `Serata in sede <small class="muto">${quante(q.sede.length, 'registrazione', 'registrazioni')}</small>`, soldi(q.tot.sede), q.sede.map(v => voce(v.data, v.nome || 'Senza nome', v.voci.join(', '), v.tot))) + notaSede
+    : riga('Serata in sede <small class="muto">nessun incasso POS</small>');
+  const nPal = q.pal.every(x => x.id) ? quante(q.pal.length, 'pagamento', 'pagamenti') : quante(q.pal.reduce((t, x) => t + (x.quantita || 1), 0), 'vendita', 'vendite');
+  const senza = q.senzaMetodo ? `<small class="muto">In palestra ${quante(q.senzaMetodo, 'pagamento', 'pagamenti')} senza metodo: non ${q.senzaMetodo === 1 ? 'contato' : 'contati'}.</small>` : '';
+  const ignota = !q.letti || !!q.fermo;
+  const palestraR = (q.pal.length
+    ? apribile('pal', `Palestra <small class="muto">${nPal}</small>`, soldi(q.tot.pal), q.pal.map(x => voce(x.data, x.voce, !x.id && x.quantita > 1 ? `${x.quantita} vendite` : '', cent(x.importo))))
+    : riga(`Palestra <small class="muto">${!q.letti ? (inLettura ? 'lettura in corso…' : 'dati non disponibili') : q.fermo ? `dati fermi al ${dataIt(q.fermo)}` : 'nessun pagamento POS'}</small>`)) + senza;
+  const altri = q.altri.length ? apribile('altri', `Altri incassi collegati <small class="muto">${q.altri.length}</small>`, soldi(q.tot.altri), q.altri.map(m => voce(m.data, m.descrizione, '', cent(m.importo)))) : '';
+  const s = Math.abs(q.scarto), uno = s === 100;
+  const frase = !s ? 'Torna tutto' : q.scarto < 0 ? `In banca ${uno ? 'manca' : 'mancano'} ${euro(s / 100)}` : `In banca ${uno ? 'c\'è' : 'ci sono'} ${euro(s / 100)} in più degli incassi registrati`;
+  const esito = ignota ? `Senza i dati della palestra: ${frase[0].toLowerCase()}${frase.slice(1)}` : frase;
+  const fonti = [q.sede, q.pal, q.altri].filter(l => l.length).length;
+  return `<h3>Incassi POS ${titolo}</h3>
+    ${piu ? '<small class="muto">Insieme, perché gli accrediti sono collegati a incassi di più giorni.</small>' : ''}
+    ${testa('Incassati', fonti > 1 ? q.incassati : null)}${sede}${palestraR}${altri}
+    ${testa('Arrivati in banca', q.arrivi.length > 1 ? q.tot.arrivi : null)}${q.arrivi.map(x => riga(`${dataIt(x.data)}${x.id === r.id ? ' <span class="pillola bk-questa">questa riga</span>' : ''}`, soldi(cent(x.importo)))).join('')}
+    ${q.differenze.length ? testa('Differenze già registrate', null) + q.differenze.map(m => riga(esc(m.descrizione), conSegno(cent(m.tipo === 'E' ? m.importo : -m.importo)))).join('') : ''}
+    <div class="bk-pos-esito ${s ? 'no' : 'ok'}">${esito}</div>`;
 }
 
 export default {
@@ -338,6 +427,8 @@ function apriRiga(ctx, id) {
   if (!r0) { ctx.avviso('Questa riga dell\'estratto non c\'è più: forse è stata eliminata.'); ctx.ridisegna(); return; }
   let modo = String(r0.causale) === '780' ? 'giro' : /^(90|92)$/.test(String(r0.causale)) || dataPos(r0) ? (db.conti.some(c => c.id === POS_TRANSITO) ? 'giro' : 'abbina') : 'voce';
   let doc = { tipo: '', file: null, allegato: '' };
+  const aperti = new Set();
+  let disegnaPos = () => {};
   ctx.apriFinestra('<div class="modulo bk-finestra" id="bk"></div>', fin => {
     const box = fin.querySelector('#bk');
     const disegnaF = () => {
@@ -367,7 +458,8 @@ function apriRiga(ctx, id) {
       const contoGiro = id => id === 'cassa_pal' && incassiPal.righe ? contantiPrimaDi(db, incassiPal.righe, r.data) : null;
       const testoContanti = (c, versato) => c ? `Contanti incassati in palestra ${c.da ? `dopo il versamento del ${dataIt(c.da)}` : 'finora'}: <b>${euro(c.contanti)}</b> (${c.giorni} ${c.giorni === 1 ? 'giorno' : 'giorni'} di incassi). Versati <b>${euro(versato)}</b>: ${Math.abs(c.contanti - versato) < 0.005 ? 'i conti tornano.' : c.contanti > versato ? `<b>${euro(c.contanti - versato)}</b> restano in palestra.` : `<b>${euro(versato - c.contanti)}</b> in più dei contanti registrati dalla palestra.`}` : '';
       const giroPal = st.mov.find(m => m.tipo === 'G' && m.conto === 'cassa_pal' && m.contoDest === banca);
-      const sedePos = dp ? sedeAttive(db).filter(x => x.data === dp && x.metodo === 'POS').reduce((t, x) => t + Number(x.importo), 0) : 0;
+      const giriPos = st.mov.filter(m => m.tipo === 'G' && m.conto === POS_TRANSITO && m.contoDest === banca);
+      const soloGiriPos = giriPos.length > 0 && giriPos.length === st.mov.length;
       const listino = listinoSede(db, annoTessera(r.data)).filter(v => v.attiva !== false && !gratis(v));
       const catPal = categoriePalestra(db);
       const listinoPal = (palestra.voci || LISTINO_PALESTRA_BASE).map((v, i) => ({ id: 'pal' + i, nome: v.nome, prezzo: v.prezzo, categoria: catPal[v.attivita] || '' }));
@@ -399,11 +491,11 @@ function apriRiga(ctx, id) {
           <div><span class="muto">${dataIt(r.data)} · causale ${esc(r.causale || '–')}</span><b>${esc(r.descrizione)}</b></div>
           <span class="num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
         </div>
-        ${pos ? `<div class="spiega">${dp ? `Incassi POS del ${dataIt(dp)}. ${sedePos ? `Dalla Serata in sede risultano <b>${euro(sedePos)}</b> col POS${Math.abs(sedePos - r.importo) > 0.005 ? `: la differenza di <b>${euro(Math.abs(r.importo - sedePos))}</b> è probabilmente della palestra` : ', esattamente questa cifra'}.` : 'Nessun incasso POS registrato quella sera in sede: probabilmente è della palestra.'}` : 'Incasso POS.'}</div>` : ''}
+        ${accreditoPos(r) ? '<div class="bk-pos" id="bkPos"></div>' : pos && !dp ? '<div class="spiega">Incasso POS.</div>' : ''}
         ${giroPal && incassiPal.righe ? `<div class="spiega">${testoContanti(contoGiro('cassa_pal'), giroPal.importo)}</div>` : ''}
         ${regola ? `<div class="riga-bottoni" style="justify-content:flex-start"><button type="button" class="b b-pri" id="usaRegola">Applica la regola: ${esc(regola.conto ? 'giroconto da ' + (nomeConto[regola.conto] || '') : nomeCat[regola.categoria] || '')}</button></div>` : ''}
         ${st.mov.length ? `<ul class="elenco bk-parti">${st.mov.map(m => `<li><span>${esc(descMov(m))}<br><small class="muto">${esc(m.descrizione)}${String(m.id).startsWith('bnk-') ? '' : ' · già registrato'}</small></span><span class="bk-parte"><b class="num">${segno(effettoSuBanca(m, banca))}</b><button type="button" class="link rosso" data-togli="${esc(m.id)}">Togli</button></span></li>`).join('')}</ul>` : ''}
-        <div class="bk-resto ${st.fatto ? 'ok' : ''}">${st.fatto ? 'Tutto ripartito: la riga è sistemata.' : `Da ripartire: <b class="num">${euro(resto)}</b> ${verso === 'E' ? 'in entrata' : 'in uscita'}`}</div>
+        <div class="bk-resto ${st.fatto ? 'ok' : ''}">${st.fatto ? (soloGiriPos ? `Riga sistemata: <b class="num">${euro(sommaCent(giriPos, m => m.importo) / 100)}</b> passati dal POS al conto corrente.` : 'Tutto ripartito: la riga è sistemata.') : `Da ripartire: <b class="num">${euro(resto)}</b> ${verso === 'E' ? 'in entrata' : 'in uscita'}`}</div>
         ${st.fatto ? '' : `
         <h3 class="bk-domanda">Che cos'è questo importo?</h3>
         <div class="seg bk-modi" role="group" aria-label="Che cos'è">
@@ -457,6 +549,14 @@ function apriRiga(ctx, id) {
         </div>`;
 
       const $ = s => box.querySelector(s);
+      disegnaPos = () => {
+        const p = $('#bkPos');
+        if (!p) return;
+        p.querySelectorAll('[data-ap]').forEach(d => { if (d.open) aperti.add(d.dataset.ap); else aperti.delete(d.dataset.ap); });
+        p.innerHTML = riquadroPos(db, r, perId, incassiPal.righe, ctx.modalita === 'google' && !!db.impostazioni.ponteId && !incassiPal.letto, aperti);
+        p.querySelectorAll('[data-ap]').forEach(d => d.ontoggle = () => { if (d.open) aperti.add(d.dataset.ap); else aperti.delete(d.dataset.ap); });
+      };
+      disegnaPos();
       const err = t => { $('#pErr').textContent = t; };
       const leggi = (campo) => { const n = leggiImporto($(campo).value); return Number.isFinite(n) && n > 0 && n <= resto + 0.005 ? n : NaN; };
       const firma = verso === 'E' ? 1 : -1;
@@ -590,7 +690,7 @@ function apriRiga(ctx, id) {
       leggiPonteTutto(pid)
         .then(p => { if (incassiPal.chiave === chiave) incassiPal = { righe: p.transazioni && p.transazioni.length ? p.transazioni : p.serate, letto: true, chiave, quando: ora }; })
         .catch(() => { if (incassiPal.chiave === chiave) incassiPal = { ...incassiPal, letto: true, quando: 0 }; })
-        .then(() => ridisegnaSe(prima, JSON.stringify(incassiPal.righe)));
+        .then(() => { const dopo = JSON.stringify(incassiPal.righe); if (prima === dopo && fin.open && box.isConnected) disegnaPos(); else ridisegnaSe(prima, dopo); });
     }
     fin.addEventListener('close', () => ctx.ridisegna(), { once: true });
   });
