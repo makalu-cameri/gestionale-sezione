@@ -356,10 +356,22 @@ function listino(el, ctx) {
     const celle = (x, prima) => !x ? '<td colspan="2" class="muto qc-no">non c\'è</td>'
       : `<td class="num">${cambio(x.sede, prima && prima.kSede !== x.kSede)}</td><td class="num">${cambio(x.centr, prima && prima.kCentr !== x.kCentr)}</td>`;
     const ids = [...new Set([...D[0].l, ...D[1].l].map(v => v.id))].filter(id => D.some(d => d.v[id]));
-    const righe = ids.map(id => {
-      const vSel = D[posA].v[id], vAlt = D[1 - posA].v[id], nome = (vSel || vAlt).nome;
-      const nota = vSel && vAlt && vAlt.nome !== vSel.nome ? ` <small class="muto">(nel ${D[1 - posA].anno}: ${esc(vAlt.nome)})</small>` : '';
-      const [a, b] = D.map(d => valori(d, id));
+    const anniDi = id => D.map(d => !!d.v[id]);
+    const chiaveNome = id => String((D[0].v[id] || D[1].v[id]).nome || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const abbinate = new Set();
+    const coppie = ids.flatMap((id, i) => {
+      if (abbinate.has(id)) return [];
+      const [nelPrimo, nelSecondo] = anniDi(id);
+      if (nelPrimo && nelSecondo) return [[id, id]];
+      const altra = ids.slice(i + 1).find(x => !abbinate.has(x) && anniDi(x)[0] === nelSecondo && anniDi(x)[1] === nelPrimo && chiaveNome(x) === chiaveNome(id));
+      if (!altra) return [[id, id]];
+      abbinate.add(altra);
+      return [nelPrimo ? [id, altra] : [altra, id]];
+    });
+    const righe = coppie.map(c => {
+      const vSel = D[posA].v[c[posA]], vAlt = D[1 - posA].v[c[1 - posA]], nome = (vSel || vAlt).nome;
+      const nota = vSel && vAlt && vAlt.id === vSel.id && vAlt.nome !== vSel.nome ? ` <small class="muto">(nel ${D[1 - posA].anno}: ${esc(vAlt.nome)})</small>` : '';
+      const [a, b] = D.map((d, i) => valori(d, c[i]));
       return `<tr><td>${esc(nome)}${nota}</td>${celle(a, null)}${celle(b, a)}</tr>`;
     }).join('');
     const QA = quoteCentraleAnni(db);
