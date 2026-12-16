@@ -318,10 +318,11 @@ function apriIncolla(ctx) {
       });
       const n = applicaRegole(ctx, salvate);
       ctx.chiudiFinestra();
-      const anni = [...new Set(salvate.map(r => Number(r.data.slice(0, 4))))];
-      if (anni.length === 1 && anni[0] !== ctx.anno) { ctx.anno = anni[0]; sessionStorage.setItem('anno', ctx.anno); }
+      const fuori = {};
+      salvate.forEach(r => { const a = r.data.slice(0, 4); if (a !== String(ctx.anno)) fuori[a] = (fuori[a] || 0) + 1; });
       ctx.disegnaAnni?.();
       const parti = [salvate.length === 1 ? '1 riga aggiunta' : salvate.length + ' righe aggiunte'];
+      Object.keys(fuori).sort().forEach(a => parti.push(`${fuori[a]} nell'esercizio ${a}`));
       if (n) parti.push(`${n} ${n === 1 ? 'sistemata' : 'sistemate'} con le regole`);
       if (collegate) parti.push(`${collegate} ${collegate === 1 ? 'collegata' : 'collegate'} ai movimenti`);
       ctx.avviso(parti.join(', ') + '.');

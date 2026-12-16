@@ -146,13 +146,14 @@ $('#apriMenu').onclick = () => { $('#lato').classList.add('aperto'); $('#velo').
 $('#velo').onclick = chiudiMenu;
 
 function disegnaAnni() {
-  const anni = new Set(db.movimenti.map(m => Number(m.data.slice(0, 4))));
+  const anni = new Set([...db.movimenti, ...db.banca.filter(r => !r.eliminato && r.data)].map(r => Number(r.data.slice(0, 4))));
   anni.add(Number(db.impostazioni.annoCorrente) || new Date().getFullYear());
   if (new Date().getMonth() >= 10) anni.add(new Date().getFullYear() + 1);
+  anni.add(ctx.anno);
   const elenco = [...anni].sort((a, b) => b - a);
   $('#anno').innerHTML = elenco.map(a => `<option value="${a}" ${a === ctx.anno ? 'selected' : ''}>${a}</option>`).join('');
 }
-$('#anno').onchange = e => { ctx.anno = Number(e.target.value); sessionStorage.setItem('anno', ctx.anno); ctx.ridisegna(); };
+$('#anno').onchange = e => { ctx.anno = Number(e.target.value); sessionStorage.setItem('anno', ctx.anno); sessionStorage.setItem('annoSceltoNel', new Date().getFullYear()); ctx.ridisegna(); };
 
 function disegnaStato({ inCorso, ultimoErrore, pausa }) {
   const s = $('#stato');
@@ -255,8 +256,10 @@ async function entra(m) {
   $('#modalita').textContent = 'Simulazione: dati finti, salvati solo in questo browser';
   $('#cambiaModalita').textContent = m === 'prova' ? 'Torna ai dati veri' : 'Apri la simulazione';
   $('#chi').textContent = ctx.utente.nome;
+  if (Number(sessionStorage.getItem('annoSceltoNel')) !== new Date().getFullYear()) sessionStorage.removeItem('anno');
   ctx.anno = Number(sessionStorage.getItem('anno')) || Number(db.impostazioni.annoCorrente) || new Date().getFullYear();
   disegnaAnni();
+  $('#annoScelta').hidden = false;
   ctx.disegnaAnni = disegnaAnni;
   disegnaStato({ inCorso: 0, ultimoErrore: '' });
   mostra(location.hash.replace('#/', '') || 'panoramica');

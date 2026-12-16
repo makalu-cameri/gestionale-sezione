@@ -1,10 +1,10 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const MESI_L = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-const nuova = () => ({ visita: '', nome: '', cognome: '', voci: {}, metodo: 'POS', nota: '', consegna: {} });
+const nuova = () => ({ visita: '', nome: '', cognome: '', voci: {}, metodo: 'POS', nota: '', consegna: {}, gruppo: '' });
 const cifra = n => n ? String(n).replace('.', ',') : '';
 const tonda = n => Math.round(n * 100) / 100;
 const sceltaGratis = v => bozza.voci[v.id]?.gratis ?? gratis(v);
@@ -13,6 +13,7 @@ let giorno = oggi();
 let visto = giorno;
 let bozza = nuova();
 let trovata = '';
+let annoVisto = 0;
 
 const piatto = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function cercaVisite(db, testo) {
@@ -33,6 +34,14 @@ function seguiOggi() {
   if (ora === visto || new Date().getHours() < 6) return;
   if (giorno === visto && !bozza.visita) giorno = ora;
   visto = ora;
+}
+
+function seguiEsercizio({ db, anno }) {
+  if (anno === annoVisto) return;
+  annoVisto = anno;
+  if (!sessionStorage.getItem('anno')) return;
+  const ora = oggi();
+  giorno = ora.startsWith(`${anno}-`) ? ora : sedeAttive(db).reduce((u, r) => r.data.startsWith(`${anno}-`) && r.data > u ? r.data : u, '') || `${anno}-01-01`;
 }
 
 function lungo(d) {
@@ -85,6 +94,7 @@ export default {
 
 function disegna(el, ctx) {
   seguiOggi();
+  seguiEsercizio(ctx);
   const { db } = ctx;
   const annoListino = annoTessera(giorno);
   const tutte = vociSedeTutte(db);
@@ -92,6 +102,10 @@ function disegna(el, ctx) {
   const listino = [...delAnno, ...tutte.filter(v => bozza.voci[v.id] && !delAnno.some(x => x.id === v.id))];
   const vociNote = [...listino, ...tutte.filter(v => !listino.some(x => x.id === v.id))];
   const attive = listino.filter(v => v.attiva !== false || bozza.voci[v.id]);
+  const inEvidenza = vociDavanti();
+  const davanti = attive.filter(v => inEvidenza.has(v.id));
+  const gruppi = GRUPPI_SEDE.map(g => ({ ...g, voci: attive.filter(v => !inEvidenza.has(v.id) && gruppoSede(v) === g.id) })).filter(g => g.voci.length);
+  const aperto = gruppi.find(g => g.id === bozza.gruppo);
   const delGiorno = sedeAttive(db).filter(r => r.data === giorno);
   const visite = [];
   for (const r of delGiorno) {
@@ -141,7 +155,16 @@ function disegna(el, ctx) {
       <span>${esc(v.nome)}</span>
       ${libera ? `<input type="text" data-dett="${esc(v.id)}" value="${esc(b.dett || '')}" placeholder="${v.id === 'gita' ? 'Quale gita o rifugio' : 'Descrizione'}" maxlength="80" aria-label="Descrizione ${esc(v.nome)}">` : ''}
       ${sceltaGratis(v) ? '<span class="muto" style="text-align:right">gratis</span>' : `<input type="text" inputmode="decimal" data-imp="${esc(v.id)}" value="${esc(b.importo)}" placeholder="€" aria-label="Importo ${esc(v.nome)}">`}
+      <button type="button" class="sede-togli" data-togli="${esc(v.id)}" aria-label="Togli ${esc(v.nome)}">×</button>
     </div>`;
+  };
+  const bottoneVoce = (v, classe) => {
+    const prezzo = gratis(v) ? 'gratis' : v.prezzo ? euro(v.prezzo) : '';
+    return `<button type="button" class="${classe}" data-voce="${esc(v.id)}" aria-pressed="${!!bozza.voci[v.id]}">${classe === 'chip' ? esc(v.nome) : `<span>${esc(v.nome)}</span>`}${prezzo ? ` <small>${prezzo}</small>` : ''}</button>`;
+  };
+  const bottoneGruppo = g => {
+    const n = g.voci.filter(v => bozza.voci[v.id]).length;
+    return `<button type="button" class="sede-gruppo" data-gruppo="${g.id}" aria-expanded="${g === aperto}" aria-label="${esc(g.nome)}${n ? `, ${n} ${n === 1 ? 'scelta' : 'scelte'}` : ''}">${esc(g.nome)} ${g === aperto ? '▴' : '▾'}${n ? ` <b>${n}</b>` : ''}</button>`;
   };
 
   el.innerHTML = `<div class="griglia" style="gap:16px">
@@ -176,7 +199,9 @@ function disegna(el, ctx) {
         ${spostata ? `<div class="spiega warn" style="margin-bottom:10px">Questa registrazione è del ${dataIt(bozza.data)}: salvando passa a ${esc(lungo(giorno))}. Se non vuoi spostarla, torna al ${dataIt(bozza.data)} o premi Annulla.</div>` : ''}
         ${bozza.visita && !bozza.cognome ?'<div class="spiega warn" style="margin-bottom:10px">Registrazione fatta con nome e cognome insieme: separali nei due campi.</div>' : ''}
         <div class="campo"><span>Cosa fa</span>
-          <div class="sede-voci">${attive.map(v => `<button type="button" class="chip" data-voce="${esc(v.id)}" aria-pressed="${!!bozza.voci[v.id]}">${esc(v.nome)}${gratis(v) ? ' <small>gratis</small>' : v.prezzo ? ` <small>${euro(v.prezzo)}</small>` : ''}</button>`).join('')}</div>
+          ${davanti.length ? `<div class="sede-davanti">${davanti.map(v => bottoneVoce(v, 'sede-grande')).join('')}</div>` : ''}
+          ${gruppi.length ? `<div class="sede-gruppi">${gruppi.map(bottoneGruppo).join('')}</div>` : ''}
+          ${aperto ? `<div class="sede-aperto sede-voci" role="group" aria-label="${esc(aperto.nome)}">${aperto.voci.map(v => bottoneVoce(v, 'chip')).join('')}</div>` : ''}
           <small class="muto">Listino del tesseramento ${annoListino}</small>
         </div>
         ${Object.keys(bozza.voci).length ? `<div class="sede-righe">${listino.filter(v => bozza.voci[v.id]).map(riga).join('')}</div>` : ''}
@@ -226,6 +251,7 @@ function disegna(el, ctx) {
     el.querySelectorAll('[data-imp]').forEach(i => { bozza.voci[i.dataset.imp].importo = i.value; });
     el.querySelectorAll('[data-dett]').forEach(i => { bozza.voci[i.dataset.dett].dett = i.value; });
   };
+  $('#fSede').oninput = leggiModulo;
   const aggiornaBottone = () => {
     leggiModulo();
     const t = tonda(Object.values(bozza.voci).reduce((s, x) => s + (leggiImporto(x.importo) || 0), 0));
@@ -252,14 +278,7 @@ function disegna(el, ctx) {
     if (!applicaGiorno()) campoGiorno.value = giorno;
   };
   el.querySelectorAll('[data-sposta]').forEach(b => b.onclick = () => { leggiModulo(); giorno = sposta(giorno, Number(b.dataset.sposta)); ridisegna(); });
-  const esercizio = d => {
-    const a = Number(d.slice(0, 4));
-    if (a === ctx.anno) return;
-    ctx.disegnaAnni?.();
-    const sel = document.getElementById('anno');
-    if (sel && [...sel.options].some(o => Number(o.value) === a)) { ctx.anno = a; sessionStorage.setItem('anno', a); ctx.disegnaAnni?.(); }
-  };
-  const o = $('#oggi'); if (o) o.onclick = () => { leggiModulo(); giorno = oggi(); esercizio(giorno); ridisegna(); };
+  const o = $('#oggi'); if (o) o.onclick = () => { leggiModulo(); giorno = oggi(); ridisegna(); };
   const cerca = $('#sCerca'), trovati = $('#sTrovati');
   let risultati = [], scelto = 0;
   const chiudiCerca = () => { trovati.hidden = true; trovati.innerHTML = ''; cerca.setAttribute('aria-expanded', 'false'); cerca.removeAttribute('aria-activedescendant'); };
@@ -274,7 +293,6 @@ function disegna(el, ctx) {
   const vaiA = v => {
     leggiModulo(); seguiOggi();
     giorno = v.data; trovata = v.visita;
-    esercizio(giorno);
     ridisegna();
     const li = [...el.querySelectorAll('[data-visita]')].find(x => x.dataset.visita === v.visita);
     trovata = '';
@@ -309,14 +327,30 @@ function disegna(el, ctx) {
   cerca.onblur = () => setTimeout(() => { if (cerca.isConnected && document.activeElement !== cerca) chiudiCerca(); }, 150);
   el.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => { leggiModulo(); giorno = b.dataset.vai; ridisegna(); el.scrollTop = 0; window.scrollTo(0, 0); });
 
-  el.querySelectorAll('[data-voce]').forEach(b => b.onclick = () => {
+  const bottoneDi = v => el.querySelector(`[data-voce="${v.id}"]`) || el.querySelector(`[data-gruppo="${gruppoSede(v)}"]`) || el.querySelector('[data-voce], [data-gruppo]');
+  const cambiaVoce = id => {
     leggiModulo();
-    const v = listino.find(x => x.id === b.dataset.voce);
+    const v = listino.find(x => x.id === id);
     if (bozza.voci[v.id]) delete bozza.voci[v.id];
     else bozza.voci[v.id] = { importo: cifra(v.prezzo), dett: '' };
     ridisegna();
+    return v;
+  };
+  el.querySelectorAll('[data-voce]').forEach(b => b.onclick = () => {
+    const v = cambiaVoce(b.dataset.voce);
     const campo = el.querySelector(`[data-dett="${v.id}"]`) || (!v.prezzo && el.querySelector(`[data-imp="${v.id}"]`));
-    if (campo && bozza.voci[v.id]) campo.focus();
+    (campo || bottoneDi(v))?.focus();
+  });
+  el.querySelectorAll('[data-togli]').forEach((b, i) => b.onclick = () => {
+    const v = cambiaVoce(b.dataset.togli);
+    const restano = el.querySelectorAll('[data-togli]');
+    (restano[Math.min(i, restano.length - 1)] || bottoneDi(v))?.focus({ preventScroll: true });
+  });
+  el.querySelectorAll('[data-gruppo]').forEach(b => b.onclick = () => {
+    leggiModulo();
+    bozza.gruppo = bozza.gruppo === b.dataset.gruppo ? '' : b.dataset.gruppo;
+    ridisegna();
+    el.querySelector(`[data-gruppo="${b.dataset.gruppo}"]`)?.focus();
   });
   el.querySelectorAll('[data-metodo]').forEach(b => b.onclick = () => {
     bozza.metodo = b.dataset.metodo;
@@ -324,7 +358,7 @@ function disegna(el, ctx) {
   });
   el.querySelectorAll('[data-cons]').forEach(b => b.onclick = () => {
     bozza.consegna[b.dataset.cons] = b.dataset.val;
-    if (b.dataset.cons === 'tessera' && daConsegnare.includes('bollino')) { leggiModulo(); bozza.consegna.bollino = b.dataset.val; ridisegna(); return; }
+    if (b.dataset.cons === 'tessera' && daConsegnare.includes('bollino')) { leggiModulo(); bozza.consegna.bollino = b.dataset.val; ridisegna(); el.querySelector(`[data-cons="tessera"][data-val="${b.dataset.val}"]`)?.focus(); return; }
     el.querySelectorAll(`[data-cons="${b.dataset.cons}"]`).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   });
   el.querySelectorAll('[data-imp]').forEach(i => i.oninput = aggiornaBottone);
@@ -376,7 +410,7 @@ function disegna(el, ctx) {
 
   el.querySelectorAll('[data-modifica]').forEach(b => b.onclick = () => {
     const v = visite.find(x => x.visita === b.dataset.modifica);
-    bozza = { visita: v.visita, data: giorno, nome: v.soloNome, cognome: v.cognome, metodo: METODI_SEDE.includes(v.metodo) ? v.metodo : '', nota: v.nota || '', voci: {}, consegna: {} };
+    bozza = { visita: v.visita, data: giorno, nome: v.soloNome, cognome: v.cognome, metodo: METODI_SEDE.includes(v.metodo) ? v.metodo : '', nota: v.nota || '', voci: {}, consegna: {}, gruppo: '' };
     for (const r of v.righe) {
       const voce = vociNote.find(x => x.id === r.voce);
       const k = voce ? consegnaDi(voce) : '';
@@ -403,7 +437,11 @@ function disegna(el, ctx) {
   const al = $('#allinea');
   if (al) al.onclick = () => { const n = allinea(ctx, giorno); ctx.avviso(`Movimenti allineati (${n} ${n === 1 ? 'movimento' : 'movimenti'}).`); ridisegna(); };
   const pn = $('#apriPN');
-  if (pn) pn.onclick = () => { ctx.vai('prima-nota', { origine: 'sed', q: dataIt(giorno) }); };
+  if (pn) pn.onclick = () => {
+    const a = giorno.slice(0, 4);
+    if (Number(a) !== ctx.anno) { ctx.disegnaAnni?.(); ctx.avviso(`Questa serata è del ${a}: scegli Esercizio ${a} in alto.`); return; }
+    ctx.vai('prima-nota', { origine: 'sed', q: dataIt(giorno) });
+  };
   const pa = $('#apriPNAnno');
   if (pa) pa.onclick = () => { ctx.vai('prima-nota', { origine: 'sed' }); };
 }

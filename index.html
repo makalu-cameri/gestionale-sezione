@@ -13,7 +13,13 @@
 </head>
 <body>
 <div class="app" id="app">
-  <div class="banner" aria-hidden="true"><img src="img/simbolo.png" alt="" width="56" height="56"><div><b>Sezione CAI Cameri</b><span>Gestionale</span></div></div>
+  <div class="banner">
+    <img src="img/simbolo.png" alt="" width="56" height="56">
+    <div aria-hidden="true"><b>Sezione CAI Cameri</b><span>Gestionale</span></div>
+    <label class="anno" id="annoScelta" hidden>Esercizio
+      <select id="anno" aria-label="Anno di esercizio"></select>
+    </label>
+  </div>
   <aside class="lato" id="lato">
     <div class="marchio">
       <img src="img/simbolo.png" alt="" width="44" height="44">
@@ -36,12 +42,7 @@
     <header class="testa">
       <button class="apriMenu" id="apriMenu" type="button" aria-label="Apri il menu" aria-controls="lato" aria-expanded="false">☰</button>
       <div class="testa-tit"><h1 id="titolo">Caricamento…</h1></div>
-      <div class="testa-destra">
-        <label class="anno">Esercizio
-          <select id="anno" aria-label="Anno di esercizio"></select>
-        </label>
-        <div id="azioni" class="azioni-testa"></div>
-      </div>
+      <div id="azioni" class="azioni-testa"></div>
     </header>
     <div class="vista" id="vista">
       <div class="scheletro"><div></div><div></div><div></div></div>

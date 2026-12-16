@@ -138,6 +138,17 @@ export const consegnaDi = v => Object.keys(CONSEGNA).find(k => CONSEGNA[k].voce(
 export const nuovaIscrizione = v => !!v && CONSEGNA.tessera.voce(v);
 export const gratis = v => !!v && v.gratis === true;
 
+const DAVANTI = ['ord', 'fam', 'jun', 'gio', 'gio2', 'nuova'];
+export const vociDavanti = () => new Set(DAVANTI);
+export const GRUPPI_SEDE = [
+  { id: 'omaggi', nome: 'Omaggi', voce: gratis },
+  { id: 'recupero', nome: 'Recupero quote', voce: v => /recuper/i.test(v.nome) },
+  { id: 'assicurazioni', nome: 'Assicurazioni', voce: v => v.categoria === 'assic_tess' || /assicur|massimal|infortun/i.test(v.nome) },
+  { id: 'quote', nome: 'Altre quote', voce: v => v.categoria === 'quote' },
+  { id: 'altro', nome: 'Gite, donazioni, altro', voce: () => true }
+];
+export const gruppoSede = v => GRUPPI_SEDE.find(g => g.voce(v)).id;
+
 export function listiniSedeAnni(db) {
   let a = {};
   try { a = JSON.parse(db.impostazioni.sedeListinoAnni || '{}') || {}; } catch (e) { a = {}; }

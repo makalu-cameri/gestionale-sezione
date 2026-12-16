@@ -7,6 +7,7 @@ let f = { ...VUOTO };
 let ord = 'data', verso = -1;
 let righe = [];
 let ridimensiona = null;
+let perche = null;
 const fuoriBilancio = (m, cat) => m.tipo !== 'G' && !cat[m.categoria]?.voce;
 const giorno = m => String(m.data || '');
 const ORIGINI = { sed: 'Serata in sede', pal: 'Palestra', cnt: 'Cassa', bnk: 'Banca', rim: 'Spese' };
@@ -19,6 +20,45 @@ function paginaDi(db, m) {
   if (m.tipo === 'U') return 'spese';
   if (m.tipo === 'E' && tipoContributo(db, m)) return 'contributi';
   return '';
+}
+
+function motivi(m, cat) {
+  const out = [], c = cat[m.categoria], da = String(m.id).split('-')[0];
+  if (senzaDocumento(m)) out.push(['Manca il documento.', 'Aggiungi scontrino o fattura in Spese.']);
+  if (fuoriBilancio(m, cat)) out.push(c
+    ? [`La categoria «${c.nome}» non ha una voce di bilancio: il movimento resta fuori dal bilancio.`, 'Scegli la voce in Amministrazione, Categorie e voci di bilancio.']
+    : ['Manca la categoria: il movimento resta fuori dal bilancio.',
+      da === 'sed' ? 'Dai una categoria alla voce in Amministrazione, Quote e listino. Poi in Serata in sede riapri la registrazione e salvala.'
+        : da === 'pal' ? '' : m.tipo === 'U' ? 'Sceglila in Spese.' : 'Tocca la riga per sceglierla.']);
+  return out;
+}
+
+function chiudiPerche() {
+  if (!perche) return;
+  const { box, bottone, fuori, tasto } = perche;
+  perche = null;
+  document.removeEventListener('pointerdown', fuori, true);
+  document.removeEventListener('keydown', tasto, true);
+  bottone.setAttribute('aria-expanded', 'false');
+  box.remove();
+}
+
+function apriPerche(el, bottone, elenco) {
+  const box = document.createElement('div');
+  box.className = 'perche';
+  box.innerHTML = elenco.map(([motivo, rimedio]) => `<p><b>${esc(motivo)}</b>${rimedio ? ` ${esc(rimedio)}` : ''}</p>`).join('');
+  el.append(box);
+  const r = bottone.previousElementSibling.querySelector('.pt').getBoundingClientRect();
+  const sopra = r.bottom + 10 + box.offsetHeight > window.innerHeight - 8;
+  box.classList.toggle('sopra', sopra);
+  box.style.left = Math.max(8, r.right + 10 - box.offsetWidth) + 'px';
+  box.style.top = (sopra ? r.top - 10 - box.offsetHeight : r.bottom + 10) + 'px';
+  bottone.setAttribute('aria-expanded', 'true');
+  const fuori = e => { if (!box.contains(e.target) && !bottone.contains(e.target)) chiudiPerche(); };
+  const tasto = e => { if (e.key === 'Escape') { chiudiPerche(); bottone.focus({ preventScroll: true }); } };
+  document.addEventListener('pointerdown', fuori, true);
+  document.addEventListener('keydown', tasto, true);
+  perche = { box, bottone, fuori, tasto };
 }
 
 export default {
@@ -92,9 +132,13 @@ export default {
     });
     $('#scorri').onscroll = () => disegnaRighe(el, ctx, false);
     $('#finestraRighe').onclick = e => {
-      const r = e.target.closest('.riga'); if (!r) return;
+      const r = e.target.closest('.riga, .pt-perche'); if (!r) return;
+      const gia = perche?.bottone === r;
+      chiudiPerche();
       const m = db.movimenti.find(x => x.id === r.dataset.id);
-      if (m) apri(ctx, m);
+      if (!m || gia) return;
+      if (r.classList.contains('riga')) apri(ctx, m);
+      else apriPerche(el, r, motivi(m, Object.fromEntries(db.categorie.map(c => [c.id, c]))));
     };
     if (ridimensiona) window.removeEventListener('resize', ridimensiona);
     const suResize = () => {
@@ -146,6 +190,7 @@ function disegnaTotali(el) {
 }
 
 function disegnaRighe(el, ctx, daCapo) {
+  chiudiPerche();
   const sc = el.querySelector('#scorri'); if (!sc) return;
   const rh = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--rh')) || 50;
   el.querySelector('#spazio').style.height = righe.length * rh + 'px';
@@ -161,7 +206,7 @@ function disegnaRighe(el, ctx, daCapo) {
   let html = '';
   for (let i = da; i < a; i++) {
     const m = righe[i];
-    const manca = senzaDocumento(m) || fuoriBilancio(m, catInt);
+    const avvisi = motivi(m, catInt);
     const nomeCat = m.tipo === 'G' ? 'Giroconto' : (cat[m.categoria] || 'Senza categoria');
     const nomeConto = m.tipo === 'G' ? `${conto[m.conto] || ''} → ${conto[m.contoDest] || ''}` : (conto[m.conto] || '');
     const imp = m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m));
@@ -171,10 +216,12 @@ function disegnaRighe(el, ctx, daCapo) {
       <span class="ct">${esc(nomeCat)}</span>
       <span class="cn ct">${esc(nomeConto)}</span>
       <span class="imp num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${imp}</span>
-      <span class="pt ${manca ? 'warn' : ''}" title="${manca ? 'Manca il documento, oppure il movimento resta fuori dal bilancio' : ''}"></span>
-    </button>`;
+      <span class="pt ${avvisi.length ? 'warn' : ''}"></span>
+    </button>${avvisi.length ? `<button type="button" class="pt-perche" data-id="${esc(m.id)}" style="top:${(i - da) * rh}px" aria-expanded="false" aria-label="${esc(`Perché il pallino: ${avvisi.flat().filter(Boolean).join(' ')}`)}"></button>` : ''}`;
   }
+  const attivo = fr.contains(document.activeElement) ? document.activeElement : null;
   fr.innerHTML = html;
+  if (attivo) fr.querySelector(`.${attivo.classList[0]}[data-id="${CSS.escape(attivo.dataset.id)}"]`)?.focus({ preventScroll: true });
 }
 
 function apri(ctx, m) {
