@@ -135,7 +135,6 @@ export const CONSEGNA = {
   tessera: { voce: v => v.id === 'nuova' || /nuova iscri/i.test(v.nome), titolo: 'Tessera consegnata', breve: 'tessera' }
 };
 export const consegnaDi = v => Object.keys(CONSEGNA).find(k => CONSEGNA[k].voce(v)) || '';
-export const PREZZO_NUOVA = 6;
 export const nuovaIscrizione = v => !!v && CONSEGNA.tessera.voce(v);
 export const gratis = v => !!v && v.gratis === true;
 
@@ -151,7 +150,7 @@ export function listinoSede(db, anno) {
   let l = listiniSedeAnni(db)[anno || annoTessera(oggi())];
   if (!Array.isArray(l)) try { l = JSON.parse(db.impostazioni.sedeListino || ''); } catch (e) { l = null; }
   if (!Array.isArray(l)) l = LISTINO_INIZIALE.map(v => ({ ...v, attiva: v.id !== 'jun' }));
-  return l.map(v => gratis(v) ? { ...v, prezzo: 0 } : nuovaIscrizione(v) && !(Number(v.prezzo) > 0) ? { ...v, prezzo: PREZZO_NUOVA } : v);
+  return l.map(v => gratis(v) ? { ...v, prezzo: 0 } : v);
 }
 
 export function vociSedeTutte(db) {

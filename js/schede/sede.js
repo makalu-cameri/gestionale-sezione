@@ -7,6 +7,7 @@ const MESI_L = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'l
 const nuova = () => ({ visita: '', nome: '', cognome: '', voci: {}, metodo: 'POS', nota: '', consegna: {} });
 const cifra = n => n ? String(n).replace('.', ',') : '';
 const tonda = n => Math.round(n * 100) / 100;
+const sceltaGratis = v => bozza.voci[v.id]?.gratis ?? gratis(v);
 
 let giorno = oggi();
 let visto = giorno;
@@ -117,7 +118,7 @@ function disegna(el, ctx) {
     if (!r) return '';
     return r.consegnato === 'si' ? `<span class="pillola ok">${CONSEGNA[k].breve} ${k === 'tessera' ? 'consegnata' : 'consegnato'}</span>` : r.consegnato === 'no' ? `<span class="pillola no">${CONSEGNA[k].breve} da consegnare</span>` : '';
   }).join('');
-  const soloGratis = listino.some(v => bozza.voci[v.id]) && listino.filter(v => bozza.voci[v.id]).every(gratis);
+  const soloGratis = listino.some(v => bozza.voci[v.id]) && listino.filter(v => bozza.voci[v.id]).every(sceltaGratis);
   const testoBottone = t => (bozza.visita ? 'Salva le modifiche' : 'Registra') + (t ? ` · ${euro(t)}` : soloGratis ? ' · gratis' : '');
   const totBozza = tonda(Object.values(bozza.voci).reduce((t, x) => t + (leggiImporto(x.importo) || 0), 0));
 
@@ -135,11 +136,11 @@ function disegna(el, ctx) {
   const elencoMet = [...METODI_SEDE, ...Object.keys(metAnno).filter(m => !METODI_SEDE.includes(m))].filter(m => Math.abs(metAnno[m] || 0) > 0.004);
 
   const riga = v => {
-    const b = bozza.voci[v.id], libera = !v.prezzo && !gratis(v);
+    const b = bozza.voci[v.id], libera = !v.prezzo && !gratis(v) && !sceltaGratis(v);
     return `<div class="sede-riga${libera ? ' libera' : ''}" data-riga="${esc(v.id)}">
       <span>${esc(v.nome)}</span>
       ${libera ? `<input type="text" data-dett="${esc(v.id)}" value="${esc(b.dett || '')}" placeholder="${v.id === 'gita' ? 'Quale gita o rifugio' : 'Descrizione'}" maxlength="80" aria-label="Descrizione ${esc(v.nome)}">` : ''}
-      ${gratis(v) ? '<span class="muto" style="text-align:right">gratis</span>' : `<input type="text" inputmode="decimal" data-imp="${esc(v.id)}" value="${esc(b.importo)}" placeholder="€" aria-label="Importo ${esc(v.nome)}">`}
+      ${sceltaGratis(v) ? '<span class="muto" style="text-align:right">gratis</span>' : `<input type="text" inputmode="decimal" data-imp="${esc(v.id)}" value="${esc(b.importo)}" placeholder="€" aria-label="Importo ${esc(v.nome)}">`}
     </div>`;
   };
 
@@ -339,16 +340,16 @@ function disegna(el, ctx) {
     const intero = `${nome} ${cognome}`;
     const scelte = listino.filter(v => bozza.voci[v.id]);
     if (!scelte.length) { err.textContent = 'Scegli almeno una cosa tra quelle in "Cosa fa".'; return; }
-    const daPagare = scelte.some(v => !gratis(v));
+    const daPagare = scelte.some(v => !sceltaGratis(v));
     if (daPagare && !METODI_SEDE.includes(bozza.metodo)) { err.textContent = 'Scegli come paga.'; return; }
     let righe = [];
     for (const v of scelte) {
-      const x = bozza.voci[v.id], imp = gratis(v) ? 0 : leggiImporto(x.importo);
-      if (!gratis(v) && (!Number.isFinite(imp) || imp <= 0)) { err.textContent = `Manca l'importo di "${v.nome}".`; el.querySelector(`[data-imp="${v.id}"]`)?.focus(); return; }
+      const x = bozza.voci[v.id], imp = sceltaGratis(v) ? 0 : leggiImporto(x.importo);
+      if (!sceltaGratis(v) && (!Number.isFinite(imp) || imp <= 0)) { err.textContent = `Manca l'importo di "${v.nome}".`; el.querySelector(`[data-imp="${v.id}"]`)?.focus(); return; }
       const dett = String(x.dett || '').trim();
       const k = consegnaDi(v);
       if (k && !bozza.consegna[k]) { err.textContent = `Indica se ${k === 'bollino' ? 'il bollino è stato consegnato' : 'la tessera è stata consegnata'}.`; return; }
-      righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp, metodo: gratis(v) ? '' : bozza.metodo, consegnato: k ? bozza.consegna[k] : '' });
+      righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp, metodo: sceltaGratis(v) ? '' : bozza.metodo, consegnato: k ? bozza.consegna[k] : '' });
     }
     righe = consegneCoerenti(righe, listino);
     const chi = ctx.utente.nome, ora = new Date().toISOString();
@@ -383,7 +384,8 @@ function disegna(el, ctx) {
       const base = voce ? voce.nome : r.descrizione;
       const dett = r.descrizione.startsWith(base + ' – ') ? r.descrizione.slice(base.length + 3) : '';
       const prima = bozza.voci[r.voce];
-      bozza.voci[r.voce] = { importo: cifra(tonda((prima ? leggiImporto(prima.importo) : 0) + Number(r.importo))), dett: prima?.dett || dett };
+      const importo = tonda((leggiImporto(prima?.importo) || 0) + Number(r.importo));
+      bozza.voci[r.voce] = { importo: cifra(importo), dett: prima?.dett || dett, gratis: importo === 0 };
     }
     ridisegna();
     $('#fSede').scrollIntoView({ block: 'start', behavior: 'smooth' });
