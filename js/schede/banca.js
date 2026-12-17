@@ -1,9 +1,10 @@
-import { salva, elimina, leggiListinoPonte, leggiPonteTutto, caricaDocumento, linkDocumento, ponteSimulazione } from '../dati.js';
+import { salva, salvaMolti, elimina, leggiListinoPonte, leggiPonteTutto, caricaDocumento, linkDocumento, ponteSimulazione } from '../dati.js';
 import {
-  euro, esc, dataIt, nuovoId, leggiImporto, MESI, listinoSede, gratis, annoTessera, sedeAttive,
-  leggiEstratto, improntaBanca, contoBanca, collegatiDi, effettoSuBanca, statoBanca, regolaPer, movimentoBanca, dataPos, POS_TRANSITO,
-  LISTINO_PALESTRA_BASE, categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto, inizioConti, primaDeiConti, GIOVANI
+  euro, esc, dataIt, nuovoId, leggiImporto, MESI, listinoSede, gratis, annoTessera,
+  leggiEstratto, improntaBanca, contoBanca, collegatiDi, incassiDi, effettoSuBanca, statoBanca, regolaPer, movimentoBanca, dataPos, POS_TRANSITO,
+  LISTINO_PALESTRA_BASE, categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto
 } from '../modello.js';
+import { apriRegistrazione } from './sede.js';
 
 let f = { stato: '', mese: '', q: '' };
 const scelte = new Set();
@@ -131,90 +132,542 @@ function propostaPos(db, r, resto, usati, banca, dp) {
 const accreditoPos = r => r.importo > 0 && !!dataPos(r) && String(r.causale) !== '780' && metodoRiga(r) === 'POS';
 const cent = n => Math.round((Number(n) || 0) * 100);
 const sommaCent = (l, f) => l.reduce((t, x) => t + cent(f(x)), 0);
-const palMensile = m => /^pal-\d{4}-\d{2}-/.test(String(m.id));
-const idMensile = x => `pal-${String(x.data).slice(0, 7)}-${x.attivita === GIOVANI ? 'corsigiovani' : String(x.attivita || '').toLowerCase().replace(/[^a-z0-9]/g, '')}-pos`;
+const transito = (m, banca) => m.tipo === 'G' && ((m.conto === POS_TRANSITO && m.contoDest === banca) || (m.conto === banca && m.contoDest === POS_TRANSITO));
+const fonteDi = m => (/^(sed|pal|rim|cnt)-/.exec(String(m.id)) || [])[1] || '';
+const piatto = t => ` ${String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+const PAROLE_BANCA = new Set(['bon', 'da', 'vs', 'favore', 'bonif', 'del', 'di', 'de', 'la', 'le', 'pos', 'inc', 'per']);
+const GENERICHE = new Set(['vostra', 'vostro', 'disposizione', 'disp', 'favore', 'bonif', 'bonifico', 'bon', 'addebito', 'accredito', 'pagamento', 'pag', 'carte', 'credit', 'credito', 'sdd', 'rif', 'fatt', 'fattura', 'srl', 'spa', 'snc', 'sas', 'per', 'del', 'della', 'dei', 'delle', 'dal', 'alla', 'inc', 'pos', 'causale', 'ordinante', 'sepa', 'core', 'commissioni', 'comm', 'canone']);
+const paroleDi = t => new Set(piatto(t).trim().split(' ').filter(w => w.length >= 3 && !/\d/.test(w) && !GENERICHE.has(w)));
+const spostaGiorno = (d, n) => { const x = new Date(d + 'T12:00:00Z'); if (isNaN(x)) return ''; x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const giornoCorto = (d, rif) => String(d).slice(0, 4) === String(rif).slice(0, 4) ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : dataIt(d);
+const soldiC = c => `${c < 0 ? '−' : ''}${euro(Math.abs(c) / 100)}`;
+const cifra = n => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace('.', ',');
+const rifDoc = m => !m.documento || ['Estratto conto', 'Serata in sede', 'Ponte palestra'].includes(m.documento) ? '' : m.documento === numAuto(m.tipoDoc, m.data) ? m.documento : [nomeDoc(m.tipoDoc), m.documento].filter(Boolean).join(' ');
+const elencoNomi = l => l.length <= 3 ? (l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}` : l.join('')) : `${l.slice(0, 2).join(', ')} e altri ${l.length - 2}`;
+const quanti = (n, uno, tanti) => `${n} ${n === 1 ? uno : tanti}`;
+const trovaCognome = (x, desc) => x.tipo === 'sede' && !!x.cognomeP.trim() && !PAROLE_BANCA.has(x.cognomeP.trim()) && desc.includes(x.cognomeP);
+const nomeContoDi = (db, id) => (db.conti.find(c => c.id === id) || {}).nome || id || '';
+const proposte = new Map();
 
-function quadroPos(db, r, perId, ponte) {
-  const banca = contoBanca(db);
-  const giornoDi = m => incassoPos(m) && !palMensile(m) ? m.data : '';
-  const righe = db.banca.filter(x => !x.eliminato && x.importo > 0).map(x => ({ x, dp: accreditoPos(x) ? dataPos(x) : '', mov: collegatiDi(x).map(id => perId[id]).filter(m => m && !m.eliminato) }));
-  const date = new Set([dataPos(r)]), dentro = new Set();
-  for (let prima = -1; prima !== dentro.size;) {
-    prima = dentro.size;
-    for (const q of righe) {
-      const sue = [q.dp, ...q.mov.map(giornoDi)].filter(Boolean);
-      if (dentro.has(q) || !sue.some(d => date.has(d))) continue;
-      dentro.add(q);
-      sue.forEach(d => date.add(d));
-    }
-  }
-  const giorniQ = [...date].sort(), ultimoGiorno = giorniQ[giorniQ.length - 1];
-  const collegati = [...dentro].flatMap(q => q.mov);
-  const idCollegati = new Set(collegati.map(m => m.id));
-
-  const visite = new Map();
-  for (const x of sedeAttive(db)) {
-    if (!date.has(x.data) || x.metodo !== 'POS' || !cent(x.importo)) continue;
-    const k = x.data + '|' + (x.visita || x.id);
-    const v = visite.get(k) || { data: x.data, nome: nomeCompleto(x), voci: [], tot: 0 };
-    v.voci.push(x.descrizione); v.tot += cent(x.importo);
-    visite.set(k, v);
-  }
-  const sede = [...visite.values()].sort((a, b) => a.data.localeCompare(b.data));
-
-  const letti = Array.isArray(ponte) && ponte.length > 0;
-  const delPonte = letti ? ponte.filter(x => date.has(x.data) && !idCollegati.has(idMensile(x))) : [];
-  const pal = delPonte.filter(x => /^pos$/i.test(x.metodo)).sort((a, b) => a.data.localeCompare(b.data));
-  const senzaMetodo = delPonte.filter(x => !/^(pos|contanti|bonifico)$/i.test(x.metodo)).length;
-  const fresco = letti ? ponte.reduce((u, x) => /^\d{4}-\d{2}-\d{2}/.test(x.aggiornato || '') && x.aggiornato > u ? x.aggiornato : u, '').slice(0, 10) : '';
-  const fermo = letti && !pal.length && fresco && fresco < ultimoGiorno ? fresco : '';
-
-  const coperto = m => {
-    if (!giornoDi(m)) return false;
-    if (String(m.id).startsWith('sed-')) return sede.some(v => v.data === m.data);
-    return pal.some(x => x.id ? `pal-t-${x.id}` === m.id : x.data === m.data);
-  };
-  const altri = collegati.filter(m => m.tipo === 'E' && effettoSuBanca(m, banca) > 0 && !coperto(m));
-  const differenze = db.movimenti.filter(m => !m.eliminato && (m.tipo === 'E' || m.tipo === 'U') && m.conto === POS_TRANSITO && !/^(sed|pal)-/.test(String(m.id)) && giorniQ.some(d => String(m.descrizione || '').includes(dataIt(d))));
-  const arrivi = [...dentro].map(q => q.x).sort((a, b) => a.data.localeCompare(b.data) || b.importo - a.importo);
-
-  const tot = { sede: sede.reduce((t, v) => t + v.tot, 0), pal: sommaCent(pal, x => x.importo), altri: sommaCent(altri, m => m.importo), arrivi: sommaCent(arrivi, x => x.importo), differenze: sommaCent(differenze, m => m.tipo === 'E' ? m.importo : -m.importo) };
-  return { giorni: giorniQ, sede, pal, letti, fermo, senzaMetodo, altri, differenze, arrivi, tot, incassati: tot.sede + tot.pal + tot.altri, scarto: tot.arrivi - tot.sede - tot.pal - tot.altri - tot.differenze };
+function cassaProbabile(db, r, resto) {
+  const banca = contoBanca(db), casse = db.conti.filter(c => c.tipo === 'cassa' && c.id !== banca).map(c => c.id);
+  const t = String(r.descrizione).toLowerCase();
+  if (casse.includes('cassa_pal') && /palestra/.test(t)) return 'cassa_pal';
+  if (casse.includes('cassa') && /sede/.test(t)) return 'cassa';
+  const c = casse.includes('cassa_pal') && incassiPal.righe ? contantiPrimaDi(db, incassiPal.righe, r.data) : null;
+  if (c && (!casse.includes('cassa') || Math.abs(c.contanti - resto) < Math.abs((saldi(db, r.data).cassa || 0) - resto))) return 'cassa_pal';
+  return casse.includes('cassa') ? 'cassa' : casse[0] || '';
 }
 
-function riquadroPos(db, r, perId, ponte, inLettura, aperti) {
-  const q = quadroPos(db, r, perId, ponte), piu = q.giorni.length > 1;
-  const soldi = c => `<b class="num">${c < 0 ? '−' : ''}${euro(Math.abs(c) / 100)}</b>`;
-  const conSegno = c => `<b class="num">${segno(c / 100)}</b>`;
-  const quante = (n, uno, tanti) => `${n} ${n === 1 ? uno : tanti}`;
-  const giornate = q.giorni.map(dataIt);
-  const titolo = piu ? `dei giorni ${giornate.slice(0, -1).join(', ')} e ${giornate[giornate.length - 1]}` : `del ${giornate[0]}`;
-  const testa = (t, c) => `<div class="bk-pos-testa"><span>${t}</span>${c === null ? '' : soldi(c)}</div>`;
-  const riga = (t, v = '') => `<div class="bk-pos-riga"><span>${t}</span>${v}</div>`;
-  const apribile = (k, t, v, voci) => `<details data-ap="${k}"${aperti.has(k) ? ' open' : ''}><summary class="bk-pos-riga"><span>${t}</span>${v}</summary><ul>${voci.join('')}</ul></details>`;
-  const voce = (data, nome, dett, c) => `<li><span>${piu ? `${dataIt(data)} · ` : ''}${esc(nome)}${dett ? `<small class="muto">${esc(dett)}</small>` : ''}</span><span class="num">${euro(c / 100)}</span></li>`;
-  const mai = q.giorni.filter(d => primaDeiConti(db, d) && q.sede.some(v => v.data === d)).length;
-  const notaSede = mai ? `<small class="muto">${piu ? 'In parte prima' : 'Prima'} dell'inizio dei conti (${dataIt(inizioConti(db))}): non è nei movimenti.</small>` : '';
-  const sede = q.sede.length
-    ? apribile('sede', `Serata in sede <small class="muto">${quante(q.sede.length, 'registrazione', 'registrazioni')}</small>`, soldi(q.tot.sede), q.sede.map(v => voce(v.data, v.nome || 'Senza nome', v.voci.join(', '), v.tot))) + notaSede
-    : riga('Serata in sede <small class="muto">nessun incasso POS</small>');
-  const nPal = q.pal.every(x => x.id) ? quante(q.pal.length, 'pagamento', 'pagamenti') : quante(q.pal.reduce((t, x) => t + (x.quantita || 1), 0), 'vendita', 'vendite');
-  const senza = q.senzaMetodo ? `<small class="muto">In palestra ${quante(q.senzaMetodo, 'pagamento', 'pagamenti')} senza metodo: non ${q.senzaMetodo === 1 ? 'contato' : 'contati'}.</small>` : '';
-  const ignota = !q.letti || !!q.fermo;
-  const palestraR = (q.pal.length
-    ? apribile('pal', `Palestra <small class="muto">${nPal}</small>`, soldi(q.tot.pal), q.pal.map(x => voce(x.data, x.voce, !x.id && x.quantita > 1 ? `${x.quantita} vendite` : '', cent(x.importo))))
-    : riga(`Palestra <small class="muto">${!q.letti ? (inLettura ? 'lettura in corso…' : 'dati non disponibili') : q.fermo ? `dati fermi al ${dataIt(q.fermo)}` : 'nessun pagamento POS'}</small>`)) + senza;
-  const altri = q.altri.length ? apribile('altri', `Altri incassi collegati <small class="muto">${q.altri.length}</small>`, soldi(q.tot.altri), q.altri.map(m => voce(m.data, m.descrizione, '', cent(m.importo)))) : '';
-  const s = Math.abs(q.scarto), uno = s === 100;
-  const frase = !s ? 'Torna tutto' : q.scarto < 0 ? `In banca ${uno ? 'manca' : 'mancano'} ${euro(s / 100)}` : `In banca ${uno ? 'c\'è' : 'ci sono'} ${euro(s / 100)} in più degli incassi registrati`;
-  const esito = ignota ? `Senza i dati della palestra: ${frase[0].toLowerCase()}${frase.slice(1)}` : frase;
-  const fonti = [q.sede, q.pal, q.altri].filter(l => l.length).length;
-  return `<h3>Incassi POS ${titolo}</h3>
-    ${piu ? '<small class="muto">Insieme, perché gli accrediti sono collegati a incassi di più giorni.</small>' : ''}
-    ${testa('Incassati', fonti > 1 ? q.incassati : null)}${sede}${palestraR}${altri}
-    ${testa('Arrivati in banca', q.arrivi.length > 1 ? q.tot.arrivi : null)}${q.arrivi.map(x => riga(`${dataIt(x.data)}${x.id === r.id ? ' <span class="pillola bk-questa">questa riga</span>' : ''}`, soldi(cent(x.importo)))).join('')}
-    ${q.differenze.length ? testa('Differenze già registrate', null) + q.differenze.map(m => riga(esc(m.descrizione), conSegno(cent(m.tipo === 'E' ? m.importo : -m.importo)))).join('') : ''}
-    <div class="bk-pos-esito ${s ? 'no' : 'ok'}">${esito}</div>`;
+function raggruppa(righe, prendi) {
+  const padre = new Map(), primo = new Map();
+  const su = x => { let y = x; while (padre.get(y) !== y) y = padre.get(y); while (padre.get(x) !== y) { const n = padre.get(x); padre.set(x, y); x = n; } return y; };
+  for (const r of righe) {
+    padre.set(r, r);
+    for (const k of prendi(r)) { const p = primo.get(k); if (!p) primo.set(k, r); else { const a = su(p), b = su(r); if (a !== b) padre.set(b, a); } }
+  }
+  const gruppi = new Map();
+  for (const r of righe) { const g = su(r); let x = gruppi.get(g); if (!x) gruppi.set(g, x = { righe: [], chiavi: [] }); x.righe.push(r); }
+  const visti = new Set();
+  for (const r of righe) { const x = gruppi.get(su(r)); for (const k of prendi(r)) if (!visti.has(k)) { visti.add(k); x.chiavi.push(k); } }
+  return { di: r => padre.has(r) ? gruppi.get(su(r)) : { righe: [r], chiavi: [] }, radice: k => primo.has(k) ? gruppi.get(su(primo.get(k))) : null };
+}
+
+const confermati = r => incassiDi(r).filter(k => k[0] !== '?');
+const proposti_ = r => incassiDi(r).filter(k => k[0] === '?').map(k => k.slice(1));
+
+function indice(db) {
+  const banca = contoBanca(db), perId = {};
+  for (const m of db.movimenti) perId[m.id] = m;
+  const vive = db.banca.filter(r => !r.eliminato);
+  const collegati = new Set();
+  for (const r of vive) for (const id of collegatiDi(r)) collegati.add(id);
+  const gruppi = raggruppa(vive, confermati);
+  const usati = new Map(), proposti = new Map();
+  for (const r of vive) for (const k of confermati(r)) if (!usati.has(k)) usati.set(k, gruppi.di(r));
+  const tutti = raggruppa(vive, r => [...confermati(r), ...proposti_(r).filter(k => !usati.has(k))]);
+  for (const r of vive) for (const k of proposti_(r)) if (!usati.has(k) && !proposti.has(k)) proposti.set(k, r);
+  const visite = new Map();
+  for (const x of db.sede || []) {
+    const k = String(x.visita || x.id);
+    let v = visite.get(k);
+    if (!v) visite.set(k, v = { k: 'v:' + k, id: k, tipo: 'sede', data: x.data, nome: '', cognome: '', vive: 0, cent: {}, voci: {}, cat: {} });
+    if (x.eliminato) { if (!v.vive && !v.nome) Object.assign(v, { nome: nomeCompleto(x), cognome: x.cognome || '', data: x.data }); continue; }
+    if (!v.vive) Object.assign(v, { nome: nomeCompleto(x), cognome: x.cognome || '', data: x.data });
+    v.vive++;
+    const c = cent(x.importo);
+    if (!x.metodo || !c) continue;
+    v.cent[x.metodo] = (v.cent[x.metodo] || 0) + c;
+    (v.voci[x.metodo] || (v.voci[x.metodo] = [])).push(x.descrizione);
+    (v.cat[x.metodo] || (v.cat[x.metodo] = new Set())).add(x.categoria || 'senza');
+  }
+  const altrove = (v, met) => [...(v.cat[met] || [])].some(c => { const m = perId[`sed-${v.data}-${c}-${met.toLowerCase()}`]; return m && !m.eliminato && (m.conto !== POS_TRANSITO || collegati.has(m.id)); });
+  const voci = [], perData = new Map(), perDiff = new Map(), perDp = new Map(), perCognome = new Map();
+  const metti = (mappa, k, x) => { const l = mappa.get(k); if (l) l.push(x); else mappa.set(k, [x]); };
+  for (const v of visite.values()) {
+    if (!v.vive) continue;
+    v.ok = { POS: (v.cent.POS || 0) > 0 && !altrove(v, 'POS'), Bonifico: (v.cent.Bonifico || 0) > 0 && !altrove(v, 'Bonifico') };
+    if (!v.ok.POS && !v.ok.Bonifico) continue;
+    v.cognomeP = piatto(v.cognome);
+    v.cerca = piatto(`${v.nome} ${Object.values(v.voci).flat().join(' ')}`);
+    voci.push(v);
+    metti(perData, v.data, v);
+    const w = v.cognomeP.trim().split(' ')[0];
+    if (w && v.ok.Bonifico) metti(perCognome, w, v);
+  }
+  for (const m of db.movimenti) {
+    const id = String(m.id);
+    if (m.eliminato || m.conto !== POS_TRANSITO || collegati.has(id) || (m.tipo !== 'E' && m.tipo !== 'U') || id.startsWith('sed-')) continue;
+    if (id.startsWith('pal-')) {
+      if (m.tipo !== 'E') continue;
+      const x = { k: 'm:' + id, tipo: 'pal', data: m.data, m, met: metodoMov(db, m) || 'POS', c: cent(m.importo), cerca: piatto(m.descrizione) };
+      voci.push(x); metti(perData, m.data, x);
+      continue;
+    }
+    const x = { k: 'm:' + id, tipo: 'diff', data: m.data, m, c: m.tipo === 'E' ? cent(m.importo) : -cent(m.importo), cerca: piatto(m.descrizione) };
+    voci.push(x);
+    for (const [, g, mm, a] of String(m.descrizione || '').matchAll(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g)) metti(perDiff, `${a}-${mm}-${g}`, x);
+  }
+  for (const r of vive) if (accreditoPos(r)) metti(perDp, dataPos(r), r);
+  const stati = new Map(), statiG = new Map(), pos = new Map();
+  let liberi = null, archivio = null;
+  const ix = { db, banca, perId, collegati, gruppi, tutti, usati, proposti, visite, voci, perData, perDiff, perCognome, transitoC: db.conti.some(c => c.id === POS_TRANSITO) };
+  ix.st = r => {
+    let s = stati.get(r);
+    if (!s) {
+      s = statoBanca(db, r, perId);
+      s.giri = s.mov.filter(m => transito(m, banca));
+      s.diretti = s.mov.filter(m => !transito(m, banca));
+      s.T = sommaCent(s.giri, m => effettoSuBanca(m, banca));
+      s.R = cent(s.residuo);
+      stati.set(r, s);
+    }
+    return s;
+  };
+  ix.metodoDi = righe => { const l = [...new Set(righe.map(r => accreditoPos(r) ? 'POS' : metodoRiga(r)))]; return l.length === 1 ? l[0] : ''; };
+  ix.conti = (chiavi, met) => {
+    const voci = chiavi.map(k => voceDi(ix, k, met)).filter(Boolean);
+    let S = 0, D = 0;
+    for (const v of voci) if (!v.morta) { if (v.tipo === 'diff') D += v.c; else if (v.tipo !== 'banca') S += v.c; }
+    return { voci, S, D };
+  };
+  ix.statoGruppo = g => {
+    let s = statiG.get(g);
+    if (!s) {
+      const met = ix.metodoDi(g.righe);
+      s = { ...ix.conti(g.chiavi, met), met, T: g.righe.reduce((t, r) => t + ix.st(r).T, 0) };
+      s.scarto = s.T - s.S - s.D;
+      statiG.set(g, s);
+    }
+    return s;
+  };
+  ix.valida = k => {
+    if (usati.has(k)) return false;
+    const v = voceDi(ix, k, '');
+    return !!v && !v.morta && !(v.tipo === 'banca' && collegati.has(v.m.id));
+  };
+  ix.viva = r => proposti_(r).some(k => { if (!ix.valida(k)) return false; const v = voceDi(ix, k, ''), R = ix.st(r).R; return v.tipo !== 'banca' || (!!v.c && Math.sign(v.c) === Math.sign(R) && Math.abs(v.c) <= Math.abs(R)); });
+  ix.posDi = dp => {
+    if (pos.has(dp)) return pos.get(dp);
+    let esito = null;
+    const righe = ix.transitoC ? (perDp.get(dp) || []).filter(r => { const s = ix.st(r); return (s.T > 0 || s.R > 0) && !ix.viva(r); }) : [];
+    const senza = righe.filter(r => !confermati(r).length);
+    if (senza.length) {
+      const gg = [...new Set(righe.filter(r => confermati(r).length).map(r => gruppi.di(r)))].filter(g => ix.statoGruppo(g).scarto !== 0 && !g.righe.some(ix.viva));
+      const scrivi = [...new Set([...gg.flatMap(g => g.righe), ...senza])];
+      const dentro = new Set(scrivi);
+      const tenute = [...new Set(gg.flatMap(g => g.chiavi))];
+      const giri = senza.filter(r => ix.st(r).R > 0).map(r => ({ r, c: ix.st(r).R }));
+      const B = scrivi.reduce((t, r) => t + ix.st(r).T, 0) + giri.reduce((t, x) => t + x.c, 0);
+      const fuori = x => usati.has(x.k) || (proposti.has(x.k) && !dentro.has(proposti.get(x.k)));
+      const base = [...new Set([...(perData.get(dp) || []).filter(x => importoDi(x, 'POS') > 0), ...(perDiff.get(dp) || [])])].filter(x => !fuori(x));
+      const cg = ix.conti(tenute, 'POS');
+      const manca = B - cg.S - cg.D - base.reduce((t, x) => t + importoDi(x, 'POS'), 0);
+      let dopo = [];
+      if (manca > 0) {
+        const extra = [1, 2].flatMap(n => (perData.get(spostaGiorno(dp, n)) || []).filter(x => importoDi(x, 'POS') > 0 && !fuori(x) && !base.includes(x)));
+        const uno = extra.filter(x => importoDi(x, 'POS') === manca);
+        if (extra.length && extra.reduce((t, x) => t + importoDi(x, 'POS'), 0) === manca) dopo = extra;
+        else if (uno.length === 1) dopo = uno;
+      }
+      const chiavi = [...tenute, ...base.map(x => x.k), ...dopo.map(x => x.k)];
+      if (chiavi.length) {
+        const c = ix.conti(chiavi, 'POS');
+        for (const v of c.voci) if (v.data && v.data !== dp && v.tipo !== 'diff') v.nota = `registrata il ${giornoCorto(v.data, dp)}`;
+        esito = { tipo: 'pos', dp, righe: scrivi, chiavi, voci: c.voci, giri, B, S: c.S, D: c.D, scarto: B - c.S - c.D };
+      }
+    }
+    pos.set(dp, esito);
+    return esito;
+  };
+  let famiglie = null;
+  ix.famiglie = () => {
+    if (famiglie) return famiglie;
+    famiglie = new Map();
+    const perFirma = new Map();
+    for (const r of vive) {
+      if (!ix.transitoC || !(r.importo > 0) || accreditoPos(r) || metodoRiga(r) !== 'Bonifico' || confermati(r).length || ix.viva(r)) continue;
+      const s = ix.st(r), L = s.T + (s.R > 0 ? s.R : 0);
+      if (L <= 0) continue;
+      const simili = similiDi(ix, r);
+      if (!simili.length) continue;
+      metti(perFirma, simili.map(x => x.k).sort().join(' '), { r, L, simili });
+    }
+    for (const l of perFirma.values()) {
+      if (l.length < 2 || l[0].simili.reduce((t, x) => t + importoDi(x, 'Bonifico'), 0) !== l.reduce((t, x) => t + x.L, 0)) continue;
+      const f = { righe: l.map(x => x.r), chiavi: l[0].simili.map(x => x.k) };
+      for (const x of l) famiglie.set(x.r, f);
+    }
+    return famiglie;
+  };
+  ix.liberi = () => liberi || (liberi = db.movimenti.filter(m => !m.eliminato && !collegati.has(m.id)).map(m => ({ m, e: cent(effettoSuBanca(m, banca)) })).filter(x => x.e).sort((a, b) => a.m.data < b.m.data ? -1 : a.m.data > b.m.data ? 1 : 0));
+  ix.archivio = () => {
+    if (archivio) return archivio;
+    archivio = new Map();
+    for (const r of vive) {
+      const mov = collegatiDi(r).map(id => perId[id]).filter(m => m && !m.eliminato);
+      if (mov.length !== 1 || mov[0].tipo === 'G' || !mov[0].categoria || cent(effettoSuBanca(mov[0], banca)) !== cent(r.importo)) continue;
+      const parole = paroleDi(r.descrizione);
+      const x = { r, m: mov[0], parole };
+      for (const w of parole) metti(archivio, w, x);
+    }
+    return archivio;
+  };
+  return ix;
+}
+
+function giriPer(ix, righe, S, D, meno) {
+  let manca = S + D - righe.reduce((t, r) => t + ix.st(r).T, 0);
+  const out = [];
+  for (const r of [...righe].sort((a, b) => String(a.data).localeCompare(String(b.data)))) {
+    const R = ix.st(r).R - (meno ? meno.get(r.id) || 0 : 0);
+    if (!(R > 0) || !(r.importo > 0) || !ix.transitoC) continue;
+    const c = accreditoPos(r) ? R : Math.min(R, Math.max(0, manca));
+    if (c > 0) { out.push({ r, c }); manca -= c; }
+  }
+  return out;
+}
+
+const restaDi = (ix, righe, giri, meno) => righe.reduce((t, r) => { const R = ix.st(r).R - (meno ? meno.get(r.id) || 0 : 0); return R > 0 && r.importo > 0 && ix.transitoC ? t + R - giri.filter(g => g.r === r).reduce((s, g) => s + g.c, 0) : t; }, 0);
+
+function prendiBanca(ix, righe) {
+  const prese = [], spesi = new Map(), presi = new Set();
+  for (const x of righe) for (const k of proposti_(x)) {
+    if (ix.usati.has(k)) continue;
+    const v = voceDi(ix, k, '');
+    if (!v || v.morta || v.tipo !== 'banca' || ix.collegati.has(v.m.id) || presi.has(v.m.id)) continue;
+    const resto = ix.st(x).R - (spesi.get(x.id) || 0);
+    if (!v.c || Math.sign(v.c) !== Math.sign(resto) || Math.abs(v.c) > Math.abs(resto)) continue;
+    presi.add(v.m.id);
+    spesi.set(x.id, (spesi.get(x.id) || 0) + v.c);
+    prese.push({ r: x, k, m: v.m, c: v.c });
+  }
+  return { prese, spesi };
+}
+
+function importoDi(x, met) {
+  if (x.tipo === 'sede') return met ? (x.ok[met] ? x.cent[met] : 0) : (x.ok.POS ? x.cent.POS : 0) + (x.ok.Bonifico ? x.cent.Bonifico : 0);
+  if (x.tipo === 'pal') return !met || x.met === met ? x.c : 0;
+  return x.c;
+}
+
+function voceDi(ix, k, met) {
+  const t = k.slice(0, 2), id = k.slice(2);
+  if (t === 'v:') {
+    const v = ix.visite.get(id);
+    if (!v || !v.vive) return { k, tipo: 'sede', morta: true, titolo: 'Registrazione eliminata', sotto: v ? [v.nome, v.data ? `Serata in sede ${dataIt(v.data)}` : ''].filter(Boolean).join(' · ') : '', c: 0 };
+    const c = met ? v.cent[met] || 0 : (v.cent.POS || 0) + (v.cent.Bonifico || 0);
+    const altri = Object.keys(v.cent).filter(x => x !== met);
+    const voci = met ? v.voci[met] || [] : [...(v.voci.POS || []), ...(v.voci.Bonifico || [])];
+    return { k, tipo: 'sede', id, data: v.data, titolo: v.nome || 'Senza nome', voci, c, zero: !c && !altri.length, nota: c ? '' : altri.length ? `Ora pagata con ${altri.join(', ').toLowerCase()}: non conta` : 'Ora è a 0,00 €: non conta' };
+  }
+  if (t === 'm:') {
+    const m = ix.perId[id];
+    if (!m || m.eliminato) return { k, tipo: 'mov', morta: true, titolo: 'Movimento eliminato', sotto: m ? m.descrizione : '', c: 0 };
+    if (m.conto !== POS_TRANSITO && effettoSuBanca(m, ix.banca)) return { k, tipo: 'banca', m, data: m.data, c: cent(effettoSuBanca(m, ix.banca)) };
+    if (m.conto !== POS_TRANSITO) return { k, tipo: id.startsWith('pal-') ? 'pal' : 'diff', m, data: m.data, c: 0, nota: 'Non è più sul conto di transito: non conta' };
+    return { k, tipo: id.startsWith('pal-') ? 'pal' : 'diff', m, data: m.data, c: m.tipo === 'E' ? cent(m.importo) : m.tipo === 'U' ? -cent(m.importo) : 0 };
+  }
+  return null;
+}
+
+const finestre = new Map();
+function giorniAttorno(d, da, a) {
+  const k = `${d}|${da}|${a}`;
+  let l = finestre.get(k);
+  if (!l) { l = []; for (let n = da; n <= a; n++) l.push(spostaGiorno(d, n)); if (finestre.size > 5000) finestre.clear(); finestre.set(k, l); }
+  return l;
+}
+
+function similiDi(ix, r) {
+  const desc = piatto(r.descrizione), out = [], visti = new Set();
+  for (const w of desc.trim().split(' ')) for (const x of ix.perCognome.get(w) || []) {
+    if (visti.has(x)) continue;
+    visti.add(x);
+    if (!trovaCognome(x, desc) || importoDi(x, 'Bonifico') <= 0 || ix.usati.has(x.k) || (ix.proposti.has(x.k) && ix.proposti.get(x.k) !== r)) continue;
+    const d = Math.abs(giorni(x.data, r.data));
+    if (d <= 45) out.push({ x, d });
+  }
+  return out.sort((p, q) => p.d - q.d).map(y => y.x);
+}
+
+function esisteVicina(ix, r, tetto, met) {
+  if (tetto <= 0) return false;
+  const bon = met === 'Bonifico';
+  for (const g of giorniAttorno(r.data, bon ? -45 : -10, bon ? 45 : 0)) for (const x of ix.perData.get(g) || []) {
+    if (ix.usati.has(x.k) || (ix.proposti.has(x.k) && ix.proposti.get(x.k) !== r)) continue;
+    const c = importoDi(x, met);
+    if (c > 0 && c <= tetto) return true;
+  }
+  return false;
+}
+
+function vicineDi(ix, r, tetto, met) {
+  const out = [], visti = new Set();
+  const libero = x => !visti.has(x.k) && !ix.usati.has(x.k) && (!ix.proposti.has(x.k) || ix.proposti.get(x.k) === r);
+  const dp = accreditoPos(r) ? dataPos(r) : '';
+  if (dp) {
+    for (const x of ix.perData.get(dp) || []) if (libero(x) && importoDi(x, 'POS') > 0) { visti.add(x.k); out.push(x); }
+    for (const x of ix.perDiff.get(dp) || []) if (libero(x)) { visti.add(x.k); out.push(x); }
+    return out;
+  }
+  if (tetto <= 0) return out;
+  const bon = met === 'Bonifico', desc = bon ? piatto(r.descrizione) : '';
+  for (const g of giorniAttorno(r.data, bon ? -45 : -10, bon ? 45 : 0)) {
+    for (const x of ix.perData.get(g) || []) {
+      const c = importoDi(x, met);
+      if (!libero(x) || c <= 0) continue;
+      if (c <= tetto || (bon && trovaCognome(x, desc))) { visti.add(x.k); out.push(x); }
+    }
+  }
+  return out;
+}
+
+function combinazioni(elenco, obiettivo) {
+  let stati = new Map([[0, { n: 1, via: null }]]);
+  for (const y of elenco.filter(z => z.c).sort((a, b) => a.c - b.c)) {
+    const nuovi = new Map(stati);
+    for (const [s, st] of stati) {
+      const t = s + y.c;
+      if (obiettivo >= 0 && y.c > 0 && t > obiettivo) continue;
+      const g = nuovi.get(t);
+      nuovi.set(t, g ? { n: Math.min(2, g.n + st.n), via: g.via } : { n: st.n, via: { x: y.x, prima: st.via } });
+    }
+    if (nuovi.size > 20000) return { n: 2 };
+    stati = nuovi;
+  }
+  const f = stati.get(obiettivo);
+  if (!f) return { n: 0 };
+  if (f.n > 1) return { n: 2 };
+  const voci = [];
+  for (let v = f.via; v; v = v.prima) voci.push(v.x);
+  return { n: 1, voci: voci.reverse() };
+}
+
+function ricorda(firma, calcola) {
+  if (proposte.has(firma)) return proposte.get(firma);
+  const esito = calcola();
+  if (proposte.size > 3000) proposte.clear();
+  proposte.set(firma, esito);
+  return esito;
+}
+
+function propostaDaChiavi(ix, righe, chiavi, met) {
+  const c = ix.conti(chiavi, met);
+  const giri = giriPer(ix, righe, c.S, c.D);
+  const B = righe.reduce((t, r) => t + ix.st(r).T, 0) + giri.reduce((t, x) => t + x.c, 0);
+  return { tipo: 'nome', righe, chiavi, voci: c.voci, giri, B, S: c.S, D: c.D, scarto: B - c.S - c.D, resta: restaDi(ix, righe, giri) };
+}
+
+function propostaNome(ix, r, L, simili) {
+  if (!simili.length) return null;
+  const esito = ricorda(`n|${r.data}|${r.descrizione}|${L}|${simili.map(x => x.k + ':' + x.cognomeP + ':' + x.data + ':' + importoDi(x, 'Bonifico')).join(',')}`, () => {
+    const gruppi = new Map();
+    for (const x of simili) { const l = gruppi.get(x.cognomeP); if (l) l.push(x); else gruppi.set(x.cognomeP, [x]); }
+    let n = 0, voci = null;
+    for (const l of gruppi.values()) {
+      const c = combinazioni(l.map(x => ({ x, c: importoDi(x, 'Bonifico') })), L);
+      n += c.n;
+      if (c.n === 1) voci = c.voci;
+      if (n > 1) break;
+    }
+    const ordina = l => l.sort((x, y) => simili.indexOf(x) - simili.indexOf(y)).map(x => x.k);
+    if (n === 1) return { chiavi: ordina(voci) };
+    if (n > 1 || gruppi.size > 1) {
+      const dist = x => Math.abs(giorni(x.data, r.data));
+      for (const d of [...new Set(simili.map(dist))].sort((p, q) => p - q)) {
+        const c = combinazioni(simili.filter(x => dist(x) <= d).map(x => ({ x, c: importoDi(x, 'Bonifico') })), L);
+        if (c.n === 1) return { chiavi: ordina(c.voci) };
+        if (c.n > 1) return null;
+      }
+    }
+    if (n > 1 || gruppi.size !== 1) return null;
+    const l = [...gruppi.values()][0], d = Math.min(...l.map(x => Math.abs(giorni(x.data, r.data))));
+    return { chiavi: l.filter(x => Math.abs(giorni(x.data, r.data)) === d).map(x => x.k), vicino: true };
+  });
+  if (!esito) return null;
+  if (esito.vicino) { const f = ix.famiglie().get(r); if (f) return propostaDaChiavi(ix, f.righe, f.chiavi, 'Bonifico'); }
+  return propostaDaChiavi(ix, [r], esito.chiavi, 'Bonifico');
+}
+
+function giaRegistrati(ix, r, R) {
+  const { db } = ix, l = ix.liberi(), da = spostaGiorno(r.data, -45), a = spostaGiorno(r.data, 10);
+  let i = 0, j = l.length;
+  while (i < j) { const h = (i + j) >> 1; if (l[h].m.data < da) i = h + 1; else j = h; }
+  const out = [];
+  for (; i < l.length && l[i].m.data <= a; i++) {
+    const x = l[i];
+    if (Math.sign(x.e) !== Math.sign(R) || Math.abs(x.e) > Math.abs(R) || !adatto(db, r, x.m, 10)) continue;
+    out.push(x);
+  }
+  return out;
+}
+
+function propostaGia(ix, r, R) {
+  const cand = giaRegistrati(ix, r, R);
+  if (!cand.length) return null;
+  const esatti = cand.filter(x => x.e === R).sort((x, y) => Math.abs(giorni(x.m.data, r.data)) - Math.abs(giorni(y.m.data, r.data)));
+  if (esatti.length && (esatti.length === 1 || Math.abs(giorni(esatti[0].m.data, r.data)) < Math.abs(giorni(esatti[1].m.data, r.data)))) return { tipo: 'gia', mov: [esatti[0].m] };
+  if (esatti.length) return null;
+  const vicini = cand.sort((x, y) => Math.abs(giorni(x.m.data, r.data)) - Math.abs(giorni(y.m.data, r.data))).slice(0, 25);
+  const ids = ricorda(`g|${R}|${vicini.map(x => x.m.id + ':' + x.e).join(',')}`, () => {
+    const c = combinazioni(vicini.map(x => ({ x: x.m, c: Math.abs(x.e) })), Math.abs(R));
+    return c.n === 1 && c.voci.length > 1 ? c.voci.sort((p, q) => p.data.localeCompare(q.data)).map(m => m.id) : null;
+  });
+  return ids ? { tipo: 'gia', mov: ids.map(id => ix.perId[id]) } : null;
+}
+
+function propostaCome(ix, r) {
+  const parole = paroleDi(r.descrizione);
+  if (!parole.size) return null;
+  const arch = ix.archivio(), visti = new Set(), tipo = r.importo > 0 ? 'E' : 'U';
+  let meglio = null;
+  for (const w of parole) for (const x of arch.get(w) || []) {
+    if (visti.has(x)) continue;
+    visti.add(x);
+    if (x.r.id === r.id || x.m.tipo !== tipo) continue;
+    let comuni = 0;
+    for (const p of parole) if (x.parole.has(p)) comuni++;
+    if (comuni / (parole.size + x.parole.size - comuni) < 0.6) continue;
+    const c = ix.db.categorie.find(z => z.id === x.m.categoria);
+    if (!c || c.attiva === false || c.tipo !== tipo) continue;
+    const punti = (x.r.data <= r.data ? '1' : '0') + x.r.data;
+    if (!meglio || punti > meglio.punti) meglio = { punti, x };
+  }
+  return meglio ? { tipo: 'come', riga: meglio.x.r, m: meglio.x.m } : null;
+}
+
+function propostaSalvata(ix, r) {
+  const g = ix.tutti.di(r);
+  const { prese, spesi } = prendiBanca(ix, g.righe), presa = new Set(prese.map(x => x.r.id + '|' + x.k));
+  const buona = (x, k) => ix.valida(k) && (voceDi(ix, k, '').tipo !== 'banca' || presa.has(x.id + '|' + k));
+  const righe = g.righe.filter(x => confermati(x).length || proposti_(x).some(k => buona(x, k)));
+  if (!righe.includes(r)) return null;
+  const valide = [...new Set(righe.flatMap(x => proposti_(x).filter(k => buona(x, k))))];
+  if (!valide.length) return null;
+  const met = ix.metodoDi(righe);
+  const chiavi = [...new Set([...righe.flatMap(confermati), ...valide])];
+  const c = ix.conti(chiavi.filter(k => { const v = voceDi(ix, k, met); return v && v.tipo !== 'banca'; }), met);
+  const T = righe.reduce((t, x) => t + ix.st(x).T, 0);
+  const giri = giriPer(ix, righe, c.S, c.D, spesi);
+  const B = T + giri.reduce((t, x) => t + x.c, 0);
+  return { tipo: 'salvata', righe, chiavi, nuove: valide.map(k => voceDi(ix, k, met)), voci: c.voci, giri, B, S: c.S, D: c.D, scarto: B - c.S - c.D, resta: restaDi(ix, righe, giri, spesi) };
+}
+
+function analizza(ix, r) {
+  const { db, banca } = ix;
+  const st = ix.st(r), giri = st.giri, diretti = st.diretti, T = st.T, R = st.R;
+  const met = metodoRiga(r), metodo = accreditoPos(r) ? 'POS' : met;
+  const g = ix.gruppi.di(r), inGruppo = g.chiavi.length > 0;
+  const gs = inGruppo ? ix.statoGruppo(g) : null;
+  const voci = gs ? gs.voci : [];
+  const totale = sommaCent(diretti, m => effettoSuBanca(m, banca));
+  const usaReg = (r.importo > 0 && ix.transitoC) || T !== 0 || inGruppo;
+  const libero = (gs ? gs.scarto : T) + (r.importo > 0 && ix.transitoC && R > 0 ? R : 0);
+  const a = { r, st, giri, diretti, T, R, met, metodo, g, gs, inGruppo, voci, totale, libero, usaReg, atteso: cent(r.importo), cognome: false, prop: null, scarto: gs ? gs.scarto : 0, piu: inGruppo && g.righe.length > 1 };
+  a.associati = totale + (gs && !a.piu ? gs.S + gs.D : 0);
+  a.prop = propostaSalvata(ix, r);
+  if (!a.prop && inGruppo && ix.transitoC && r.importo > 0 && R > 0 && gs.scarto === -R) a.prop = { tipo: 'passaggio', righe: [r], giri: [{ r, c: R }] };
+  if (!a.prop && !st.fatto) a.prop = propostaGia(ix, r, R);
+  if (!a.prop && accreditoPos(r)) { const p = ix.posDi(dataPos(r)); if (p && p.righe.includes(r)) a.prop = p; }
+  if (!a.prop && !inGruppo && usaReg && r.importo > 0 && libero > 0 && !accreditoPos(r)) {
+    if (met === 'Bonifico') { const sim = similiDi(ix, r); a.cognome = sim.length > 0; if (sim.length) a.prop = propostaNome(ix, r, libero, sim); }
+  }
+  if (!a.prop && !st.fatto) {
+    if (String(r.causale) === '780' && r.importo > 0) { const c = cassaProbabile(db, r, Math.abs(st.residuo)); if (c) a.prop = { tipo: 'versamento', conto: c }; }
+    if (!a.prop && !st.mov.length) { const x = regolaPer(db, r); if (x) a.prop = { tipo: 'regola', g: x }; }
+    if (!a.prop && !a.cognome) a.prop = propostaCome(ix, r);
+  }
+  a.stato = a.prop ? 'proposta' : !st.fatto ? (st.mov.length ? 'resto' : 'da') : inGruppo ? (gs.scarto === 0 ? 'ok' : 'diff') : T && !accreditoPos(r) && (a.cognome || esisteVicina(ix, r, T, met)) ? 'scegliere' : 'ok';
+  return a;
+}
+
+function titoloVoce(x) {
+  if (x.titolo) return x.titolo;
+  if (x.tipo === 'sede') return x.nome || 'Senza nome';
+  const d = String(x.m.descrizione || '');
+  if (x.tipo === 'pal') return d.split(' · ')[1] || d || 'Palestra';
+  if (x.tipo === 'banca') return d || 'Movimento';
+  return d.replace(/\s*\(.*\)\s*$/, '') || 'Differenza';
+}
+
+function vociVisita(x, met) {
+  return x.tipo === 'sede' && !Array.isArray(x.voci) ? (met ? x.voci[met] || [] : [...(x.voci.POS || []), ...(x.voci.Bonifico || [])]) : x.voci || [];
+}
+
+function sottoVoce(x, rif, met) {
+  if (x.sotto !== undefined) return x.sotto;
+  if (x.tipo === 'sede') { const v = vociVisita(x, met); return `Serata in sede ${giornoCorto(x.data, rif)}${v.length ? ' · ' + v.join(', ') : ''}`; }
+  if (x.tipo === 'pal') return `Palestra ${giornoCorto(x.data, rif)}`;
+  if (x.tipo === 'banca') return `Già registrato il ${dataIt(x.data)}`;
+  const p = /\(([^)]*)\)\s*$/.exec(String(x.m.descrizione || ''));
+  return p ? p[1] : dataIt(x.data);
+}
+
+function nomeDiretto(db, m, banca) {
+  if (m.tipo === 'G') { const entra = m.contoDest === banca; return `${entra ? 'Da' : 'Verso'} ${nomeContoDi(db, entra ? m.conto : m.contoDest)}`; }
+  return (db.categorie.find(c => c.id === m.categoria) || {}).nome || 'Senza categoria';
+}
+
+const scartoTesto = c => c < 0 ? `in banca ${soldiC(-c)} in meno` : `in banca ${soldiC(c)} in più degli incassi registrati`;
+
+function parolePropostaDi(ix, a) {
+  const { db, banca } = ix, p = a.prop;
+  if (!p) return '';
+  if (p.tipo === 'pos') return `incassi POS del ${giornoCorto(p.dp, a.r.data)}${p.scarto ? ' · ' + scartoTesto(p.scarto) : ''}`;
+  const su = p.resta ? ` · ${soldiC(p.S + p.D)} su ${soldiC(p.B + p.resta)}` : '';
+  if (p.tipo === 'nome') return elencoNomi(p.voci.map(titoloVoce)) + (p.righe.length > 1 ? ` · ${p.righe.length} bonifici insieme` : '') + (su || (p.scarto ? ' · ' + scartoTesto(p.scarto) : p.voci.length === 1 && p.righe.length === 1 ? ' · ' + vociVisita(p.voci[0], 'Bonifico').join(', ') : ''));
+  if (p.tipo === 'salvata') return elencoNomi(p.nuove.map(titoloVoce)) + su;
+  if (p.tipo === 'gia') return p.mov.length === 1 ? `già registrato · ${p.mov[0].descrizione}` : `già registrati · ${quanti(p.mov.length, 'movimento', 'movimenti')}`;
+  if (p.tipo === 'versamento') return `versamento dalla ${nomeContoDi(db, p.conto)}`;
+  if (p.tipo === 'passaggio') return `passaggio in banca · ${soldiC(p.giri[0].c)} da ${nomeContoDi(db, POS_TRANSITO) || 'POS e bonifici in transito'}`;
+  if (p.tipo === 'regola') return p.g.conto ? `da ${nomeContoDi(db, p.g.conto)}` : (db.categorie.find(c => c.id === p.g.categoria) || {}).nome || '';
+  if (p.tipo === 'come') return `come il ${giornoCorto(p.riga.data, a.r.data)} · ${nomeDiretto(db, p.m, banca)}`;
+  return '';
+}
+
+function testoRiga(ix, a) {
+  const { db, banca } = ix, rif = a.r.data, parti = [];
+  const sedi = a.voci.filter(v => v.tipo === 'sede' && !v.morta);
+  if (sedi.length) parti.push(`Serata in sede ${[...new Set(sedi.map(v => v.data))].sort().map(d => giornoCorto(d, rif)).join(', ')} · ${elencoNomi(sedi.map(v => v.titolo))}`);
+  const pal = a.voci.filter(v => v.tipo === 'pal' && !v.morta);
+  if (pal.length) parti.push(`Palestra · ${quanti(pal.length, 'pagamento', 'pagamenti')}`);
+  const morte = a.voci.filter(v => v.morta).length;
+  if (morte) parti.push(quanti(morte, 'registrazione eliminata', 'registrazioni eliminate'));
+  const dir = [...new Set(a.diretti.map(m => fonteDi(m) === 'sed' || fonteDi(m) === 'pal' ? m.descrizione : [nomeDiretto(db, m, banca), rifDoc(m)].filter(Boolean).join(' · ')))];
+  if (dir.length) parti.push(dir.length > 2 ? `${dir.slice(0, 2).join(' + ')} e altri ${dir.length - 2}` : dir.join(' + '));
+  if (a.prop) return { testo: `${parti.length ? parti.join(' · ') + ' · ' : ''}Proposta: ${parolePropostaDi(ix, a)}`, ass: true };
+  if (parti.length) return { testo: parti.join(' · '), ass: true };
+  if (a.giri.length) return { testo: a.giri.map(m => nomeDiretto(db, m, banca)).join(' · '), ass: false };
+  return { testo: '', ass: false };
+}
+
+function cercaDi(a) {
+  const nomi = [...a.voci.map(v => `${v.titolo || ''} ${v.sotto || ''} ${(v.voci || []).join(' ')} ${v.m ? v.m.descrizione : ''}`), ...a.diretti.map(m => `${m.descrizione} ${m.documento || ''}`)];
+  const p = a.prop;
+  if (p && p.voci) nomi.push(...p.voci.map(x => `${x.titolo || ''} ${x.m ? x.m.descrizione : ''}`));
+  if (p && p.mov) nomi.push(...p.mov.map(m => m.descrizione));
+  return nomi.join(' ').toLowerCase();
 }
 
 export default {
@@ -227,45 +680,47 @@ export default {
 function disegna(el, ctx, azioni) {
   const { db } = ctx;
   const banca = contoBanca(db);
-  const perId = Object.fromEntries(db.movimenti.map(m => [m.id, m]));
+  const ix = indice(db), perId = ix.perId;
   const anno = String(ctx.anno);
-  const tutte = db.banca.filter(r => !r.eliminato && r.data.startsWith(anno)).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
-  const info = new Map(tutte.map(r => { const st = statoBanca(db, r, perId); return [r, { ...st, regola: !st.fatto && !st.mov.length ? regolaPer(db, r) : null }]; }));
-  const daFare = tutte.filter(r => !info.get(r).fatto);
-  const conRegola = daFare.filter(r => info.get(r).regola);
+  const tutte = db.banca.filter(r => !r.eliminato && String(r.data || '').startsWith(anno)).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
+  const info = new Map(tutte.map(r => [r, analizza(ix, r)]));
+  const daFare = tutte.filter(r => info.get(r).stato !== 'ok');
+  const conRegola = daFare.filter(r => info.get(r).prop && info.get(r).prop.tipo === 'regola');
+  const pronte = daFare.filter(r => info.get(r).stato === 'proposta').length;
+  const scegliere = daFare.filter(r => info.get(r).stato === 'scegliere').length;
+  const differenze = daFare.filter(r => info.get(r).stato === 'diff').length;
   const entrate = tutte.reduce((t, r) => t + (r.importo > 0 ? r.importo : 0), 0);
   const uscite = tutte.reduce((t, r) => t + (r.importo < 0 ? -r.importo : 0), 0);
-  const nomeCat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
-  const nomeConto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
 
   azioni.innerHTML = `${conRegola.length ? `<button class="b" id="regole" type="button">Applica regole (${conRegola.length})</button>` : ''}<button class="b b-pri" id="incolla" type="button">+ Incolla estratto</button>`;
   azioni.querySelector('#incolla').onclick = () => apriIncolla(ctx);
   const br = azioni.querySelector('#regole');
   if (br) br.onclick = () => { const n = applicaRegole(ctx, conRegola); ctx.avviso(`${n} ${n === 1 ? 'riga sistemata' : 'righe sistemate'} con le regole.`); ctx.ridisegna(); };
 
-  const q = f.q.trim().toLowerCase();
-  const visibili = tutte.filter(r => {
-    const s = info.get(r);
-    if (f.stato === 'da' && s.fatto) return false;
-    if (f.stato === 'fatti' && !s.fatto) return false;
-    if (f.mese && r.data.slice(5, 7) !== f.mese) return false;
-    const imp = Math.abs(r.importo);
-    if (q && !`${r.descrizione} ${r.causale} ${String(imp).replace('.', ',')} ${imp.toFixed(2)} ${imp.toFixed(2).replace('.', ',')} ${euro(imp)}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
-
-  const selVis = visibili.filter(r => scelte.has(r.id));
-  const spiegaRiga = (r, s) => {
-    if (s.mov.length) return s.mov.map(m => m.tipo === 'G' ? `Giroconto ${esc(nomeConto[m.tipo === 'G' && m.contoDest === banca ? m.conto : m.contoDest] || '')}` : esc(nomeCat[m.categoria] || 'senza categoria')).filter((x, i, a) => a.indexOf(x) === i).join(' · ');
-    if (s.regola) return `Regola: ${esc(s.regola.conto ? 'giroconto da ' + (nomeConto[s.regola.conto] || '') : nomeCat[s.regola.categoria] || '')}`;
-    return '';
+  const testi = new Map(tutte.map(r => { const s = info.get(r), imp = Math.abs(r.importo); return [r, { t: testoRiga(ix, s), cerca: `${r.descrizione} ${r.causale} ${String(imp).replace('.', ',')} ${imp.toFixed(2)} ${imp.toFixed(2).replace('.', ',')} ${euro(imp)} ${cercaDi(s)}`.toLowerCase() }]; }));
+  const filtra = () => {
+    const q = f.q.trim().toLowerCase();
+    return tutte.filter(r => {
+      const s = info.get(r);
+      if (f.stato === 'da' && s.stato === 'ok') return false;
+      if (f.stato === 'fatti' && s.stato !== 'ok') return false;
+      if (f.mese && r.data.slice(5, 7) !== f.mese) return false;
+      return !q || testi.get(r).cerca.includes(q);
+    });
   };
+
+  const pillola = s => s.stato === 'ok' ? '<span class="pillola ok">sistemata</span>'
+    : s.stato === 'proposta' ? '<span class="pillola bk-pronta">proposta pronta</span>'
+    : s.stato === 'scegliere' ? '<span class="pillola warn">da scegliere</span>'
+    : s.stato === 'diff' ? `<span class="pillola warn">differenza ${euro(Math.abs(s.scarto) / 100)}</span>`
+    : `<span class="pillola warn">${s.stato === 'resto' ? 'resto ' + euro(Math.abs(s.st.residuo)) : 'da sistemare'}</span>`;
+  const notaDaFare = [pronte ? `di cui ${pronte} con proposta pronta` : '', scegliere ? `${scegliere} da scegliere` : '', differenze ? `${differenze} con differenza` : ''].filter(Boolean).join(' · ');
 
   el.innerHTML = `<div class="griglia" style="gap:16px">
     ${!banca ? '<div class="spiega warn">Manca un conto di tipo "Banca": crealo in Amministrazione › Conti e casse.</div>' : ''}
     <div class="griglia g4">
       <div class="carta cifra"><span class="et">Righe dell'estratto ${anno}</span><span class="val num">${tutte.length}</span><span class="nota"><span class="e">+${euro(entrate)}</span> · <span class="u">−${euro(uscite)}</span></span></div>
-      <div class="carta cifra"><span class="et">Da sistemare</span><span class="val num ${daFare.length ? 'u' : 'e'}">${daFare.length}</span><span class="nota">${conRegola.length ? `${conRegola.length} si sistemano con le regole` : daFare.length ? 'da ripartire a mano' : 'tutto a posto'}</span></div>
+      <div class="carta cifra"><span class="et">Da sistemare</span><span class="val num ${daFare.length ? 'u' : 'e'}">${daFare.length}</span><span class="nota">${notaDaFare || (daFare.length ? 'da ripartire a mano' : 'tutto a posto')}</span></div>
       <div class="carta cifra"><span class="et">Sistemate</span><span class="val num">${tutte.length ? Math.round((tutte.length - daFare.length) / tutte.length * 100) : 0}%</span><span class="nota">${tutte.length - daFare.length} su ${tutte.length}</span></div>
     </div>
     ${tutte.length || db.banca.some(r => !r.eliminato) ? `
@@ -274,24 +729,10 @@ function disegna(el, ctx, azioni) {
         <button type="button" data-stato="da" aria-pressed="${f.stato === 'da'}">Da sistemare</button><button type="button" data-stato="fatti" aria-pressed="${f.stato === 'fatti'}">Sistemate</button><button type="button" data-stato="" aria-pressed="${!f.stato}">Tutte</button>
       </div>
       <select id="fMese" aria-label="Mese"><option value="">Tutto l'anno</option>${MESI.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}"${f.mese === String(i + 1).padStart(2, '0') ? ' selected' : ''}>${m}</option>`).join('')}</select>
-      <input type="search" id="fQ" placeholder="Cerca descrizione, causale, importo…" value="${esc(f.q)}" aria-label="Cerca">
+      <input type="search" id="fQ" placeholder="Cerca descrizione, nome, causale, importo…" value="${esc(f.q)}" aria-label="Cerca">
     </div>
-    <div class="carta" style="padding:4px 0">
-      ${visibili.length ? `<div class="bk-sel">
-          <label><input type="checkbox" id="selTutte"${visibili.every(r => scelte.has(r.id)) ? ' checked' : ''}> Seleziona tutte (${visibili.length})</label>
-          ${selVis.length ? `<span class="muto">${selVis.length} ${selVis.length === 1 ? 'selezionata' : 'selezionate'}</span><button type="button" class="b b-peri" id="eliminaSel">Elimina selezionate</button><button type="button" class="link" id="deseleziona">Annulla selezione</button>` : ''}
-        </div>
-        <div class="bk-elenco">${visibili.map(r => { const s = info.get(r); return `<div class="bk-riga${scelte.has(r.id) ? ' scelta' : ''}" data-id="${esc(r.id)}">
-          <input type="checkbox" class="bk-cb" data-sel="${esc(r.id)}"${scelte.has(r.id) ? ' checked' : ''} aria-label="Seleziona la riga">
-          <button type="button" class="bk-apri" data-apri="${esc(r.id)}">
-            <span class="bk-data num">${dataIt(r.data)}<small>caus. ${esc(r.causale || '–')}</small></span>
-            <span class="bk-des"><b>${esc(r.descrizione || '(senza descrizione)')}</b><small>${spiegaRiga(r, s)}</small></span>
-            <span class="bk-imp num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
-            <span class="bk-stato">${s.fatto ? '<span class="pillola ok">sistemata</span>' : s.regola ? '<span class="pillola">regola pronta</span>' : `<span class="pillola warn">${s.mov.length ? 'resto ' + euro(Math.abs(s.residuo)) : 'da sistemare'}</span>`}</span>
-          </button>
-          <button type="button" class="bk-cestino" data-cestino="${esc(r.id)}" title="Elimina la riga" aria-label="Elimina la riga">${CESTINO}</button>
-        </div>`; }).join('')}</div>` : `<div class="vuoto">${f.stato === 'da' ? `Nessuna riga da sistemare${f.mese || q ? ' con questi filtri' : ` nel ${anno}`}.` : f.stato || f.mese || q ? 'Nessuna riga con questi filtri.' : `Nessuna riga dell'estratto nel ${anno}.`}</div>`}
-    </div>` : `<div class="carta vuoto-grande">
+    <div class="carta" style="padding:4px 0" id="bkLista"></div>
+` : `<div class="carta vuoto-grande">
       <h2>Incolla le righe dell'estratto conto</h2>
       <p class="muto">Dal file che arriva per mail, seleziona le colonne da <b>Data contabile</b> a <b>Descrizione</b> (B–G nel brogliaccio), copia e incolla qui.
       Il gestionale riconosce le righe già caricate, sistema da solo commissioni e incassi POS, e per il resto ti aiuta a ripartire ogni importo.</p>
@@ -300,35 +741,56 @@ function disegna(el, ctx, azioni) {
   </div>`;
 
   const $ = s => el.querySelector(s);
-  el.querySelectorAll('[data-stato]').forEach(b => b.onclick = () => { f.stato = b.dataset.stato; disegna(el, ctx, azioni); });
-  const m = $('#fMese'); if (m) m.onchange = () => { f.mese = m.value; disegna(el, ctx, azioni); };
-  const fq = $('#fQ');
-  if (fq) fq.oninput = () => { f.q = fq.value; const pos = fq.selectionStart; disegna(el, ctx, azioni); const n = el.querySelector('#fQ'); n.focus(); n.setSelectionRange(pos, pos); };
-  const i2 = $('#incolla2'); if (i2) i2.onclick = () => apriIncolla(ctx);
-  el.querySelectorAll('[data-apri]').forEach(b => b.onclick = () => apriRiga(ctx, b.dataset.apri));
-  el.querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { if (c.checked) scelte.add(c.dataset.sel); else scelte.delete(c.dataset.sel); disegna(el, ctx, azioni); });
-  const st = $('#selTutte');
-  if (st) st.onchange = () => { visibili.forEach(r => st.checked ? scelte.add(r.id) : scelte.delete(r.id)); disegna(el, ctx, azioni); };
-  const ds = $('#deseleziona'); if (ds) ds.onclick = () => { scelte.clear(); disegna(el, ctx, azioni); };
   const quanteMov = ids => ids.reduce((t, id) => t + collegatiDi(db.banca.find(x => x.id === id)).filter(m => String(m).startsWith('bnk-') && perId[m] && !perId[m].eliminato).length, 0);
-  const es = $('#eliminaSel');
-  if (es) es.onclick = () => {
-    const ids = selVis.map(r => r.id), mv = quanteMov(ids);
-    if (es.dataset.conferma !== '1') { es.dataset.conferma = '1'; es.textContent = `Conferma: elimina ${ids.length} ${ids.length === 1 ? 'riga' : 'righe'}${mv ? ` e ${mv} ${mv === 1 ? 'movimento creato' : 'movimenti creati'}` : ''}`; return; }
-    const n = eliminaRighe(ctx, ids);
-    ctx.avviso(`${ids.length === 1 ? 'Eliminata 1 riga' : `Eliminate ${ids.length} righe`}${n ? ` e ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (restano nel registro modifiche).`);
-    ctx.ridisegna();
+  const elenco = () => {
+    const w = $('#bkLista');
+    if (!w) return;
+    const visibili = filtra(), selVis = visibili.filter(r => scelte.has(r.id));
+    w.innerHTML = `
+      ${visibili.length ? `<div class="bk-sel">
+          <label><input type="checkbox" id="selTutte"${visibili.every(r => scelte.has(r.id)) ? ' checked' : ''}> Seleziona tutte (${visibili.length})</label>
+          ${selVis.length ? `<span class="muto">${selVis.length} ${selVis.length === 1 ? 'selezionata' : 'selezionate'}</span><button type="button" class="b b-peri" id="eliminaSel">Elimina selezionate</button><button type="button" class="link" id="deseleziona">Annulla selezione</button>` : ''}
+        </div>
+        <div class="bk-elenco">${visibili.map(r => { const s = info.get(r), t = testi.get(r).t; return `<div class="bk-riga${scelte.has(r.id) ? ' scelta' : ''}" data-id="${esc(r.id)}">
+          <input type="checkbox" class="bk-cb" data-sel="${esc(r.id)}"${scelte.has(r.id) ? ' checked' : ''} aria-label="Seleziona la riga">
+          <button type="button" class="bk-apri" data-apri="${esc(r.id)}">
+            <span class="bk-data num">${dataIt(r.data)}<small>caus. ${esc(r.causale || '–')}</small></span>
+            <span class="bk-des"><b>${esc(r.descrizione || '(senza descrizione)')}</b><small${t.ass ? ' class="bk-ass-testo"' : ''}>${esc(t.testo)}</small></span>
+            <span class="bk-imp num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
+            <span class="bk-stato">${pillola(s)}</span>
+          </button>
+          <button type="button" class="bk-cestino" data-cestino="${esc(r.id)}" title="Elimina la riga" aria-label="Elimina la riga">${CESTINO}</button>
+        </div>`; }).join('')}</div>` : `<div class="vuoto">${f.stato === 'da' ? `Nessuna riga da sistemare${f.mese || f.q.trim() ? ' con questi filtri' : ` nel ${anno}`}.` : f.stato || f.mese || f.q.trim() ? 'Nessuna riga con questi filtri.' : `Nessuna riga dell'estratto nel ${anno}.`}</div>`}`;
+    w.querySelectorAll('[data-apri]').forEach(b => b.onclick = () => apriRiga(ctx, b.dataset.apri));
+    w.querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { if (c.checked) scelte.add(c.dataset.sel); else scelte.delete(c.dataset.sel); elenco(); });
+    const st = w.querySelector('#selTutte');
+    if (st) st.onchange = () => { visibili.forEach(r => st.checked ? scelte.add(r.id) : scelte.delete(r.id)); elenco(); };
+    const ds = w.querySelector('#deseleziona'); if (ds) ds.onclick = () => { scelte.clear(); elenco(); };
+    const es = w.querySelector('#eliminaSel');
+    if (es) es.onclick = () => {
+      const ids = selVis.map(r => r.id), mv = quanteMov(ids);
+      if (es.dataset.conferma !== '1') { es.dataset.conferma = '1'; es.textContent = `Conferma: elimina ${ids.length} ${ids.length === 1 ? 'riga' : 'righe'}${mv ? ` e ${mv} ${mv === 1 ? 'movimento creato' : 'movimenti creati'}` : ''}`; return; }
+      const n = eliminaRighe(ctx, ids);
+      ctx.avviso(`${ids.length === 1 ? 'Eliminata 1 riga' : `Eliminate ${ids.length} righe`}${n ? ` e ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (restano nel registro modifiche).`);
+      ctx.ridisegna();
+    };
+    w.querySelectorAll('[data-cestino]').forEach(b => b.onclick = () => {
+      const id = b.dataset.cestino, mv = quanteMov([id]);
+      if (b.dataset.conferma !== '1') {
+        w.querySelectorAll('[data-cestino][data-conferma="1"]').forEach(x => { x.dataset.conferma = ''; x.classList.remove('conferma'); x.innerHTML = CESTINO; });
+        b.dataset.conferma = '1'; b.classList.add('conferma'); b.textContent = mv ? `Elimina (+${mv} ${mv === 1 ? 'movimento' : 'movimenti'})` : 'Elimina?'; return;
+      }
+      const n = eliminaRighe(ctx, [id]);
+      ctx.avviso(`Riga eliminata${n ? ` con ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (resta nel registro modifiche).`);
+      ctx.ridisegna();
+    });
   };
-  el.querySelectorAll('[data-cestino]').forEach(b => b.onclick = () => {
-    const id = b.dataset.cestino, mv = quanteMov([id]);
-    if (b.dataset.conferma !== '1') {
-      el.querySelectorAll('[data-cestino][data-conferma="1"]').forEach(x => { x.dataset.conferma = ''; x.classList.remove('conferma'); x.innerHTML = CESTINO; });
-      b.dataset.conferma = '1'; b.classList.add('conferma'); b.textContent = mv ? `Elimina (+${mv} ${mv === 1 ? 'movimento' : 'movimenti'})` : 'Elimina?'; return;
-    }
-    const n = eliminaRighe(ctx, [id]);
-    ctx.avviso(`Riga eliminata${n ? ` con ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (resta nel registro modifiche).`);
-    ctx.ridisegna();
-  });
+  elenco();
+  el.querySelectorAll('[data-stato]').forEach(b => b.onclick = () => { f.stato = b.dataset.stato; el.querySelectorAll('[data-stato]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.stato === f.stato))); elenco(); });
+  const m = $('#fMese'); if (m) m.onchange = () => { f.mese = m.value; elenco(); };
+  const fq = $('#fQ');
+  if (fq) fq.oninput = () => { f.q = fq.value; elenco(); };
+  const i2 = $('#incolla2'); if (i2) i2.onclick = () => apriIncolla(ctx);
 }
 
 function apriIncolla(ctx) {
@@ -400,7 +862,7 @@ function apriIncolla(ctx) {
       const chi = ctx.utente.nome, ora = new Date().toISOString();
       let collegate = 0;
       const salvate = righe.filter(x => x.scelta).map(x => {
-        const rec = { id: nuovoId('b'), ...x.r, impronta: improntaBanca(x.r), collegati: x.pn ? x.pn.id : '', nota: '', inseritoDa: chi, inseritoIl: ora, modificatoDa: '', modificatoIl: '', eliminato: false };
+        const rec = { id: nuovoId('b'), ...x.r, impronta: improntaBanca(x.r), collegati: x.pn ? x.pn.id : '', nota: '', inseritoDa: chi, inseritoIl: ora, modificatoDa: '', modificatoIl: '', eliminato: false, incassi: '' };
         if (x.pn) collegate++;
         salva('banca', rec, chi, `Estratto ${dataIt(x.r.data)} ${euro(x.r.importo)} ${x.r.descrizione.slice(0, 40)}`);
         return rec;
@@ -421,69 +883,272 @@ function apriIncolla(ctx) {
   });
 }
 
-function apriRiga(ctx, id) {
+function firmaProp(p) {
+  if (!p) return '';
+  return [p.tipo, (p.chiavi || []).join(','), (p.righe || []).map(x => x.id).join(','), (p.giri || []).map(x => x.r.id + ':' + x.c).join(','), (p.mov || []).map(m => m.id).join(','), p.conto || '', p.g ? JSON.stringify(p.g) : '', p.m ? p.m.id : ''].join('|');
+}
+
+function scriviProposta(ctx, ix, p) {
+  const { db } = ctx, chi = ctx.utente.nome, ora = new Date().toISOString();
+  const fresca = id => db.banca.find(x => x.id === id);
+  const nuovi = new Map(), spesi = new Map();
+  const aggiungi = (id, mid, c) => { nuovi.set(id, [...(nuovi.get(id) || []), mid]); spesi.set(id, (spesi.get(id) || 0) + c); };
+  const prese = p.tipo === 'salvata' ? prendiBanca(ix, p.righe).prese : [];
+  const presa = new Set(prese.map(x => x.r.id + '|' + x.k)), kPrese = new Set(prese.map(x => x.k));
+  for (const { r, m, c } of prese) aggiungi(r.id, m.id, c);
+  for (const { r, c } of p.giri) {
+    const rr = fresca(r.id), resto = cent(statoBanca(db, rr, ix.perId).residuo) - (spesi.get(rr.id) || 0), quanto = Math.min(c, resto);
+    if (quanto <= 0) continue;
+    const mov = movimentoBanca(db, rr, prossimoN(db, rr), { conto: POS_TRANSITO, importo: quanto / 100 });
+    salva('movimenti', { ...mov, inseritoDa: chi, inseritoIl: ora }, chi, `${mov.descrizione} ${euro(mov.importo)}`);
+    aggiungi(rr.id, mov.id, quanto);
+  }
+  const diBanca = k => { const v = voceDi(ix, k, ''); return !!v && v.tipo === 'banca'; };
+  const lista = p.chiavi.filter(k => !kPrese.has(k));
+  const ids = new Set(p.righe.map(x => x.id));
+  const rec = p.righe.map(x => { const rr = fresca(x.id); return { ...rr, collegati: [...collegatiDi(rr), ...(nuovi.get(rr.id) || [])].join(' '), incassi: [...lista, ...proposti_(rr).filter(k => !lista.includes(k) && diBanca(k) && !presa.has(rr.id + '|' + k)).map(k => '?' + k)].join(' '), modificatoDa: chi, modificatoIl: ora }; });
+  const altre = db.banca.filter(x => !x.eliminato && !ids.has(x.id) && proposti_(x).some(k => lista.includes(k))).map(x => ({ ...x, incassi: incassiDi(x).filter(k => !(k[0] === '?' && lista.includes(k.slice(1)))).join(' '), modificatoDa: chi, modificatoIl: ora }));
+  salvaMolti('banca', [...rec, ...altre], chi, `Estratto: ${quanti(lista.length, 'incasso associato', 'incassi associati')} a ${quanti(rec.length, 'riga', 'righe')}`);
+}
+
+function apriRiga(ctx, idRiga) {
   const { db } = ctx;
-  const r0 = db.banca.find(x => x.id === id && !x.eliminato);
+  const r0 = db.banca.find(x => x.id === idRiga && !x.eliminato);
   if (!r0) { ctx.avviso('Questa riga dell\'estratto non c\'è più: forse è stata eliminata.'); ctx.ridisegna(); return; }
-  let modo = String(r0.causale) === '780' ? 'giro' : /^(90|92)$/.test(String(r0.causale)) || dataPos(r0) ? (db.conti.some(c => c.id === POS_TRANSITO) ? 'giro' : 'abbina') : 'voce';
-  let doc = { tipo: '', file: null, allegato: '' };
-  const aperti = new Set();
-  let disegnaPos = () => {};
+  const id = r0.id;
+  let modo = null, area = null, mod = '', cerca = '', fermo = 0, toccato = false, via = false, base = '', avviso = '';
+  let doc = { tipo: '', file: null, allegato: '' }, edoc = { tipo: '', file: null, allegato: '' };
+  const spunte = new Set(), spunteMov = new Set();
+  let preGiro = '';
+  let aggiornaPonte = () => {};
   ctx.apriFinestra('<div class="modulo bk-finestra" id="bk"></div>', fin => {
     const box = fin.querySelector('#bk');
+    const ascolto = new AbortController(), signal = ascolto.signal;
+    const fotoCampi = () => [...box.querySelectorAll('input,select,textarea')].filter(x => x.id !== 'cCerca').map(x => x.type === 'checkbox' ? x.checked : x.type === 'file' ? x.files.length : x.value).join('\u0001')
+      + [...box.querySelectorAll('[data-doc],[data-edoc]')].map(x => x.getAttribute('aria-pressed')).join('') + (doc.file ? 1 : 0) + (edoc.file ? 1 : 0) + edoc.allegato + doc.allegato;
+    const sporco = () => fotoCampi() !== base;
+    box.addEventListener('click', e => { if (performance.now() < fermo) { e.preventDefault(); e.stopPropagation(); } }, { capture: true, signal });
+    ['input', 'change', 'pointerdown'].forEach(t => box.addEventListener(t, () => { toccato = true; }, { signal }));
+    fin.addEventListener('click', e => { if (e.target.closest('.x-chiudi') && !fin.querySelector('.salva-chiedi') && !sporco()) { e.stopPropagation(); ctx.chiudiFinestra(); } }, { capture: true, signal });
+    fin.addEventListener('cancel', e => { if (!fin.querySelector('.salva-chiedi') && !sporco()) { e.preventDefault(); e.stopImmediatePropagation(); ctx.chiudiFinestra(); } }, { capture: true, signal });
+    const vai = fn => { via = true; ctx.chiudiFinestra(); fn(); };
+    const dueTocchi = (b, testo) => {
+      const ora = performance.now();
+      if (b.dataset.conferma === '1') return ora - Number(b.dataset.quando) > 400;
+      b.dataset.conferma = '1'; b.dataset.quando = String(ora); b.textContent = testo; b.classList.add('bk-conferma');
+      return false;
+    };
+    const fresca = () => db.banca.find(x => x.id === id);
+
     const disegnaF = () => {
-      const r = db.banca.find(x => x.id === id);
-      if (!r) { ctx.chiudiFinestra(); return; }
-      const banca = contoBanca(db);
-      const perId = Object.fromEntries(db.movimenti.map(m => [m.id, m]));
-      const st = statoBanca(db, r, perId);
-      const regola = !st.fatto && !st.mov.length ? regolaPer(db, r) : null;
+      const r = fresca();
+      if (!r || r.eliminato) { ctx.chiudiFinestra(); return; }
+      const ix = indice(db), a = analizza(ix, r);
+      const { banca, perId } = ix, st = a.st, p = a.prop;
       const verso = st.residuo > 0 || (st.residuo === 0 && r.importo > 0) ? 'E' : 'U';
       const resto = Math.abs(st.residuo);
       const nomeCat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
       const nomeConto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
-      const usati = new Set(db.banca.filter(x => !x.eliminato).flatMap(collegatiDi));
       let candidati = st.fatto ? [] : db.movimenti.filter(m => {
-        if (m.eliminato || usati.has(m.id)) return false;
+        if (m.eliminato || ix.collegati.has(m.id)) return false;
         const e = effettoSuBanca(m, banca);
         if (!e || Math.sign(e) !== Math.sign(st.residuo) || Math.abs(e) > resto + 0.005) return false;
         return giorni(m.data, r.data) >= -45 && adatto(db, r, m, 10);
-      }).sort((a, b) => (Math.abs(Math.abs(effettoSuBanca(a, banca)) - resto) < 0.005 ? -1 : 0) - (Math.abs(Math.abs(effettoSuBanca(b, banca)) - resto) < 0.005 ? -1 : 0) || Math.abs(giorni(a.data, r.data)) - Math.abs(giorni(b.data, r.data))).slice(0, 25);
+      }).sort((x, y) => (Math.abs(Math.abs(effettoSuBanca(x, banca)) - resto) < 0.005 ? -1 : 0) - (Math.abs(Math.abs(effettoSuBanca(y, banca)) - resto) < 0.005 ? -1 : 0) || Math.abs(giorni(x.data, r.data)) - Math.abs(giorni(y.data, r.data))).slice(0, 25);
       const dp = dataPos(r), pos = /^(90|92)$/.test(String(r.causale)) || !!dp;
-      const prop = pos && !st.fatto && st.residuo > 0 ? propostaPos(db, r, resto, usati, banca, dp) : null;
-      if (prop) candidati = [...prop.mov, ...candidati.filter(m => !prop.mov.includes(m))];
-      const spuntati = new Set(prop && prop.esatta ? prop.mov.map(m => m.id) : []);
-      const giorniProp = prop ? [...new Set(prop.mov.map(m => m.data))].map(dataIt) : [];
-      const elencoGiorni = l => l.length === 1 ? `del ${l[0]}` : `dal ${l[0]} al ${l[l.length - 1]}`;
-      const contoGiro = id => id === 'cassa_pal' && incassiPal.righe ? contantiPrimaDi(db, incassiPal.righe, r.data) : null;
-      const testoContanti = (c, versato) => c ? `Contanti incassati in palestra ${c.da ? `dopo il versamento del ${dataIt(c.da)}` : 'finora'}: <b>${euro(c.contanti)}</b> (${c.giorni} ${c.giorni === 1 ? 'giorno' : 'giorni'} di incassi). Versati <b>${euro(versato)}</b>: ${Math.abs(c.contanti - versato) < 0.005 ? 'i conti tornano.' : c.contanti > versato ? `<b>${euro(c.contanti - versato)}</b> restano in palestra.` : `<b>${euro(versato - c.contanti)}</b> in più dei contanti registrati dalla palestra.`}` : '';
-      const giroPal = st.mov.find(m => m.tipo === 'G' && m.conto === 'cassa_pal' && m.contoDest === banca);
-      const giriPos = st.mov.filter(m => m.tipo === 'G' && m.conto === POS_TRANSITO && m.contoDest === banca);
-      const soloGiriPos = giriPos.length > 0 && giriPos.length === st.mov.length;
+      const propPos = pos && !st.fatto && st.residuo > 0 && !ix.transitoC ? propostaPos(db, r, resto, ix.collegati, banca, dp) : null;
+      if (propPos) candidati = [...propPos.mov, ...candidati.filter(m => !propPos.mov.includes(m))];
+      const contoGiro = cid => cid === 'cassa_pal' && incassiPal.righe ? contantiPrimaDi(db, incassiPal.righe, r.data) : null;
+      const testoContanti = (c, versato) => c ? `Contanti incassati in palestra ${c.da ? `dopo il versamento del ${dataIt(c.da)}` : 'finora'}: <b>${euro(c.contanti)}</b>. Versati <b>${euro(versato)}</b>.` : '';
       const listino = listinoSede(db, annoTessera(r.data)).filter(v => v.attiva !== false && !gratis(v));
       const catPal = categoriePalestra(db);
-      const listinoPal = (palestra.voci || LISTINO_PALESTRA_BASE).map((v, i) => ({ id: 'pal' + i, nome: v.nome, prezzo: v.prezzo, categoria: catPal[v.attivita] || '' }));
-      const tutteVoci = [...listino, ...listinoPal];
-      const SPIEGA = {
-        voce: verso === 'E' ? 'Soldi nuovi che entrano: una quota, un abbonamento, una gita, una donazione… Scegli la voce e la registro nei movimenti. Se l\'importo comprende più cose (per esempio rinnovo + abbonamento), aggiungile una alla volta finché il resto arriva a zero.' : 'Soldi che escono: una fattura, una spesa, un rimborso… Scegli la categoria e la registro nei movimenti. Se il pagamento comprende più cose, aggiungile una alla volta.',
-        giro: 'Soldi della Sezione che passano da un conto all\'altro, quindi non sono né un\'entrata né un\'uscita: i contanti portati in banca, oppure l\'accredito del POS per incassi già segnati in sede o in palestra.',
-        abbina: 'Il movimento è già registrato (a mano, dalla Serata in sede o dalla palestra): sceglilo qui sotto e lo collego, così non viene registrato due volte.'
-      };
-      const cats = db.categorie.filter(c => c.tipo === verso && c.attiva !== false).sort((a, b) => a.nome.localeCompare(b.nome));
+      let listinoPal = (palestra.voci || LISTINO_PALESTRA_BASE).map((v, i) => ({ id: 'pal' + i, nome: v.nome, prezzo: v.prezzo, categoria: catPal[v.attivita] || '' }));
+      let tutteVoci = [...listino, ...listinoPal];
+      const cats = db.categorie.filter(c => c.tipo === verso && c.attiva !== false).sort((x, y) => x.nome.localeCompare(y.nome));
       const altri = db.conti.filter(c => c.id !== banca);
       const deposito = String(r.causale) === '780';
       const casse = altri.filter(c => c.tipo === 'cassa').map(c => c.id);
-      const cassaProbabile = () => {
-        const t = String(r.descrizione).toLowerCase();
-        if (casse.includes('cassa_pal') && /palestra/.test(t)) return 'cassa_pal';
-        if (casse.includes('cassa') && /sede/.test(t)) return 'cassa';
-        const c = contoGiro('cassa_pal'), sede = saldi(db, r.data).cassa || 0;
-        if (c && casse.includes('cassa_pal') && (!casse.includes('cassa') || Math.abs(c.contanti - resto) < Math.abs(sede - resto))) return 'cassa_pal';
-        return casse.includes('cassa') ? 'cassa' : casse[0] || '';
+      const contoIniziale = preGiro || (pos || a.inGruppo ? POS_TRANSITO : deposito ? cassaProbabile(db, r, resto) : 'cassa');
+      const testoCassa = cid => deposito && cid !== 'cassa_pal' && casse.includes(cid) ? `Saldo di ${esc(nomeConto[cid] || '')} al ${dataIt(r.data)}: <b>${euro(saldi(db, r.data)[cid] || 0)}</b>.` : '';
+      const descMov = m => nomeDiretto(db, m, banca);
+      const metodo = a.metodo;
+      const regUtile = a.usaReg && r.importo > 0 && (accreditoPos(r) || a.met === 'POS' || a.met === 'Bonifico' || a.inGruppo || esisteVicina(ix, r, Math.max(a.libero, 1), a.met));
+      const modoNat = () => st.fatto ? 'reg' : regUtile && !(a.inGruppo && !accreditoPos(r)) ? 'reg' : deposito ? 'giro' : pos && !ix.transitoC ? 'abbina' : 'voce';
+      if (area === null) {
+        area = p ? '' : !st.fatto || a.stato === 'scegliere' ? 'associa' : '';
+        modo = modoNat();
+      }
+      if (!st.fatto && modo === 'reg' && !(a.usaReg && r.importo > 0)) modo = 'voce';
+      const mostraProp = p && !area && !mod;
+      const az = (...b) => `<span class="bk-az">${b.filter(Boolean).join('')}</span>`;
+      const bApri = k => `<button type="button" class="link" data-apri-k="${esc(k)}">Apri</button>`;
+      const bTogli = k => `<button type="button" class="link rosso" data-togli-k="${esc(k)}">Togli</button>`;
+      const bMod = mid => `<button type="button" class="link" data-mod="${esc(mid)}">Modifica</button>`;
+      const contributoDi = m => (db.contributi || []).find(c => c.movimento === m.id && !c.eliminato) || null;
+      const nomeT = nomeConto[POS_TRANSITO] || 'POS e bonifici in transito';
+      const sgn = a.atteso < 0 ? -1 : 1;
+
+      const editorHtml = m => {
+        if (m.tipo === 'G') {
+          const lato = m.contoDest === banca ? m.conto : m.contoDest;
+          return `<div class="bk-mod">
+            <div class="due">
+              <label class="campo">${m.contoDest === banca ? 'Dal conto' : 'Verso il conto'}<select id="eConto">${altri.map(c => `<option value="${esc(c.id)}"${c.id === lato ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
+              <label class="campo">Importo<input type="text" inputmode="decimal" id="eImp" value="${cifra(m.importo)}"></label>
+            </div>
+            <div class="err" id="eErr" role="alert"></div>
+            <div class="riga-bottoni"><button type="button" class="b" id="eAnnulla">Annulla</button><button type="button" class="b b-pri" id="eSalva">Salva</button></div>
+          </div>`;
+        }
+        const c0 = contributoDi(m);
+        const opz = db.categorie.filter(c => c.tipo === m.tipo && (c.attiva !== false || c.id === m.categoria)).sort((x, y) => x.nome.localeCompare(y.nome));
+        return `<div class="bk-mod">
+          <div class="due">
+            <label class="campo">Categoria<select id="eCat"><option value="">– scegli –</option>${opz.map(c => `<option value="${esc(c.id)}"${c.id === m.categoria ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
+            <label class="campo">Importo<input type="text" inputmode="decimal" id="eImp" value="${cifra(m.importo)}"></label>
+          </div>
+          <label class="campo">Descrizione<input type="text" id="eDes" value="${esc(m.descrizione)}" maxlength="200"></label>
+          ${m.tipo === 'U' ? `
+          <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([k, n]) => `<button type="button" data-edoc="${k}" aria-pressed="${edoc.tipo === k}">${n}</button>`).join('')}</div></div>
+          <div class="due">
+            <label class="campo">Numero del documento<input type="text" id="eNum" maxlength="60" value="${esc(m.documento && m.documento !== numAuto(m.tipoDoc, m.data) ? m.documento : '')}" placeholder="Es. 123/2026"></label>
+            <div class="campo">Foto o PDF del documento<div id="eAll"></div></div>
+          </div>` : `
+          <div id="eCtb" hidden>
+            <div class="due">
+              <label class="campo">Da chi<input type="text" id="eDa" maxlength="120" value="${esc(c0 ? c0.da : '')}"></label>
+              <label class="campo" id="eProgL">Progetto o finalità<input type="text" id="eProg" maxlength="200" value="${esc(c0 ? c0.progetto : '')}" placeholder="facoltativo"></label>
+            </div>
+            <label class="campo" id="eScadL" hidden>Da rendicontare entro<input type="date" id="eScad" value="${esc(c0 ? c0.scadenza : '')}"></label>
+          </div>`}
+          <div class="err" id="eErr" role="alert"></div>
+          <div class="riga-bottoni"><button type="button" class="b" id="eAnnulla">Annulla</button><button type="button" class="b b-pri" id="eSalva">Salva</button></div>
+        </div>`;
       };
-      const contoIniziale = pos ? POS_TRANSITO : deposito ? cassaProbabile() : 'cassa';
-      const testoCassa = id => deposito && id !== 'cassa_pal' && casse.includes(id) ? `Saldo di ${esc(nomeConto[id] || '')} al ${dataIt(r.data)}: <b>${euro(saldi(db, r.data)[id] || 0)}</b>.` : '';
-      const descMov = m => m.tipo === 'G' ? `Giroconto ${m.contoDest === banca ? 'da' : 'verso'} ${nomeConto[m.contoDest === banca ? m.conto : m.contoDest] || ''}` : (nomeCat[m.categoria] || 'Senza categoria');
+
+      const pre = p && p.tipo === 'come' && mostraProp ? { categoria: p.m.categoria, descrizione: p.m.descrizione, tipoDoc: p.m.tipoDoc || '', da: ((db.contributi || []).find(c => c.movimento === p.m.id && !c.eliminato) || {}).da || '' } : { categoria: '', descrizione: r.descrizione, tipoDoc: '', da: '' };
+      if (pre.tipoDoc && !doc.tipo && !doc.scelto) doc.tipo = pre.tipoDoc;
+      const moduloVoce = () => `
+        ${verso === 'E' ? `<div class="bk-listini">
+          <div><span class="bk-lis-tit">Listino sede</span><div class="sede-voci">${listino.map(v => `<button type="button" class="chip" data-lis="${esc(v.id)}">${esc(v.nome)} <small>${v.prezzo ? euro(v.prezzo) : 'importo libero'}</small></button>`).join('')}</div></div>
+          <div id="lisPal"></div>
+        </div>` : ''}
+        <div class="due">
+          <label class="campo">Categoria<select id="pCat"><option value="">– scegli –</option>${cats.map(c => `<option value="${esc(c.id)}"${c.id === pre.categoria ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
+          <label class="campo">Importo<input type="text" inputmode="decimal" id="pImp" value="${cifra(resto)}"></label>
+        </div>
+        <label class="campo">Descrizione<input type="text" id="pDes" value="${esc(pre.descrizione)}" maxlength="200"></label>
+        ${verso === 'U' ? `
+        <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([k, n]) => `<button type="button" data-doc="${k}" aria-pressed="${doc.tipo === k}">${n}</button>`).join('')}</div></div>
+        <div class="due">
+          <label class="campo">Numero del documento (facoltativo)<input type="text" id="pNum" maxlength="60" placeholder="Es. 123/2026"></label>
+          <div class="campo">Foto o PDF del documento<div id="pAll"></div></div>
+        </div>` : `
+        <div id="pCtb" hidden>
+          <div class="due">
+            <label class="campo">Da chi<input type="text" id="pDa" maxlength="120" value="${esc(pre.da)}"></label>
+            <label class="campo" id="pProgL">Progetto o finalità<input type="text" id="pProg" maxlength="200" placeholder="facoltativo"></label>
+          </div>
+          <label class="campo" id="pScadL" hidden>Da rendicontare entro<input type="date" id="pScad"></label>
+        </div>`}`;
+
+      const liDiretto = m => `<li><div class="bk-ass-r"><span class="bk-ass-t"><b>${esc(nomeDiretto(db, m, banca))}</b><small>${esc([m.descrizione, rifDoc(m)].filter(Boolean).join(' · '))}${m.allegato ? ` · <a href="#" data-allegato="${esc(m.allegato)}" data-titolo="${esc(m.descrizione || 'Documento')}">documento</a>` : ''}</small></span><b class="num">${soldiC(cent(effettoSuBanca(m, banca)))}</b>${az(fonteDi(m) ? bApri('d:' + m.id) : mod === m.id ? '' : bMod(m.id), bTogli('d:' + m.id))}</div>${mod === m.id ? editorHtml(m) : ''}</li>`;
+      const liVoce = v => `<li${v.morta ? ' class="bk-morta"' : ''}><div class="bk-ass-r"><span class="bk-ass-t"><b>${esc(titoloVoce(v))}</b><small>${esc([sottoVoce(v, r.data, a.met), v.nota].filter(Boolean).join(' · '))}</small></span>${v.morta ? '' : `<b class="num">${soldiC(v.c)}</b>`}${az(v.morta ? '' : bApri(v.k), bTogli(v.k))}</div></li>`;
+      const liProp = x => `<li><div class="bk-ass-r"><span class="bk-ass-t"><b>${esc(titoloVoce(x))}</b><small>${esc([sottoVoce(x, r.data, metodo), x.nota].filter(Boolean).join(' · '))}</small></span><b class="num">${soldiC(x.c)}</b></div></li>`;
+      const liSemplice = (t, s, c) => `<li><div class="bk-ass-r"><span class="bk-ass-t"><b>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</span><b class="num">${soldiC(c)}</b></div></li>`;
+      const conti_ = (S, D, B, sc, resta = 0) => `Incassati <b class="num">${soldiC(S)}</b>${sc || resta ? '' : ` · in banca <b class="num">${soldiC(B)}</b>`}${D ? ` · differenza registrata <b class="num">${soldiC(D)}</b>` : ''}${sc ? ' · ' + scartoTesto(sc) : ''}${resta ? ` · restano <b class="num">${soldiC(resta)}</b> da associare` : sc ? '' : ' · torna tutto'}`;
+      const arrivi = (righe, giri) => righe.slice().sort((x, y) => String(x.data).localeCompare(String(y.data))).map(x => `${giornoCorto(x.data, r.data)} ${soldiC(ix.st(x).T + ((giri || []).find(g => g.r === x) || { c: 0 }).c)}${x.id === r.id ? ' (questa)' : ''}`).join(' · ');
+
+      const propHtml = () => {
+        if (!mostraProp) return '';
+        const bott = conferma => `<div class="riga-bottoni bk-prop-b"><button type="button" class="b b-pri" id="${conferma}">Conferma</button><button type="button" class="b" id="pScelgo">Scelgo io</button>${p.tipo === 'salvata' ? '<button type="button" class="link rosso" id="pTogliProp">Togli</button>' : ''}</div>`;
+        if (p.tipo === 'come') return `<div class="bk-prop"><small>Proposta: come il ${giornoCorto(p.riga.data, r.data)} · ${esc(nomeDiretto(db, p.m, banca))}</small><div class="bk-prop-modulo">${moduloVoce()}</div>${bott('pAgg')}</div>`;
+        let titolo = '', righe = [], sotto = '';
+        if (p.voci) {
+          titolo = p.tipo === 'pos' ? `Proposta: incassi POS del ${giornoCorto(p.dp, r.data)}` : p.tipo === 'nome' ? (p.righe.length > 1 ? 'Proposta: stesso nome, bonifici insieme' : p.scarto || p.resta ? 'Proposta: stesso nome' : 'Proposta: stesso nome e stesso importo') : 'Proposta da confermare';
+          righe = (p.tipo === 'salvata' ? p.nuove : p.voci).filter(v => !v.zero).map(liProp);
+          if ((p.tipo !== 'nome' && (p.S || p.D || p.B || p.scarto || p.resta)) || p.scarto || p.resta || p.righe.length > 1) sotto += `<p class="bk-conti ${p.scarto || p.resta ? 'no' : 'ok'}">${conti_(p.S, p.D, p.B, p.scarto, p.resta)}</p>`;
+          if (p.righe.length > 1) sotto += `<p class="bk-arrivi">Vale per ${p.righe.length} righe: ${arrivi(p.righe, p.giri)}</p>`;
+        } else if (p.tipo === 'gia') {
+          titolo = p.mov.length === 1 ? 'Già registrato, stesso importo' : 'Già registrati, stesso importo';
+          righe = p.mov.map(m => liSemplice(m.descrizione, `${descMov(m)} · ${dataIt(m.data)}`, cent(effettoSuBanca(m, banca))));
+        } else if (p.tipo === 'passaggio') {
+          titolo = 'Proposta: passaggio in banca';
+          righe = [liSemplice('Passaggio in banca', `da ${nomeT}`, p.giri[0].c)];
+        } else if (p.tipo === 'versamento') {
+          titolo = 'Proposta: versamento di contanti';
+          righe = [liSemplice(`Dalla ${nomeConto[p.conto] || ''}`, '', a.R)];
+        } else if (p.tipo === 'regola') {
+          titolo = 'Proposta dalle regole';
+          righe = [liSemplice(p.g.conto ? `Da ${nomeConto[p.g.conto] || ''}` : nomeCat[p.g.categoria] || '', r.descrizione, a.atteso)];
+        }
+        return `<div class="bk-prop"><small>${titolo}</small><ul class="bk-ass">${righe.join('')}</ul>${sotto}${bott('pConferma')}</div>`;
+      };
+
+      const righeGiro = a.giri.map(m => { const e = cent(effettoSuBanca(m, banca)); return `<div class="bk-giro"><span>${e >= 0 ? `Passaggio in banca: <b class="num">${euro(e / 100)}</b> da ${esc(nomeT)}` : `Passaggio dalla banca: <b class="num">${euro(-e / 100)}</b> verso ${esc(nomeT)}`}</span>${az(fonteDi(m) || mod === m.id ? '' : bMod(m.id), bTogli('d:' + m.id))}</div>${mod === m.id ? editorHtml(m) : ''}`; }).join('');
+      const elenco = [...a.diretti.map(liDiretto), ...a.voci.map(liVoce)];
+      const nessuna = a.T && !a.inGruppo && a.stato === 'ok';
+      const barre = [];
+      if (a.piu) barre.push(`<p class="bk-arrivi">Arrivato in banca in ${a.g.righe.length} righe: ${arrivi(a.g.righe)}</p><div class="bk-tot ${a.gs.scarto === 0 ? 'ok' : ''}">${conti_(a.gs.S, a.gs.D, a.gs.T, a.gs.scarto)}</div>`);
+      if (!a.piu || !st.fatto) {
+        const X = a.piu ? cent(st.coperto) : a.associati, ok = X === a.atteso && st.fatto && (!a.inGruppo || a.scarto === 0);
+        barre.push(`<div class="bk-tot ${ok ? 'ok' : nessuna ? 'neutro' : ''}">Associati <b class="num">${soldiC(sgn * X)}</b> su ${euro(Math.abs(a.atteso) / 100)}${a.inGruppo && !a.piu && a.scarto ? ` · ${scartoTesto(a.scarto)}` : ''}</div>`);
+      }
+
+      const libere = () => {
+        if (!a.usaReg) return [];
+        const vic = new Set(vicineDi(ix, r, Math.max(a.libero, 1), a.met).map(x => x.k)), desc = piatto(r.descrizione), rif = dp && accreditoPos(r) ? dp : r.data, nel = new Set(a.g.chiavi);
+        return ix.voci.filter(x => !nel.has(x.k) && !ix.usati.has(x.k) && importoDi(x, metodo) !== 0)
+          .map(x => ({ x, c: importoDi(x, metodo), p: (trovaCognome(x, desc) ? 0 : 8e6) + (vic.has(x.k) ? 0 : 4e6) + (ix.proposti.has(x.k) && ix.proposti.get(x.k) !== r ? 2e6 : 0) + Math.min(1e6, Math.abs(giorni(x.data, rif))) }))
+          .sort((u, w) => u.p - w.p || Math.abs(u.c - a.libero) - Math.abs(w.c - a.libero));
+      };
+      const tutteLibere = area === 'associa' && modo === 'reg' ? libere() : [];
+      const sommaScelte = () => tutteLibere.filter(y => spunte.has(y.x.k)).reduce((t, y) => t + y.c, 0);
+      const testoSomma = () => {
+        const s = sommaScelte();
+        if (!spunte.size) return a.libero > 0 ? `Da associare: ${soldiC(a.libero)}` : '';
+        return `Selezionate ${soldiC(s)}${a.libero > 0 ? ` · ${s === a.libero ? 'torna' : s < a.libero ? `mancano ${soldiC(a.libero - s)}` : `${soldiC(s - a.libero)} in più`}` : ''}`;
+      };
+      const elencoScegli = () => {
+        const n = piatto(cerca).trim(), crudo = cerca.trim().replace('.', ',');
+        const trova = y => !cerca.trim() || (n && y.x.cerca.includes(` ${n}`)) || (crudo && `${cifra(Math.abs(y.c) / 100)} ${(Math.abs(y.c) / 100).toFixed(2).replace('.', ',')}`.includes(crudo));
+        const scelte_ = tutteLibere.filter(y => spunte.has(y.x.k));
+        const altre = tutteLibere.filter(y => !spunte.has(y.x.k) && trova(y));
+        const mostra = [...scelte_, ...altre.slice(0, 40)];
+        return `${mostra.length ? `<ul class="elenco bk-reg">${mostra.map(y => `<li><label><input type="checkbox" value="${esc(y.x.k)}"${spunte.has(y.x.k) ? ' checked' : ''}> <span><b>${esc(titoloVoce(y.x))}</b><small>${esc(sottoVoce(y.x, r.data, metodo))}</small></span></label><b class="num">${soldiC(y.c)}</b></li>`).join('')}</ul>` : `<p class="bk-nota">${cerca.trim() ? 'Nessuna registrazione trovata.' : 'Non ci sono registrazioni da associare.'}</p>`}
+          ${altre.length > 40 ? `<small class="muto">Altre ${altre.length - 40}: cerca per nome o importo.</small>` : ''}`;
+      };
+      const scegliHtml = () => tutteLibere.length || spunte.size ? `<div class="bk-scegli">
+          <p class="bk-spiega">Chi ha pagato con POS o bonifico: spunta e associo.</p>
+          <input type="search" id="cCerca" placeholder="Cerca nome o importo" value="${esc(cerca)}" aria-label="Cerca tra le registrazioni">
+          <div id="cElenco">${elencoScegli()}</div>
+          <div class="riga-bottoni"><span class="muto" id="cSomma">${testoSomma()}</span><button type="button" class="b b-pri" id="cAssocia"${spunte.size ? '' : ' disabled'}>Associa</button></div>
+        </div>` : '<p class="bk-nota">Non ci sono registrazioni da associare.</p>';
+
+      const SPIEGA = {
+        voce: verso === 'E' ? 'Soldi nuovi: quota, gita, donazione… Se sono più cose, aggiungile una alla volta.' : 'Una spesa nuova: scegli la categoria e allega il documento.',
+        giro: 'Soldi che passano da un conto all\'altro della Sezione: non entrano nel bilancio.',
+        abbina: 'Movimenti già scritti a mano, in Spese, in Cassa o dalla palestra: sceglili e li collego.'
+      };
+      const modi = st.fatto ? [] : [r.importo > 0 && a.usaReg ? ['reg', 'Serata in sede e palestra'] : null, ['voce', verso === 'E' ? 'Entrata nuova' : 'Uscita nuova'], ['giro', 'Spostamento tra conti'], ['abbina', `Già registrato${candidati.length ? ` (${candidati.length})` : ''}`]].filter(Boolean);
+      const contenuto = () => {
+        if (modo === 'reg') return a.usaReg ? scegliHtml() : '';
+        if (modo === 'voce') return `<p class="bk-spiega">${SPIEGA.voce}</p>${moduloVoce()}<div class="riga-bottoni"><span></span><button type="button" class="b b-pri" id="pAgg">Aggiungi</button></div>`;
+        if (modo === 'giro') return `<p class="bk-spiega">${SPIEGA.giro}</p>
+          <div class="due">
+            <label class="campo">${verso === 'E' ? 'Dal conto' : 'Verso il conto'}<select id="gConto">${altri.map(c => `<option value="${esc(c.id)}"${c.id === contoIniziale ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
+            <label class="campo">Importo<input type="text" inputmode="decimal" id="gImp" value="${cifra(resto)}"></label>
+          </div>
+          <div class="spiega" id="gPal"${contoGiro(contoIniziale) || testoCassa(contoIniziale) ? '' : ' hidden'}></div>
+          <div class="riga-bottoni"><span></span><button type="button" class="b b-pri" id="gAgg">Aggiungi</button></div>`;
+        return `<p class="bk-spiega">${SPIEGA.abbina}</p>${candidati.length ? `
+          <ul class="elenco bk-cand">${candidati.map(m => `<li><label><input type="checkbox" value="${esc(m.id)}"${spunteMov.has(m.id) || (propPos && propPos.esatta && propPos.mov.includes(m)) ? ' checked' : ''}> <span>${dataIt(m.data)} · ${esc(m.descrizione)}<br><small class="muto">${esc(descMov(m))}</small></span></label><b class="num">${segno(effettoSuBanca(m, banca))}</b></li>`).join('')}</ul>
+          <div class="riga-bottoni"><span class="muto" id="cSommaD"></span><button type="button" class="b b-pri" id="cAgg" disabled>Abbina</button></div>`
+          : '<p class="bk-nota">Nessun movimento già registrato che possa corrispondere.</p>'}`;
+      };
+      const areaHtml = area !== 'associa' ? ''
+        : st.fatto ? `<div class="bk-area">${a.usaReg ? scegliHtml() : '<p class="bk-nota">L\'importo è già tutto associato: per aggiungere altro, prima togli o riduci un movimento.</p>'}</div>`
+        : `<div class="bk-area"><div class="seg bk-modi" role="group" aria-label="Che cos'è">${modi.map(([k, t]) => `<button type="button" data-modo="${k}" aria-pressed="${modo === k}">${t}</button>`).join('')}</div>${contenuto()}</div>`;
 
       box.innerHTML = `
         <h2>Riga dell'estratto</h2>
@@ -491,86 +1156,243 @@ function apriRiga(ctx, id) {
           <div><span class="muto">${dataIt(r.data)} · causale ${esc(r.causale || '–')}</span><b>${esc(r.descrizione)}</b></div>
           <span class="num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
         </div>
-        ${accreditoPos(r) ? '<div class="bk-pos" id="bkPos"></div>' : pos && !dp ? '<div class="spiega">Incasso POS.</div>' : ''}
-        ${giroPal && incassiPal.righe ? `<div class="spiega">${testoContanti(contoGiro('cassa_pal'), giroPal.importo)}</div>` : ''}
-        ${regola ? `<div class="riga-bottoni" style="justify-content:flex-start"><button type="button" class="b b-pri" id="usaRegola">Applica la regola: ${esc(regola.conto ? 'giroconto da ' + (nomeConto[regola.conto] || '') : nomeCat[regola.categoria] || '')}</button></div>` : ''}
-        ${st.mov.length ? `<ul class="elenco bk-parti">${st.mov.map(m => `<li><span>${esc(descMov(m))}<br><small class="muto">${esc(m.descrizione)}${String(m.id).startsWith('bnk-') ? '' : ' · già registrato'}</small></span><span class="bk-parte"><b class="num">${segno(effettoSuBanca(m, banca))}</b><button type="button" class="link rosso" data-togli="${esc(m.id)}">Togli</button></span></li>`).join('')}</ul>` : ''}
-        <div class="bk-resto ${st.fatto ? 'ok' : ''}">${st.fatto ? (soloGiriPos ? `Riga sistemata: <b class="num">${euro(sommaCent(giriPos, m => m.importo) / 100)}</b> passati dal POS al conto corrente.` : 'Tutto ripartito: la riga è sistemata.') : `Da ripartire: <b class="num">${euro(resto)}</b> ${verso === 'E' ? 'in entrata' : 'in uscita'}`}</div>
-        ${st.fatto ? '' : `
-        <h3 class="bk-domanda">Che cos'è questo importo?</h3>
-        <div class="seg bk-modi" role="group" aria-label="Che cos'è">
-          <button type="button" data-modo="voce" aria-pressed="${modo === 'voce'}">${verso === 'E' ? 'Un\'entrata nuova' : 'Un\'uscita nuova'}</button><button type="button" data-modo="giro" aria-pressed="${modo === 'giro'}">Uno spostamento tra conti</button><button type="button" data-modo="abbina" aria-pressed="${modo === 'abbina'}">Già registrato${candidati.length ? ` (${candidati.length})` : ''}</button>
-        </div>
-        <p class="bk-spiega">${SPIEGA[modo]}</p>
-        ${modo === 'voce' ? `
-          ${verso === 'E' ? `<div class="bk-listini">
-            <div><span class="bk-lis-tit">Listino sede</span><div class="sede-voci">${listino.map(v => `<button type="button" class="chip" data-lis="${esc(v.id)}">${esc(v.nome)} <small>${v.prezzo ? euro(v.prezzo) : 'importo libero'}</small></button>`).join('')}</div></div>
-            <div><span class="bk-lis-tit">Listino palestra <small class="muto">${palestra.voci ? 'letto dal gestionale della palestra' : ctx.modalita === 'google' && db.impostazioni.ponteId && !palestra.letto ? 'lettura in corso…' : 'prezzi di base'}</small></span><div class="sede-voci">${listinoPal.map(v => `<button type="button" class="chip" data-lis="${esc(v.id)}">${esc(v.nome)} <small>${euro(v.prezzo)}</small></button>`).join('')}</div></div>
-          </div>` : ''}
-          <div class="due">
-            <label class="campo">Categoria<select id="pCat"><option value="">– scegli –</option>${cats.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}</select></label>
-            <label class="campo">Importo<input type="text" inputmode="decimal" id="pImp" value="${String(resto).replace('.', ',')}"></label>
-          </div>
-          <label class="campo">Descrizione<input type="text" id="pDes" value="${esc(r.descrizione)}" maxlength="200"></label>
-          ${verso === 'U' ? `
-          <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([k, n]) => `<button type="button" data-doc="${k}" aria-pressed="${doc.tipo === k}">${n}</button>`).join('')}</div><small class="muto">Ripremi il tipo scelto per toglierlo.</small></div>
-          <div class="due">
-            <label class="campo">Numero del documento (facoltativo)<input type="text" id="pNum" maxlength="60" placeholder="Es. 123/2026"></label>
-            <div class="campo">Foto o PDF del documento<div id="pAll"></div></div>
-          </div>` : `
-          <div id="pCtb" hidden>
-            <div class="due">
-              <label class="campo">Da chi<input type="text" id="pDa" maxlength="120"></label>
-              <label class="campo" id="pProgL">Progetto o finalità<input type="text" id="pProg" maxlength="200" placeholder="facoltativo"></label>
-            </div>
-            <label class="campo" id="pScadL" hidden>Da rendicontare entro<input type="date" id="pScad"></label>
-            <div class="voce-info" style="margin-top:10px">La ritrovi in Contributi e donazioni per la ricevuta o il rendiconto.</div>
-          </div>`}
-          <div class="riga-bottoni"><span></span><button type="button" class="b b-pri" id="pAgg">Aggiungi</button></div>`
-        : modo === 'giro' ? `
-          <div class="due">
-            <label class="campo">${verso === 'E' ? 'Dal conto' : 'Verso il conto'}<select id="gConto">${altri.map(c => `<option value="${esc(c.id)}"${c.id === contoIniziale ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
-            <label class="campo">Importo<input type="text" inputmode="decimal" id="gImp" value="${String(resto).replace('.', ',')}"></label>
-          </div>
-          ${deposito ? '<div class="spiega">Versamento di contanti: scegli se vengono dalla Cassa sede o dalla Cassa palestra. Ho preselezionato quella più probabile, ma non registro niente finché non premi il bottone.</div>' : ''}
-          <p class="muto" style="margin:0">Per i versamenti di contanti e gli incassi POS già registrati in sede o in palestra: spostano soldi tra conti della Sezione, non entrano nel bilancio.</p>
-          <div class="spiega" id="gPal"${contoGiro(contoIniziale) || testoCassa(contoIniziale) ? '' : ' hidden'}></div>
-          <div class="riga-bottoni"><span></span><button type="button" class="b b-pri" id="gAgg">Aggiungi giroconto</button></div>`
-        : candidati.length ? `${prop ? (prop.esatta
-            ? `<div class="spiega">Proposta: gli incassi POS ${elencoGiorni(giorniProp)} fanno esattamente <b>${euro(prop.somma)}</b>. Li ho già spuntati: controlla e premi Abbina.</div>`
-            : `<div class="spiega warn">Nessuna combinazione di giorni torna al centesimo. La più vicina: incassi POS ${elencoGiorni(giorniProp)} = <b>${euro(prop.somma)}</b>, ${prop.somma < resto ? `mancano <b>${euro(resto - prop.somma)}</b>` : `<b>${euro(prop.somma - resto)}</b> di troppo`}. Non ho spuntato niente: forse c'è un incasso non registrato.</div>`) : ''}
-          <ul class="elenco bk-cand">${candidati.map(m => `<li><label><input type="checkbox" value="${esc(m.id)}"${spuntati.has(m.id) ? ' checked' : ''}> <span>${dataIt(m.data)} · ${esc(m.descrizione)}<br><small class="muto">${esc(descMov(m))}</small></span></label><b class="num">${segno(effettoSuBanca(m, banca))}</b></li>`).join('')}</ul>
-          <div class="riga-bottoni"><span class="muto" id="cSomma"></span><button type="button" class="b b-pri" id="cAgg" disabled>Abbina</button></div>`
-        : '<p class="muto">Nessun movimento del conto corrente, già registrato e non abbinato, che possa corrispondere.</p>'}`}
-        <div class="err" id="pErr" role="alert"></div>
+        <h3 class="bk-sez">Movimenti associati</h3>
+        ${elenco.length ? `<ul class="bk-ass">${elenco.join('')}</ul>` : mostraProp ? '' : `<p class="bk-nota">${nessuna ? 'Nessuna registrazione di quei giorni da associare.' : 'Nessun movimento associato.'}</p>`}
+        ${propHtml()}
+        ${righeGiro}
+        ${barre.join('')}
+        ${!p && !st.fatto && area === 'associa' ? '' : `<button type="button" class="b bk-associa" id="associa" aria-expanded="${area === 'associa'}">+ Associa altro</button>`}
+        ${areaHtml}
+        <div class="err" id="pErr" role="alert">${esc(avviso)}</div>
         <div class="riga-bottoni bk-piede">
           <span>${st.mov.length ? '' : '<button type="button" class="b b-peri" id="togliRiga">Elimina la riga</button>'}</span>
           <button type="button" class="b" id="chiudi">Chiudi</button>
         </div>`;
+      avviso = '';
 
       const $ = s => box.querySelector(s);
-      disegnaPos = () => {
-        const p = $('#bkPos');
-        if (!p) return;
-        p.querySelectorAll('[data-ap]').forEach(d => { if (d.open) aperti.add(d.dataset.ap); else aperti.delete(d.dataset.ap); });
-        p.innerHTML = riquadroPos(db, r, perId, incassiPal.righe, ctx.modalita === 'google' && !!db.impostazioni.ponteId && !incassiPal.letto, aperti);
-        p.querySelectorAll('[data-ap]').forEach(d => d.ontoggle = () => { if (d.open) aperti.add(d.dataset.ap); else aperti.delete(d.dataset.ap); });
-      };
-      disegnaPos();
       const err = t => { $('#pErr').textContent = t; };
-      const leggi = (campo) => { const n = leggiImporto($(campo).value); return Number.isFinite(n) && n > 0 && n <= resto + 0.005 ? n : NaN; };
+      const chi = ctx.utente.nome;
+      const salvaRiga = (rr, campi, cosa) => { const agg = { ...rr, ...campi, modificatoDa: chi, modificatoIl: new Date().toISOString() }; salva('banca', agg, chi, `Estratto ${dataIt(rr.data)} ${euro(rr.importo)}: ${cosa}`); return agg; };
+      const dopo = () => { area = null; mod = ''; spunte.clear(); spunteMov.clear(); cerca = ''; preGiro = ''; doc = { tipo: '', file: null, allegato: '' }; disegnaF(); };
+      const leggi = campo => { const n = leggiImporto($(campo).value); return Number.isFinite(n) && n > 0 && n <= resto + 0.005 ? n : NaN; };
       const firma = verso === 'E' ? 1 : -1;
       $('#chiudi').onclick = () => ctx.chiudiFinestra();
+      const inVista = s => box.querySelector(s)?.scrollIntoView({ block: 'nearest' });
+      const ba = $('#associa');
+      if (ba) ba.onclick = () => { const apre = area !== 'associa'; if (apre) { area = 'associa'; modo = modoNat(); } else area = ''; mod = ''; disegnaF(); if (apre) inVista('.bk-area'); };
       box.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; disegnaF(); });
-      const ur = $('#usaRegola');
-      if (ur) ur.onclick = () => { collega(ctx, r, movimentoRegola(db, r, regola), true); disegnaF(); };
-      box.querySelectorAll('[data-lis]').forEach(b => b.onclick = () => {
-        const v = tutteVoci.find(x => x.id === b.dataset.lis);
-        $('#pImp').value = v.prezzo ? String(v.prezzo).replace('.', ',') : String(resto).replace('.', ',');
-        if (v.categoria) $('#pCat').value = v.categoria;
-        $('#pDes').value = v.nome;
-        aggCtb();
+
+      const pc = $('#pConferma');
+      if (pc) pc.onclick = () => {
+        const ix2 = indice(db), r2 = fresca(), a2 = analizza(ix2, r2);
+        if (firmaProp(a2.prop) !== firmaProp(p)) { avviso = 'La proposta è cambiata: controlla prima di confermare.'; disegnaF(); return; }
+        const q = a2.prop;
+        if (q.tipo === 'gia') { let rr = r2; for (const m of q.mov) rr = collega(ctx, rr, m, false); }
+        else if (q.tipo === 'versamento') collega(ctx, r2, movimentoBanca(db, r2, prossimoN(db, r2), { conto: q.conto, importo: a2.st.residuo }), true);
+        else if (q.tipo === 'regola') collega(ctx, r2, movimentoRegola(db, r2, q.g), true);
+        else if (q.tipo === 'passaggio') collega(ctx, r2, movimentoBanca(db, r2, prossimoN(db, r2), { conto: POS_TRANSITO, importo: q.giri[0].c / 100 }), true);
+        else scriviProposta(ctx, ix2, q);
+        dopo();
+      };
+      const ps = $('#pScelgo');
+      if (ps) ps.onclick = () => {
+        area = 'associa'; mod = ''; modo = modoNat();
+        if (p.chiavi) p.chiavi.forEach(k => { if (!a.g.chiavi.includes(k)) spunte.add(k); });
+        if (p.tipo === 'gia') { modo = 'abbina'; p.mov.forEach(m => spunteMov.add(m.id)); }
+        if (p.tipo === 'versamento') { modo = 'giro'; preGiro = p.conto; }
+        if (p.tipo === 'passaggio') { modo = 'giro'; preGiro = POS_TRANSITO; }
+        if (p.tipo === 'regola') { modo = p.g.conto ? 'giro' : 'voce'; preGiro = p.g.conto || ''; }
+        if (p.tipo === 'come') modo = 'voce';
+        if (st.fatto) modo = 'reg';
+        disegnaF();
+        inVista('.bk-area');
+      };
+      const pt = $('#pTogliProp');
+      if (pt) pt.onclick = () => {
+        const ora = new Date().toISOString();
+        salvaMolti('banca', p.righe.map(x => { const rr = db.banca.find(y => y.id === x.id); return { ...rr, incassi: confermati(rr).join(' '), modificatoDa: chi, modificatoIl: ora }; }), chi, 'Estratto: proposta tolta');
+        dopo();
+      };
+
+      const associa = keys => {
+        if (!keys.length) return;
+        const ix2 = indice(db), a2 = analizza(ix2, fresca());
+        const gia = keys.filter(k => ix2.usati.has(k) && ix2.usati.get(k) !== a2.g);
+        if (gia.length) { avviso = `${gia.length === 1 ? 'Una registrazione è già associata' : `${gia.length} registrazioni sono già associate`} a un'altra riga: controlla l'elenco.`; disegnaF(); return; }
+        let rr = fresca();
+        const c2 = ix2.conti(keys, a2.metodo), sel = c2.S + c2.D;
+        const quanto = rr.importo > 0 && ix2.transitoC && a2.R > 0 ? (accreditoPos(rr) ? a2.R : Math.min(a2.R, Math.max(0, sel - (a2.gs ? a2.gs.scarto : a2.T)))) : 0;
+        if (quanto > 0) rr = collega(ctx, rr, movimentoBanca(db, rr, prossimoN(db, rr), { conto: POS_TRANSITO, importo: quanto / 100 }), true);
+        const ora = new Date().toISOString();
+        const ids = new Set([id, ...a2.g.righe.map(x => x.id)]);
+        const gruppo = [...ids].map(i => db.banca.find(x => x.id === i)).filter(x => x && !x.eliminato);
+        const lista = [...new Set([...gruppo.flatMap(confermati), ...keys])];
+        const rec = gruppo.map(x => ({ ...x, incassi: [...lista, ...proposti_(x).filter(k => !lista.includes(k)).map(k => '?' + k)].join(' '), modificatoDa: chi, modificatoIl: ora }));
+        const altre = db.banca.filter(x => !x.eliminato && !ids.has(x.id) && proposti_(x).some(k => keys.includes(k))).map(x => ({ ...x, incassi: incassiDi(x).filter(k => !(k[0] === '?' && keys.includes(k.slice(1)))).join(' '), modificatoDa: chi, modificatoIl: ora }));
+        salvaMolti('banca', [...rec, ...altre], chi, `Estratto ${dataIt(rr.data)} ${euro(rr.importo)}: ${quanti(keys.length, 'registrazione associata', 'registrazioni associate')}${rec.length > 1 ? ` (${quanti(rec.length, 'riga', 'righe')})` : ''}`);
+        dopo();
+      };
+      const legaScegli = () => {
+        box.querySelectorAll('.bk-reg input').forEach(c => c.onchange = () => {
+          if (c.checked) spunte.add(c.value); else spunte.delete(c.value);
+          $('#cSomma').textContent = testoSomma();
+          $('#cAssocia').disabled = !spunte.size;
+        });
+      };
+      const cc = $('#cCerca');
+      if (cc) {
+        cc.oninput = () => { cerca = cc.value; $('#cElenco').innerHTML = elencoScegli(); legaScegli(); };
+        legaScegli();
+        $('#cAssocia').onclick = () => associa([...spunte].filter(k => tutteLibere.some(y => y.x.k === k)));
+      }
+
+      box.querySelectorAll('[data-apri-k]').forEach(b => b.onclick = () => {
+        const k = b.dataset.apriK, idm = k.slice(2);
+        if (k.startsWith('v:')) { vai(() => { if (!apriRegistrazione(ctx, idm)) ctx.avviso('Questa registrazione non c\'è più.'); }); return; }
+        const m = perId[idm];
+        if (!m) return;
+        const fnt = fonteDi(m);
+        vai(() => {
+          if (fnt === 'sed') apriRegistrazione(ctx, '', m.data);
+          else if (fnt === 'pal') ctx.vai('palestra');
+          else if (fnt === 'rim') ctx.vai('spese');
+          else if (fnt === 'cnt') ctx.vai('cassa', String(m.id).startsWith('cnt-sposta-') ? { sposta: m.id } : null);
+          else if (m.tipo === 'U') ctx.vai('spese');
+          else ctx.vai('prima-nota', { q: m.descrizione });
+        });
       });
+
+      box.querySelectorAll('[data-togli-k]').forEach(b => b.onclick = () => {
+        const k = b.dataset.togliK, rr = fresca(), ora = new Date().toISOString();
+        if (!k.startsWith('d:')) {
+          salvaMolti('banca', a.g.righe.map(x => db.banca.find(y => y.id === x.id)).filter(x => incassiDi(x).includes(k)).map(x => ({ ...x, incassi: incassiDi(x).filter(t => t !== k).join(' '), modificatoDa: chi, modificatoIl: ora })), chi, `Estratto ${dataIt(rr.data)} ${euro(rr.importo)}: tolta una registrazione associata`);
+          dopo();
+          return;
+        }
+        const mid = k.slice(2), m = perId[mid];
+        if (!m) return;
+        const bnk = mid.startsWith('bnk-');
+        const mie = confermati(rr);
+        const svuota = transito(m, banca) && mie.length > 0 && a.T - cent(effettoSuBanca(m, banca)) === 0;
+        const c0 = contributoDi(m);
+        const inSpese = (db.contributi || []).some(c => !c.eliminato && String(c.spese || '').split(',').includes(mid));
+        if (bnk || svuota) {
+          const testo = `${bnk ? `Il movimento ${c0 ? 'e il suo contributo vengono eliminati' : 'viene eliminato'}` : 'Si scollega'}${bnk && inSpese ? ', è tra le spese di un contributo' : ''}${svuota ? ` e si ${mie.length === 1 ? 'toglie la registrazione associata' : `tolgono ${mie.length} registrazioni associate`} a questa riga` : ''}: conferma`;
+          if (!dueTocchi(b, testo)) return;
+        }
+        if (bnk) { elimina('movimenti', mid, chi, `${m.descrizione} ${euro(m.importo)} (tolto dalla riga dell'estratto)`); togliContributo(ctx, mid); }
+        salvaRiga(rr, { collegati: collegatiDi(rr).filter(x => x !== mid).join(' '), ...(svuota ? { incassi: incassiDi(rr).filter(t => t[0] === '?').join(' ') } : {}) }, `tolto ${m.descrizione}`);
+        dopo();
+      });
+
+      box.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
+        const m = perId[b.dataset.mod];
+        if (!m) return;
+        mod = m.id; area = '';
+        edoc = { tipo: m.tipoDoc || '', file: null, allegato: m.allegato || '' };
+        disegnaF();
+        inVista('.bk-mod');
+        box.querySelector('.bk-mod select, .bk-mod input')?.focus({ preventScroll: true });
+      });
+
+      const em = mod ? perId[mod] : null;
+      if (em) {
+        const eErr = t => { $('#eErr').textContent = t; };
+        const es = $('#eSalva');
+        box.querySelector('.bk-mod').addEventListener('input', () => { if (es.dataset.conferma) { es.dataset.conferma = ''; es.textContent = 'Salva'; es.classList.remove('bk-conferma'); } });
+        $('#eAnnulla').onclick = () => { mod = ''; disegnaF(); };
+        const aggCtbE = () => {
+          const c = $('#eCtb');
+          if (!c) return;
+          const t = tipoContributo(db, { categoria: $('#eCat').value }), rend = !!t && (t.id === 'cinque' || t.id === 'pubblico');
+          c.hidden = !t;
+          $('#eProgL').hidden = !t || t.id === 'donazione';
+          $('#eScadL').hidden = !rend;
+          if (t && t.id === 'cinque' && !$('#eScad').value) $('#eScad').value = `${Number(em.data.slice(0, 4)) + 1}${em.data.slice(4)}`;
+        };
+        if ($('#eCat')) { $('#eCat').addEventListener('change', aggCtbE); aggCtbE(); }
+        const disegnaAllE = () => {
+          const w = $('#eAll');
+          if (!w) return;
+          const url = linkDocumento(edoc.allegato);
+          w.innerHTML = edoc.file ? `<span class="sp-file">📎 ${esc(edoc.file.name)} <button type="button" class="link" id="eTogliAll">togli</button></span>`
+            : edoc.allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" data-allegato="${esc(edoc.allegato)}">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="eTogliAll">togli</button></span>`
+            : `<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="eFile" accept="image/*,application/pdf" hidden></label>`;
+          const t = $('#eTogliAll'); if (t) t.onclick = () => { edoc.file = null; edoc.allegato = ''; disegnaAllE(); };
+          const i = $('#eFile'); if (i) i.onchange = () => { edoc.file = i.files[0] || null; disegnaAllE(); };
+        };
+        disegnaAllE();
+        box.querySelectorAll('[data-edoc]').forEach(b => b.onclick = () => {
+          edoc.tipo = edoc.tipo === b.dataset.edoc ? '' : b.dataset.edoc;
+          box.querySelectorAll('[data-edoc]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.edoc === edoc.tipo)));
+        });
+        es.onclick = async () => {
+          const m = perId[mod], rr = fresca();
+          if (!m || m.eliminato) { mod = ''; disegnaF(); return; }
+          const ec = cent(effettoSuBanca(m, banca));
+          const max = Math.abs(ec) + Math.sign(ec) * a.R;
+          const imp = leggiImporto($('#eImp').value), impC = cent(imp), cambiaImp = impC !== cent(m.importo);
+          if (!(imp > 0)) return eErr('Scrivi un importo maggiore di zero (es. 25,50).');
+          if (cambiaImp && impC > max) return eErr(`Al massimo ${euro(max / 100)}: oltre, la riga non torna più.`);
+          const ora = new Date().toISOString();
+          if (m.tipo === 'G') {
+            const lato = m.contoDest === banca ? 'conto' : 'contoDest', nuovo = $('#eConto').value, cambiaConto = nuovo !== m[lato];
+            if (!cambiaImp && !cambiaConto) { mod = ''; disegnaF(); return; }
+            const mie = confermati(rr);
+            const restaT = a.T - (transito(m, banca) ? ec : 0) + (nuovo === POS_TRANSITO ? Math.sign(ec) * impC : 0);
+            const svuota = mie.length > 0 && restaT === 0;
+            if (!dueTocchi(es, `Cambiano i saldi dei conti${svuota ? ` e si ${mie.length === 1 ? 'toglie la registrazione associata' : `tolgono ${mie.length} registrazioni associate`} a questa riga` : ''}: conferma`)) return;
+            salva('movimenti', { ...m, importo: imp, [lato]: nuovo, modificatoDa: chi, modificatoIl: ora }, chi, `${m.descrizione} ${euro(imp)}`);
+            if (svuota) salvaRiga(rr, { incassi: incassiDi(rr).filter(t => t[0] === '?').join(' ') }, 'tolte le registrazioni associate');
+            mod = ''; dopo();
+            return;
+          }
+          const cat = $('#eCat').value, des = $('#eDes').value.trim();
+          if (!cat) return eErr('Scegli la categoria.');
+          if (!des) return eErr('Scrivi una descrizione.');
+          const tN = m.tipo === 'E' ? tipoContributo(db, { categoria: cat }) : null, c0 = contributoDi(m);
+          const da = tN ? $('#eDa').value.trim() : '';
+          if (tN && !da) return eErr('Scrivi da chi arriva il contributo.');
+          const togliCtb = !!c0 && !tN;
+          if (cambiaImp || cat !== m.categoria) {
+            const testo = ['Cambia il bilancio', togliCtb ? (c0.ricevuta ? `si toglie il contributo con la ricevuta n. ${c0.ricevuta}` : 'si toglie il contributo') : '', c0 && tN && cambiaImp && c0.ricevuta ? `la ricevuta n. ${c0.ricevuta} ha il vecchio importo` : ''].filter(Boolean).join(', ') + ': conferma';
+            if (!dueTocchi(es, testo)) return;
+          }
+          let allegato = edoc.allegato;
+          if (m.tipo === 'U' && edoc.file) {
+            es.disabled = true; es.textContent = 'Carico il documento…'; eErr('');
+            try { allegato = await caricaDocumento(edoc.file, `${m.data} ${des}`); edoc.file = null; }
+            catch (er) { es.disabled = false; es.textContent = 'Salva'; return eErr('Documento non caricato: ' + er.message); }
+          }
+          const extra = m.tipo === 'U' ? { tipoDoc: edoc.tipo, documento: $('#eNum').value.trim() || (edoc.tipo || allegato ? numAuto(edoc.tipo, m.data) : ''), allegato } : {};
+          salva('movimenti', { ...m, categoria: cat, importo: imp, descrizione: des, ...extra, modificatoDa: chi, modificatoIl: ora }, chi, `${des} ${euro(imp)}`);
+          if (togliCtb) elimina('contributi', c0.id, chi, 'tolto: la categoria non è più un contributo');
+          else if (tN) {
+            const don = tN.id === 'donazione', rend = tN.id === 'cinque' || tN.id === 'pubblico';
+            const nuovoC = { ...(c0 || { id: 'ctb-' + m.id, movimento: m.id, ricevuta: '', ricevutaIl: '', rendicontatoIl: '', spese: '', inseritoDa: chi, inseritoIl: ora }), eliminato: false, da,
+              progetto: don ? '' : $('#eProg').value.trim(), scadenza: rend ? $('#eScad').value : don ? '' : (c0 ? c0.scadenza : ''), ...(don ? { rendicontatoIl: '', spese: '' } : {}), ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) };
+            if (!c0 || ['da', 'progetto', 'scadenza', 'rendicontatoIl', 'spese'].some(x => String(nuovoC[x] || '') !== String(c0[x] || ''))) salva('contributi', nuovoC, chi, `Contributo da ${da}`);
+          }
+          mod = ''; dopo();
+        };
+      }
+
+      const disegnaLisPal = () => {
+        const w = $('#lisPal');
+        if (!w) return;
+        listinoPal = (palestra.voci || LISTINO_PALESTRA_BASE).map((v, i) => ({ id: 'pal' + i, nome: v.nome, prezzo: v.prezzo, categoria: catPal[v.attivita] || '' }));
+        tutteVoci = [...listino, ...listinoPal];
+        w.innerHTML = `<span class="bk-lis-tit">Listino palestra <small class="muto">${palestra.voci ? 'letto dal gestionale della palestra' : ctx.modalita === 'google' && db.impostazioni.ponteId && !palestra.letto ? 'lettura in corso…' : 'prezzi di base'}</small></span><div class="sede-voci">${listinoPal.map(v => `<button type="button" class="chip" data-lis="${esc(v.id)}">${esc(v.nome)} <small>${euro(v.prezzo)}</small></button>`).join('')}</div>`;
+        box.querySelectorAll('[data-lis]').forEach(b => b.onclick = () => {
+          const v = tutteVoci.find(x => x.id === b.dataset.lis);
+          if (!v) return;
+          $('#pImp').value = v.prezzo ? cifra(v.prezzo) : cifra(resto);
+          if (v.categoria) $('#pCat').value = v.categoria;
+          $('#pDes').value = v.nome;
+          aggCtb();
+        });
+      };
       const contributo = () => verso === 'E' && $('#pCat') ? tipoContributo(db, { categoria: $('#pCat').value }) : null;
       const aggCtb = () => {
         const c = $('#pCtb');
@@ -581,13 +1403,14 @@ function apriRiga(ctx, id) {
         $('#pScadL').hidden = !rend;
         if (t && t.id === 'cinque' && !$('#pScad').value) $('#pScad').value = `${Number(r.data.slice(0, 4)) + 1}${r.data.slice(4)}`;
       };
+      disegnaLisPal();
       if ($('#pCat')) { $('#pCat').addEventListener('change', aggCtb); aggCtb(); }
       const aggNum = () => { const n = $('#pNum'); if (n) n.placeholder = doc.tipo || doc.file || doc.allegato ? `Se lo lasci vuoto: ${numAuto(doc.tipo, r.data)}` : 'Es. 123/2026'; };
       const disegnaAll = () => {
-        const a = $('#pAll');
-        if (!a) return;
+        const w = $('#pAll');
+        if (!w) return;
         const url = linkDocumento(doc.allegato);
-        a.innerHTML = doc.file ? `<span class="sp-file">📎 ${esc(doc.file.name)} <button type="button" class="link" id="pTogli">togli</button></span>`
+        w.innerHTML = doc.file ? `<span class="sp-file">📎 ${esc(doc.file.name)} <button type="button" class="link" id="pTogli">togli</button></span>`
           : doc.allegato ? `<span class="sp-file">📎 ${url ? `<a href="${esc(url)}" data-allegato="${esc(doc.allegato)}">Apri il documento</a>` : 'Documento allegato (simulazione)'} <button type="button" class="link" id="pTogli">togli</button></span>`
           : `<label class="b sp-scegli">Scegli foto o PDF<input type="file" id="pFile" accept="image/*,application/pdf" hidden></label>`;
         const t = $('#pTogli'); if (t) t.onclick = () => { doc.file = null; doc.allegato = ''; disegnaAll(); };
@@ -597,6 +1420,7 @@ function apriRiga(ctx, id) {
       disegnaAll();
       box.querySelectorAll('[data-doc]').forEach(b => b.onclick = () => {
         doc.tipo = doc.tipo === b.dataset.doc ? '' : b.dataset.doc;
+        doc.scelto = true;
         box.querySelectorAll('[data-doc]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.doc === doc.tipo)));
         aggNum();
       });
@@ -608,34 +1432,37 @@ function apriRiga(ctx, id) {
         const t = contributo(), da = t ? $('#pDa').value.trim() : '';
         if (t && !da) return err('Scrivi da chi arriva il contributo.');
         const descrizione = $('#pDes').value.trim(), extra = {};
+        const testo0 = pa.textContent;
         if (verso === 'U') {
           if (doc.file) {
             pa.disabled = true; pa.textContent = 'Carico il documento…'; err('');
             try { doc.allegato = await caricaDocumento(doc.file, `${r.data} ${descrizione || r.descrizione}`); doc.file = null; }
-            catch (er) { err('Documento non caricato: ' + er.message); pa.disabled = false; pa.textContent = 'Aggiungi'; return; }
+            catch (er) { err('Documento non caricato: ' + er.message); pa.disabled = false; pa.textContent = testo0; return; }
           }
           const numero = $('#pNum').value.trim();
           Object.assign(extra, { tipoDoc: doc.tipo, documento: numero || (doc.tipo || doc.allegato ? numAuto(doc.tipo, r.data) : ''), allegato: doc.allegato });
         }
-        const mov = movimentoBanca(db, r, prossimoN(db, r), { categoria: $('#pCat').value, importo: firma * imp, descrizione, ...extra });
-        collega(ctx, r, mov, true);
+        const rr = fresca();
+        const mov = movimentoBanca(db, rr, prossimoN(db, rr), { categoria: $('#pCat').value, importo: firma * imp, descrizione, ...extra });
+        collega(ctx, rr, mov, true);
         if (t) {
-          const chi = ctx.utente.nome, rend = t.id === 'cinque' || t.id === 'pubblico';
+          const rend = t.id === 'cinque' || t.id === 'pubblico';
           salva('contributi', { id: 'ctb-' + mov.id, movimento: mov.id, da, progetto: t.id === 'donazione' ? '' : $('#pProg').value.trim(), scadenza: rend ? $('#pScad').value : '',
             spese: '', ricevuta: '', ricevutaIl: '', rendicontatoIl: '', inseritoDa: chi, inseritoIl: new Date().toISOString(), eliminato: false }, chi, `Contributo da ${da}`);
         }
-        doc = { tipo: '', file: null, allegato: '' };
-        disegnaF();
+        dopo();
       };
       const ga = $('#gAgg');
       if (ga) ga.onclick = () => {
         const imp = leggi('#gImp');
         if (!imp) return err(`Scrivi un importo tra 0,01 e ${euro(resto)}.`);
-        collega(ctx, r, movimentoBanca(db, r, prossimoN(db, r), { conto: $('#gConto').value, importo: firma * imp }), true);
-        disegnaF();
+        const rr = fresca();
+        collega(ctx, rr, movimentoBanca(db, rr, prossimoN(db, rr), { conto: $('#gConto').value, importo: firma * imp }), true);
+        dopo();
       };
       const gc = $('#gConto');
       const aggPal = () => {
+        if (!gc || !gc.isConnected) return;
         const c = contoGiro(gc.value), s = testoCassa(gc.value), box2 = $('#gPal');
         box2.hidden = !c && !s;
         if (s && !c) box2.innerHTML = s;
@@ -646,36 +1473,33 @@ function apriRiga(ctx, id) {
       const ca = $('#cAgg');
       const somma = () => {
         const tot = caselle.filter(x => x.checked).reduce((t, x) => t + Math.abs(effettoSuBanca(perId[x.value], banca)), 0);
-        const ok = tot > 0 && tot <= resto + 0.005;
-        ca.disabled = !ok;
-        $('#cSomma').textContent = tot ? `Selezionati ${euro(tot)}${tot > resto + 0.005 ? ' · troppo' : ''}` : '';
+        ca.disabled = !(tot > 0 && tot <= resto + 0.005);
+        $('#cSommaD').textContent = tot ? `Selezionati ${euro(tot)}${tot > resto + 0.005 ? ' · troppo' : ''}` : '';
       };
       caselle.forEach(c => c.onchange = somma);
-      if (ca) somma();
-      if (ca) ca.onclick = () => {
-        let rr = r;
-        caselle.filter(x => x.checked).forEach(x => { rr = collega(ctx, rr, perId[x.value], false); });
-        disegnaF();
-      };
-      box.querySelectorAll('[data-togli]').forEach(b => b.onclick = () => {
-        const mid = b.dataset.togli, chi = ctx.utente.nome, m = perId[mid];
-        if (String(mid).startsWith('bnk-')) { elimina('movimenti', mid, chi, `${m.descrizione} ${euro(m.importo)} (tolto dalla riga dell'estratto)`); togliContributo(ctx, mid); }
-        salva('banca', { ...r, collegati: collegatiDi(r).filter(x => x !== mid).join(' '), modificatoDa: chi, modificatoIl: new Date().toISOString() }, chi, `Estratto ${dataIt(r.data)}: tolto ${m.descrizione}`);
-        disegnaF();
-      });
+      if (ca) {
+        somma();
+        ca.onclick = () => { let rr = fresca(); caselle.filter(x => x.checked).forEach(x => { rr = collega(ctx, rr, perId[x.value], false); }); dopo(); };
+      }
       const tr = $('#togliRiga');
       if (tr) tr.onclick = () => {
         if (tr.dataset.conferma !== '1') { tr.dataset.conferma = '1'; tr.textContent = 'Conferma: elimina la riga'; return; }
-        elimina('banca', r.id, ctx.utente.nome, `Estratto ${dataIt(r.data)} ${euro(r.importo)} ${r.descrizione.slice(0, 40)}`);
+        elimina('banca', r.id, chi, `Estratto ${dataIt(r.data)} ${euro(r.importo)} ${r.descrizione.slice(0, 40)}`);
         ctx.chiudiFinestra(); ctx.avviso('Riga dell\'estratto eliminata.');
       };
+      aggiornaPonte = () => {
+        disegnaLisPal();
+        aggPal();
+      };
+      fermo = performance.now() + 350;
+      base = fotoCampi();
     };
     const pid = String(db.impostazioni.ponteId || ''), chiave = ctx.modalita + '|' + pid, ora = Date.now();
     if (palestra.chiave !== chiave) palestra = { voci: null, letto: false, chiave, quando: 0 };
     if (incassiPal.chiave !== chiave) incassiPal = { righe: null, letto: false, chiave, quando: 0 };
     if (ctx.modalita !== 'google') { const p = ponteSimulazione(); incassiPal = { righe: p && p.righe.length ? p.righe : null, letto: true, chiave, quando: ora }; }
     disegnaF();
-    const ridisegnaSe = (prima, dopo) => { if (prima !== dopo && fin.open && box.isConnected) disegnaF(); };
+    const ridisegnaSe = (prima, dopo) => { if (!fin.open || !box.isConnected) return; if (prima !== dopo && !toccato) disegnaF(); else aggiornaPonte(); };
     if (ctx.modalita === 'google' && pid && ora - palestra.quando > DURATA) {
       const prima = JSON.stringify(palestra.voci);
       palestra.quando = ora;
@@ -690,8 +1514,9 @@ function apriRiga(ctx, id) {
       leggiPonteTutto(pid)
         .then(p => { if (incassiPal.chiave === chiave) incassiPal = { righe: p.transazioni && p.transazioni.length ? p.transazioni : p.serate, letto: true, chiave, quando: ora }; })
         .catch(() => { if (incassiPal.chiave === chiave) incassiPal = { ...incassiPal, letto: true, quando: 0 }; })
-        .then(() => { const dopo = JSON.stringify(incassiPal.righe); if (prima === dopo && fin.open && box.isConnected) disegnaPos(); else ridisegnaSe(prima, dopo); });
+        .then(() => ridisegnaSe(prima, JSON.stringify(incassiPal.righe)));
     }
-    fin.addEventListener('close', () => ctx.ridisegna(), { once: true });
+    fin.addEventListener('close', () => { ascolto.abort(); if (!via) ctx.ridisegna(); }, { once: true });
   });
 }
+

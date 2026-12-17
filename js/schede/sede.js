@@ -44,6 +44,18 @@ function seguiEsercizio({ db, anno }) {
   giorno = ora.startsWith(`${anno}-`) ? ora : sedeAttive(db).reduce((u, r) => r.data.startsWith(`${anno}-`) && r.data > u ? r.data : u, '') || `${anno}-01-01`;
 }
 
+export function apriRegistrazione(ctx, visita, data) {
+  const r = visita ? sedeAttive(ctx.db).find(x => x.visita === visita) : null;
+  if (!r && !data) return false;
+  seguiOggi();
+  annoVisto = ctx.anno;
+  giorno = r ? r.data : data;
+  trovata = r ? r.visita : '';
+  if (trovata) window.addEventListener('hashchange', () => setTimeout(() => { trovata = ''; }), { once: true });
+  ctx.vai('sede');
+  return true;
+}
+
 function lungo(d) {
   const x = new Date(d + 'T12:00');
   return `${GIORNI[x.getDay()]} ${x.getDate()} ${MESI_L[x.getMonth()]} ${x.getFullYear()}`;

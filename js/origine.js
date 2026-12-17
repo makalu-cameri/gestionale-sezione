@@ -15,10 +15,11 @@ export function origine(db, m) {
   if (!f && !riga) return null;
   const parti = [];
   if (f && f.pagina === 'spese') parti.push(`Rimborso di una spesa anticipata da un socio: data, importo e conto sono bloccati. Se è sbagliato, usa <b>Annulla rimborso</b> nella pagina Spese.`);
+  else if (f && f.pagina === 'banca' && riga) parti.push(`Creato dalla riga dell'estratto conto del ${dataIt(riga.data)}: si modifica o si toglie da quella riga, in <b>Banca</b>.`);
   else if (f) parti.push(f.tutto
     ? `Creato da <b>${f.nome}</b>: si modifica o si toglie solo lì.`
     : `Creato da <b>${f.nome}</b>: data, importo e conto si cambiano solo lì.`);
-  if (riga) parti.push(`Abbinato alla riga dell'estratto conto del ${dataIt(riga.data)}: per cambiare data, importo o conto, o per eliminarlo, prima togli l'abbinamento in <b>Banca</b>.`);
+  if (riga && !(f && f.pagina === 'banca')) parti.push(`Abbinato alla riga dell'estratto conto del ${dataIt(riga.data)}: per cambiare data, importo o conto, o per eliminarlo, prima togli l'abbinamento in <b>Banca</b>.`);
   return {
     pagina: f ? f.pagina : 'banca',
     nome: f ? f.nome : 'Banca',

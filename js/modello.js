@@ -379,6 +379,7 @@ export function improntaBanca(r) {
 
 export const contoBanca = db => (db.conti.find(c => c.tipo === 'banca') || {}).id || '';
 export const collegatiDi = r => String(r.collegati || '').split(/\s+/).filter(Boolean);
+export const incassiDi = r => String(r.incassi || '').split(/\s+/).filter(Boolean);
 
 export function effettoSuBanca(m, banca) {
   if (m.eliminato) return 0;
