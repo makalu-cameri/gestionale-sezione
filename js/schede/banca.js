@@ -231,7 +231,7 @@ function indice(db) {
   for (const r of vive) if (accreditoPos(r)) metti(perDp, dataPos(r), r);
   const stati = new Map(), statiG = new Map(), pos = new Map();
   let liberi = null, archivio = null;
-  const ix = { db, banca, perId, collegati, gruppi, tutti, usati, proposti, visite, voci, perData, perDiff, perCognome, transitoC: db.conti.some(c => c.id === POS_TRANSITO) };
+  const ix = { db, banca, perId, collegati, gruppi, tutti, usati, proposti, visite, voci, perData, perDiff, perCognome, transitoC: db.conti.some(c => c.id === POS_TRANSITO), divise: new Map() };
   ix.st = r => {
     let s = stati.get(r);
     if (!s) {
@@ -571,7 +571,83 @@ function propostaSalvata(ix, r) {
   const T = righe.reduce((t, x) => t + ix.st(x).T, 0);
   const giri = giriPer(ix, righe, c.S, c.D, spesi);
   const B = T + giri.reduce((t, x) => t + x.c, 0);
-  return { tipo: 'salvata', righe, chiavi, nuove: valide.map(k => voceDi(ix, k, met)), voci: c.voci, giri, B, S: c.S, D: c.D, scarto: B - c.S - c.D, resta: restaDi(ix, righe, giri, spesi) };
+  return { tipo: 'salvata', righe, chiavi, nuove: valide.map(k => voceDi(ix, k, met)), voci: c.voci, giri, B, S: c.S, D: c.D, scarto: B - c.S - c.D, resta: restaDi(ix, righe, giri, spesi), prese, spesi };
+}
+
+const confronta = (x, y) => { for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i]; return x.length - y.length; };
+
+function cercaDivisione(unita, voci) {
+  const n = unita.length, tot = voci.reduce((t, x) => t + x.c, 0), somma = unita.reduce((t, u) => t + u.need, 0);
+  let passi = 0;
+  for (const resto of tot === somma ? [n - 1] : [...unita.keys()].reverse()) {
+    const esatte = [...unita.keys()].filter(i => i !== resto), sol = [];
+    const livello = (h, liberi, scelta) => {
+      if (h === esatte.length) { const x = scelta.slice(); x[resto] = liberi; sol.push(x); return; }
+      const u = esatte[h], need = unita[u].need, L = liberi.length, piu = Array(L + 1).fill(0), meno = Array(L + 1).fill(0), preso = [];
+      for (let j = L - 1; j >= 0; j--) { piu[j] = piu[j + 1] + Math.max(0, liberi[j].c); meno[j] = meno[j + 1] + Math.min(0, liberi[j].c); }
+      const passo = (j, t) => {
+        if (++passi > 50000 || sol.length >= 300 || t + piu[j] < need || t + meno[j] > need) return;
+        if (j === L) { scelta[u] = preso.slice(); livello(h + 1, liberi.filter(x => !preso.includes(x)), scelta); return; }
+        preso.push(liberi[j]); passo(j + 1, t + liberi[j].c); preso.pop();
+        passo(j + 1, t);
+      };
+      passo(0, 0);
+    };
+    livello(0, voci, Array(n).fill(null));
+    if (passi > 50000) return null;
+    if (!sol.length) continue;
+    sol.sort((x, y) => confronta(x.map(l => l.length), y.map(l => l.length)) || x.reduce((c, l, u) => c || confronta(l.map(v => v.i), y[u].map(v => v.i)), 0));
+    return { resto, parti: sol[0].map(l => l.map(v => v.k)), scelte: sol.length > 1 };
+  }
+  return null;
+}
+
+function divisione(ix, p) {
+  if (!p || (p.tipo !== 'salvata' && p.tipo !== 'pos') || p.righe.length < 2 || !p.righe.every(accreditoPos)) return null;
+  const chiave = `${p.tipo}|${p.righe.map(x => x.id).join(',')}|${p.chiavi.join(',')}`;
+  if (ix.divise.has(chiave)) return ix.divise.get(chiave);
+  let esito = null;
+  const gg = [...new Set(p.righe.map(x => ix.gruppi.di(x)))];
+  if (gg.length > 1) {
+    const giro = x => (p.giri.find(g => g.r === x) || { c: 0 }).c;
+    const fisse = new Set(gg.flatMap(g => g.chiavi));
+    const unita = gg.map(g => {
+      const righe = g.righe.filter(x => p.righe.includes(x)), f = ix.conti(g.chiavi, 'POS'), target = righe.reduce((t, x) => t + ix.st(x).T + giro(x), 0);
+      return { g, righe, target, need: target - f.S - f.D, prima: righe.map(x => `${x.data}|${x.id}`).sort()[0] };
+    }).sort((u, w) => u.target - w.target || (u.prima < w.prima ? -1 : u.prima > w.prima ? 1 : 0));
+    const ordine = ix.ordine || (ix.ordine = new Map(ix.voci.map((x, i) => [x.k, i])));
+    const voci = p.chiavi.filter(k => !fisse.has(k)).map(k => voceDi(ix, k, 'POS')).filter(v => v && !v.morta && v.tipo !== 'banca')
+      .sort((x, y) => (ordine.has(x.k) ? ordine.get(x.k) : 1e9) - (ordine.has(y.k) ? ordine.get(y.k) : 1e9) || (x.k < y.k ? -1 : x.k > y.k ? 1 : 0));
+    const piene = voci.filter(v => v.c).map((v, i) => ({ k: v.k, c: v.c, i })), vuote = voci.filter(v => !v.c).map(v => v.k);
+    const d = ricorda(`d|${unita.map(u => `${u.righe.map(x => x.id).join('+')}:${u.target}:${u.need}`).join(',')}|${piene.map(v => `${v.k}:${v.c}`).join(',')}`, () => cercaDivisione(unita, piene));
+    if (d) {
+      esito = new Map();
+      const perK = new Map([...(p.voci || []), ...(p.nuove || [])].map(v => [v.k, v]));
+      const voce = k => perK.get(k) || voceDi(ix, k, 'POS');
+      const mie = unita.map((u, i) => [...d.parti[i], ...(i === d.resto ? vuote : [])]);
+      const regs = l => l.filter(k => voce(k).tipo !== 'diff').length;
+      unita.forEach((u, i) => {
+        const prese = (p.prese || []).filter(x => u.righe.includes(x.r));
+        const nuove = [...mie[i], ...prese.map(x => x.k)];
+        if (!nuove.length) { esito.set(u.g, null); return; }
+        const chiavi = [...u.g.chiavi, ...nuove];
+        const vv = chiavi.map(voce).filter(v => v && v.tipo !== 'banca');
+        let S = 0, D = 0;
+        for (const v of vv) if (!v.morta) { if (v.tipo === 'diff') D += v.c; else S += v.c; }
+        const giri = p.giri.filter(x => u.righe.includes(x.r));
+        const parte = { tipo: p.tipo, dp: p.dp, righe: u.righe, chiavi, voci: vv, giri, B: u.target, S, D, scarto: u.target - S - D, divisa: unita.some((w, j) => j !== i && mie[j].length) ? { n: unita.length, altre: unita.filter((w, j) => j !== i).map(w => ({ c: w.target, n: regs(mie[unita.indexOf(w)]) })), scelte: d.scelte } : null };
+        if (p.tipo === 'salvata') Object.assign(parte, { nuove: nuove.map(voce), prese, spesi: p.spesi, resta: restaDi(ix, u.righe, giri, p.spesi) });
+        esito.set(u.g, parte);
+      });
+    }
+  }
+  ix.divise.set(chiave, esito);
+  return esito;
+}
+
+function parteDi(ix, p, r) {
+  const d = divisione(ix, p);
+  return d ? d.get(ix.gruppi.di(r)) || null : p;
 }
 
 function analizza(ix, r) {
@@ -587,9 +663,10 @@ function analizza(ix, r) {
   const a = { r, st, giri, diretti, T, R, met, metodo, g, gs, inGruppo, voci, totale, libero, usaReg, atteso: cent(r.importo), cognome: false, prop: null, scarto: gs ? gs.scarto : 0, piu: inGruppo && g.righe.length > 1 };
   a.associati = totale + (gs && !a.piu ? gs.S + gs.D : 0);
   a.prop = propostaSalvata(ix, r);
+  if (a.prop) a.prop = parteDi(ix, a.prop, r);
   if (!a.prop && inGruppo && ix.transitoC && r.importo > 0 && R > 0 && gs.scarto === -R) a.prop = { tipo: 'passaggio', righe: [r], giri: [{ r, c: R }] };
   if (!a.prop && !st.fatto) a.prop = propostaGia(ix, r, R);
-  if (!a.prop && accreditoPos(r)) { const p = ix.posDi(dataPos(r)); if (p && p.righe.includes(r)) a.prop = p; }
+  if (!a.prop && accreditoPos(r)) { const p = ix.posDi(dataPos(r)); if (p && p.righe.includes(r)) a.prop = parteDi(ix, p, r); }
   if (!a.prop && !inGruppo && usaReg && r.importo > 0 && libero > 0 && !accreditoPos(r)) {
     if (met === 'Bonifico') { const sim = similiDi(ix, r); a.cognome = sim.length > 0; if (sim.length) a.prop = propostaNome(ix, r, libero, sim); }
   }
@@ -629,12 +706,17 @@ function nomeDiretto(db, m, banca) {
   return (db.categorie.find(c => c.id === m.categoria) || {}).nome || 'Senza categoria';
 }
 
+const notaDivisa = d => {
+  const n = d.altre.reduce((t, x) => t + x.n, 0), dove = d.altre.length === 1 ? `sulla riga da ${soldiC(d.altre[0].c)}` : `sulle righe da ${elencoNomi(d.altre.map(x => soldiC(x.c)))}`;
+  return [`${n > 1 ? `Le altre ${n} sono ${dove}` : n === 1 ? `L'altra è ${dove}` : `Nessuna registrazione ${dove}`}.`, d.scelte ? 'Più scelte possibili: «Scelgo io».' : ''].filter(Boolean);
+};
+
 const scartoTesto = c => c < 0 ? `in banca ${soldiC(-c)} in meno` : `in banca ${soldiC(c)} in più degli incassi registrati`;
 
 function parolePropostaDi(ix, a) {
   const { db, banca } = ix, p = a.prop;
   if (!p) return '';
-  if (p.tipo === 'pos') return `incassi POS del ${giornoCorto(p.dp, a.r.data)}${p.scarto ? ' · ' + scartoTesto(p.scarto) : ''}`;
+  if (p.tipo === 'pos') { const nomi = p.divisa ? elencoNomi(p.voci.filter(v => v.tipo !== 'diff' && !v.morta && !v.zero).map(titoloVoce)) : ''; return `incassi POS del ${giornoCorto(p.dp, a.r.data)}${nomi ? ' · ' + nomi : ''}${p.scarto ? ' · ' + scartoTesto(p.scarto) : ''}`; }
   const su = p.resta ? ` · ${soldiC(p.S + p.D)} su ${soldiC(p.B + p.resta)}` : '';
   if (p.tipo === 'nome') return elencoNomi(p.voci.map(titoloVoce)) + (p.righe.length > 1 ? ` · ${p.righe.length} bonifici insieme` : '') + (su || (p.scarto ? ' · ' + scartoTesto(p.scarto) : p.voci.length === 1 && p.righe.length === 1 ? ' · ' + vociVisita(p.voci[0], 'Bonifico').join(', ') : ''));
   if (p.tipo === 'salvata') return elencoNomi(p.nuove.map(titoloVoce)) + su;
@@ -893,7 +975,7 @@ function scriviProposta(ctx, ix, p) {
   const fresca = id => db.banca.find(x => x.id === id);
   const nuovi = new Map(), spesi = new Map();
   const aggiungi = (id, mid, c) => { nuovi.set(id, [...(nuovi.get(id) || []), mid]); spesi.set(id, (spesi.get(id) || 0) + c); };
-  const prese = p.tipo === 'salvata' ? prendiBanca(ix, p.righe).prese : [];
+  const prese = p.prese || [];
   const presa = new Set(prese.map(x => x.r.id + '|' + x.k)), kPrese = new Set(prese.map(x => x.k));
   for (const { r, m, c } of prese) aggiungi(r.id, m.id, c);
   for (const { r, c } of p.giri) {
@@ -1063,12 +1145,13 @@ function apriRiga(ctx, idRiga) {
         if (!mostraProp) return '';
         const bott = conferma => `<div class="riga-bottoni bk-prop-b"><button type="button" class="b b-pri" id="${conferma}">Conferma</button><button type="button" class="b" id="pScelgo">Scelgo io</button>${p.tipo === 'salvata' ? '<button type="button" class="link rosso" id="pTogliProp">Togli</button>' : ''}</div>`;
         if (p.tipo === 'come') return `<div class="bk-prop"><small>Proposta: come il ${giornoCorto(p.riga.data, r.data)} · ${esc(nomeDiretto(db, p.m, banca))}</small><div class="bk-prop-modulo">${moduloVoce()}</div>${bott('pAgg')}</div>`;
-        let titolo = '', righe = [], sotto = '';
+        let titolo = '', righe = [], sotto = '', testa = '';
         if (p.voci) {
           titolo = p.tipo === 'pos' ? `Proposta: incassi POS del ${giornoCorto(p.dp, r.data)}` : p.tipo === 'nome' ? (p.righe.length > 1 ? 'Proposta: stesso nome, bonifici insieme' : p.scarto || p.resta ? 'Proposta: stesso nome' : 'Proposta: stesso nome e stesso importo') : 'Proposta da confermare';
           righe = (p.tipo === 'salvata' ? p.nuove : p.voci).filter(v => !v.zero).map(liProp);
           if ((p.tipo !== 'nome' && (p.S || p.D || p.B || p.scarto || p.resta)) || p.scarto || p.resta || p.righe.length > 1) sotto += `<p class="bk-conti ${p.scarto || p.resta ? 'no' : 'ok'}">${conti_(p.S, p.D, p.B, p.scarto, p.resta)}</p>`;
-          if (p.righe.length > 1) sotto += `<p class="bk-arrivi">Vale per ${p.righe.length} righe: ${arrivi(p.righe, p.giri)}</p>`;
+          if (p.divisa) testa += `<p class="bk-arrivi">${notaDivisa(p.divisa).map(esc).join('<br>')}</p>`;
+          if (p.righe.length > 1) { const v = `<p class="bk-arrivi">Vale per ${p.righe.length} righe: ${arrivi(p.righe, p.giri)}</p>`; if (p.righe.every(accreditoPos)) testa += v; else sotto += v; }
         } else if (p.tipo === 'gia') {
           titolo = p.mov.length === 1 ? 'Già registrato, stesso importo' : 'Già registrati, stesso importo';
           righe = p.mov.map(m => liSemplice(m.descrizione, `${descMov(m)} · ${dataIt(m.data)}`, cent(effettoSuBanca(m, banca))));
@@ -1082,7 +1165,7 @@ function apriRiga(ctx, idRiga) {
           titolo = 'Proposta dalle regole';
           righe = [liSemplice(p.g.conto ? `Da ${nomeConto[p.g.conto] || ''}` : nomeCat[p.g.categoria] || '', r.descrizione, a.atteso)];
         }
-        return `<div class="bk-prop"><small>${titolo}</small><ul class="bk-ass">${righe.join('')}</ul>${sotto}${bott('pConferma')}</div>`;
+        return `<div class="bk-prop"><small>${titolo}</small>${testa}<ul class="bk-ass">${righe.join('')}</ul>${sotto}${bott('pConferma')}</div>`;
       };
 
       const righeGiro = a.giri.map(m => { const e = cent(effettoSuBanca(m, banca)); return `<div class="bk-giro"><span>${e >= 0 ? `Passaggio in banca: <b class="num">${euro(e / 100)}</b> da ${esc(nomeT)}` : `Passaggio dalla banca: <b class="num">${euro(-e / 100)}</b> verso ${esc(nomeT)}`}</span>${az(fonteDi(m) || mod === m.id ? '' : bMod(m.id), bTogli('d:' + m.id))}</div>${mod === m.id ? editorHtml(m) : ''}`; }).join('');
@@ -1097,9 +1180,10 @@ function apriRiga(ctx, idRiga) {
 
       const libere = () => {
         if (!a.usaReg) return [];
-        const vic = new Set(vicineDi(ix, r, Math.max(a.libero, 1), a.met).map(x => x.k)), desc = piatto(r.descrizione), rif = dp && accreditoPos(r) ? dp : r.data, nel = new Set(a.g.chiavi);
+        const vic = new Set(vicineDi(ix, r, Math.max(a.libero, 1), a.met).map(x => x.k)), desc = piatto(r.descrizione), serata = dp && accreditoPos(r), rif = serata ? dp : r.data, nel = new Set(a.g.chiavi);
+        const diSerata = x => !!serata && (x.data === rif || (x.tipo === 'diff' && (ix.perDiff.get(rif) || []).includes(x)));
         return ix.voci.filter(x => !nel.has(x.k) && !ix.usati.has(x.k) && importoDi(x, metodo) !== 0)
-          .map(x => ({ x, c: importoDi(x, metodo), p: (trovaCognome(x, desc) ? 0 : 8e6) + (vic.has(x.k) ? 0 : 4e6) + (ix.proposti.has(x.k) && ix.proposti.get(x.k) !== r ? 2e6 : 0) + Math.min(1e6, Math.abs(giorni(x.data, rif))) }))
+          .map(x => { const qui = diSerata(x); return { x, c: importoDi(x, metodo), p: (qui ? 0 : 16e6) + (trovaCognome(x, desc) ? 0 : 8e6) + (vic.has(x.k) ? 0 : 4e6) + (!qui && ix.proposti.has(x.k) && ix.proposti.get(x.k) !== r ? 2e6 : 0) + Math.min(1e6, Math.abs(giorni(x.data, rif))) }; })
           .sort((u, w) => u.p - w.p || Math.abs(u.c - a.libero) - Math.abs(w.c - a.libero));
       };
       const tutteLibere = area === 'associa' && modo === 'reg' ? libere() : [];
@@ -1211,7 +1295,9 @@ function apriRiga(ctx, idRiga) {
       const pt = $('#pTogliProp');
       if (pt) pt.onclick = () => {
         const ora = new Date().toISOString();
-        salvaMolti('banca', p.righe.map(x => { const rr = db.banca.find(y => y.id === x.id); return { ...rr, incassi: confermati(rr).join(' '), modificatoDa: chi, modificatoIl: ora }; }), chi, 'Estratto: proposta tolta');
+        const ids = new Set(p.righe.map(x => x.id)), via = new Set(p.divisa ? p.nuove.map(v => v.k) : []);
+        const altre = db.banca.filter(x => !x.eliminato && !ids.has(x.id) && proposti_(x).some(k => via.has(k))).map(x => ({ ...x, incassi: incassiDi(x).filter(t => !(t[0] === '?' && via.has(t.slice(1)))).join(' '), modificatoDa: chi, modificatoIl: ora }));
+        salvaMolti('banca', [...p.righe.map(x => { const rr = db.banca.find(y => y.id === x.id); return { ...rr, incassi: confermati(rr).join(' '), modificatoDa: chi, modificatoIl: ora }; }), ...altre], chi, 'Estratto: proposta tolta');
         dopo();
       };
 
