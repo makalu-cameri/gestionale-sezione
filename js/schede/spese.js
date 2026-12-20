@@ -24,7 +24,13 @@ export default {
   titolo: 'Spese',
   disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
-    if (ctx.filtro) { senzaDoc = !!ctx.filtro.senzaDoc; q = ''; ctx.filtro = null; }
+    let daAprire = null, sparito = false;
+    if (ctx.filtro) {
+      const trovato = ctx.filtro.apri ? db.movimenti.find(m => m.id === ctx.filtro.apri && !m.eliminato) || null : null;
+      daAprire = trovato && trovato.tipo === 'U' ? trovato : null;
+      sparito = !!ctx.filtro.apri && !trovato;
+      senzaDoc = !!ctx.filtro.senzaDoc; q = ''; ctx.filtro = null;
+    }
     azioni.innerHTML = '<button class="b b-pri" id="spNuova" type="button">+ Nuova spesa</button>';
     azioni.querySelector('#spNuova').onclick = () => apri(ctx, null, null);
 
@@ -87,6 +93,7 @@ export default {
     el.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => apri(ctx, db.movimenti.find(m => m.id === b.dataset.mov), null));
     el.querySelectorAll('[data-anticipo]').forEach(b => b.onclick = () => apri(ctx, null, db.anticipi.find(a => a.id === b.dataset.anticipo)));
     el.querySelectorAll('[data-rimborsa]').forEach(b => b.onclick = () => rimborsa(ctx, perSocio[b.dataset.rimborsa], b.dataset.rimborsa));
+    if (daAprire) apri(ctx, daAprire, null); else if (sparito) ctx.avviso('Questo movimento non c\'è più.');
   }
 };
 

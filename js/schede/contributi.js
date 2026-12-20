@@ -47,6 +47,8 @@ export default {
   titolo: 'Contributi e donazioni',
   disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
+    let daAprire = '';
+    if (ctx.filtro) { daAprire = ctx.filtro.apri || ''; ctx.filtro = null; }
     azioni.innerHTML = '<button class="b b-pri" id="ctNuovo" type="button">+ Nuovo contributo</button>';
     azioni.querySelector('#ctNuovo').onclick = () => apri(ctx, null);
 
@@ -122,6 +124,7 @@ export default {
         ${righe.map(x => `<tr><td>${esc(x.c && x.c.da ? x.c.da : x.m.descrizione)}</td><td class="n">${euro(x.m.importo)}</td><td>${dataIt(x.m.data)}</td><td>${esc(x.c && x.c.progetto ? x.c.progetto : x.m.descrizione)}</td></tr>`).join('')}
         <tr class="tot"><td>Totale</td><td class="n">${euro(pubblici)}</td><td></td><td></td></tr></table>`);
     };
+    if (daAprire) { const x = tutte.find(y => y.m.id === daAprire); if (x) apri(ctx, x.m); else ctx.avviso('Questo movimento non c\'è più.'); }
   }
 };
 
