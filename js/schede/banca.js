@@ -164,6 +164,7 @@ const PAROLE_BANCA = new Set(['bon', 'da', 'vs', 'favore', 'bonif', 'del', 'di',
 const GENERICHE = new Set(['vostra', 'vostro', 'disposizione', 'disp', 'favore', 'bonif', 'bonifico', 'bon', 'addebito', 'accredito', 'pagamento', 'pag', 'carte', 'credit', 'credito', 'sdd', 'rif', 'fatt', 'fattura', 'srl', 'spa', 'snc', 'sas', 'per', 'del', 'della', 'dei', 'delle', 'dal', 'alla', 'inc', 'pos', 'causale', 'ordinante', 'sepa', 'core', 'commissioni', 'comm', 'canone']);
 const paroleDi = t => new Set(piatto(t).trim().split(' ').filter(w => w.length >= 3 && !/\d/.test(w) && !GENERICHE.has(w)));
 const spostaGiorno = (d, n) => { const x = new Date(d + 'T12:00:00Z'); if (isNaN(x)) return ''; x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const giornoSett = (d, grande) => { const x = new Date(d + 'T12:00:00Z'); if (isNaN(x)) return ''; const g = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'][x.getUTCDay()]; return grande ? g[0].toUpperCase() + g.slice(1) : g; };
 const giornoCorto = (d, rif) => String(d).slice(0, 4) === String(rif).slice(0, 4) ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : dataIt(d);
 const soldiC = c => `${c < 0 ? '−' : ''}${euro(Math.abs(c) / 100)}`;
 const cifra = n => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace('.', ',');
@@ -1710,6 +1711,8 @@ function apriRiga(ctx, idRiga) {
         barre.push(tot(ok ? 'ok' : nessuna ? 'neutro' : '', `Associati <b class="num">${soldiC(sgn * X)}</b> su ${euro(Math.abs(a.atteso) / 100)}${a.inGruppo && !a.piu && a.scarto < 0 ? ` · ${scartoTesto(a.scarto)}` : !ok && X && Math.abs(a.atteso) > Math.abs(X) ? ` · restano ${soldiC(Math.abs(a.atteso) - Math.abs(X))} da associare` : ''}`, a.giri.length > 0));
       }
 
+      const daQuando = accreditoPos(r) && dp ? dp : r.data, margine = accreditoPos(r) && dp ? 10 : 45, dalG = spostaGiorno(daQuando, -margine), alG = spostaGiorno(daQuando, margine), annoR = String(r.data).slice(0, 4);
+      const vicina = d => d >= dalG && d <= alG;
       const libere = () => {
         if (!a.usaReg) return [];
         const vic = new Set(vicineDi(ix, r, Math.max(a.libero, 1), a.met).map(x => x.k)), desc = piatto(r.descrizione), serata = dp && accreditoPos(r), rif = serata ? dp : r.data, nel = new Set(a.g.chiavi);
@@ -1730,8 +1733,10 @@ function apriRiga(ctx, idRiga) {
           .map(x => {
             const gia = x.suBanca ? legata.get(String(x.m.id)) || null : ix.usati.has(x.k) ? ix.usati.get(x.k).righe : null;
             if (gia && gia.includes(r)) return null;
+            const sua = nostre.has(x.k) || (p && p.mov && p.mov.includes(x.m)), lontana = !sua && !vicina(x.data);
+            if (lontana && String(x.data).slice(0, 4) !== annoR) return null;
             const pr = gia ? null : proposta.get(x.k) || null, s = diSerata(x), stato = gia ? 3e6 : pr ? 2e6 : 0, gg = Math.min(1e6, Math.abs(giorni(x.data, rif)));
-            return { x, c: vale(x), spunta: !gia, dove: gia ? ['gia', gia] : pr ? ['prop', pr] : null, p: s ? stato : x.tipo === 'banca' && x.c === a.libero ? 4e6 + stato + gg : trovaCognome(x, desc) ? 8e6 + stato + gg : 16e6 + (gia ? 64e6 : 0) + (vic.has(x.k) || x.tipo === 'banca' ? 0 : 4e6) + (pr ? 2e6 : 0) + gg };
+            return { x, lontana, c: vale(x), spunta: !gia, dove: gia ? ['gia', gia] : pr ? ['prop', pr] : null, p: s ? stato : x.tipo === 'banca' && x.c === a.libero ? 4e6 + stato + gg : trovaCognome(x, desc) ? 8e6 + stato + gg : 16e6 + (gia ? 64e6 : 0) + (vic.has(x.k) || x.tipo === 'banca' ? 0 : 4e6) + (pr ? 2e6 : 0) + gg };
           })
           .filter(Boolean)
           .sort((u, w) => u.p - w.p || Math.abs(u.c - a.libero) - Math.abs(w.c - a.libero));
@@ -1751,19 +1756,19 @@ function apriRiga(ctx, idRiga) {
       const clsSomma = () => !spunte.size || !(a.libero > 0) ? 'muto' : sommaScelte() === a.libero ? 'bk-somma ok' : 'bk-somma';
       const elencoScegli = () => {
         const n = piatto(cerca).trim(), crudo = cerca.trim().replace('.', ',');
-        const trova = y => !cerca.trim() || (n && y.x.cerca.includes(` ${n}`)) || (crudo && `${cifra(Math.abs(y.c) / 100)} ${(Math.abs(y.c) / 100).toFixed(2).replace('.', ',')}`.includes(crudo));
+        const trova = y => (!cerca.trim() && !y.lontana) || (n && y.x.cerca.includes(` ${n}`)) || (crudo && `${cifra(Math.abs(y.c) / 100)} ${(Math.abs(y.c) / 100).toFixed(2).replace('.', ',')}`.includes(crudo));
         const scelte_ = tutteLibere.filter(y => y.spunta && spunte.has(y.x.k));
         const altre = tutteLibere.filter(y => !scelte_.includes(y) && trova(y));
         const mostra = [...scelte_, ...altre.slice(0, 40)];
-        return `${mostra.length ? `<ul class="elenco bk-reg">${mostra.map(y => `<li><label>${y.spunta ? `<input type="checkbox" value="${esc(y.x.k)}"${spunte.has(y.x.k) ? ' checked' : ''}> ` : ''}<span><b>${esc(titoloVoce(y.x))}</b><small>${esc([sottoVoce(y.x, r.data, metodo), (mieP && mieP.has(y.x.k)) || y.x.pezzo ? y.x.nota : ''].filter(Boolean).join(' · '))}</small>${segnale(y)}</span></label><b class="num">${soldiC(y.c)}</b></li>`).join('')}</ul>` : `<p class="bk-nota">${cerca.trim() ? 'Nessuna registrazione trovata.' : 'Non ci sono registrazioni da associare.'}</p>`}
-          ${altre.length > 40 ? `<small class="muto">Altre ${altre.length - 40}: cerca per nome o importo.</small>` : ''}`;
+        return `${mostra.length ? `<ul class="elenco bk-reg">${mostra.map(y => `<li><label>${y.spunta ? `<input type="checkbox" value="${esc(y.x.k)}"${spunte.has(y.x.k) ? ' checked' : ''}> ` : ''}<span><b>${esc(titoloVoce(y.x))}</b><small>${esc([sottoVoce(y.x, r.data, metodo), (mieP && mieP.has(y.x.k)) || y.x.pezzo ? y.x.nota : ''].filter(Boolean).join(' · '))}</small>${segnale(y)}</span></label><b class="num">${soldiC(y.c)}</b></li>`).join('')}</ul>` : `<p class="bk-nota">${cerca.trim() ? 'Nessuna registrazione trovata.' : 'Nessuna entrata in questi giorni.'}</p>`}
+          ${altre.length > 40 ? `<small class="muto">Altre ${altre.length - 40}: cerca per nome o importo.</small>` : ''}${cerca.trim() ? '' : `<small class="muto">Dal ${giornoCorto(dalG, r.data)} al ${giornoCorto(alG, r.data)}. Per le altre del ${annoR}: cerca nome o importo.</small>`}`;
       };
-      const scegliHtml = () => tutteLibere.length || spunte.size ? `<div class="bk-scegli">
+      const scegliHtml = () => `<div class="bk-scegli">
           <p class="bk-spiega">${metodo === 'POS' ? 'Chi ha pagato con il POS' : metodo === 'Bonifico' ? 'Chi ha pagato con bonifico' : 'Chi ha pagato con POS o bonifico'}: spunta e associo.</p>
           <input type="search" id="cCerca" placeholder="Cerca nome o importo" value="${esc(cerca)}" aria-label="Cerca tra le registrazioni">
           <div id="cElenco">${elencoScegli()}</div>
           <div class="riga-bottoni bk-fermo"><span class="${clsSomma()}" id="cSomma">${testoSomma()}</span><button type="button" class="b b-pri" id="cAssocia"${spunte.size ? '' : ' disabled'}>Associa</button></div>
-        </div>` : '<p class="bk-nota">Non ci sono registrazioni da associare.</p>';
+        </div>`;
 
       const SPIEGA = {
         voce: verso === 'E' ? 'Soldi nuovi: quota, gita, donazione… Se sono più cose, aggiungile una alla volta.' : 'Una spesa nuova: scegli la categoria e allega il documento.',
@@ -1810,7 +1815,7 @@ function apriRiga(ctx, idRiga) {
       box.innerHTML = `
         <h2>Riga dell'estratto</h2>
         <div class="bk-testa">
-          <div><span class="muto">${dataIt(r.data)} · causale ${esc(r.causale || '–')}</span><b>${esc(r.descrizione)}</b></div>
+          <div><span class="muto">${giornoSett(r.data, true)} ${dataIt(r.data)}${accreditoPos(r) && dp ? ` · POS di ${giornoSett(dp)} ${giornoCorto(dp, r.data)}` : ''} · causale ${esc(r.causale || '–')}</span><b>${esc(r.descrizione)}</b></div>
           <span class="num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
         </div>
         <h3 class="bk-sez">Movimenti associati</h3>
