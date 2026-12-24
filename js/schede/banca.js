@@ -1,10 +1,10 @@
-import { salva, salvaMolti, salvaImpostazioni, elimina, leggiListinoPonte, leggiPonteTutto, caricaDocumento, linkDocumento, ponteSimulazione } from '../dati.js';
+import { salva, salvaMolti, salvaImpostazioni, elimina, leggiPonteTutto, caricaDocumento, linkDocumento, ponteSimulazione } from '../dati.js';
 import {
-  euro, esc, dataIt, oggi, sedeAttive, nuovoId, leggiImporto, MESI, listinoSede, vociSedeTutte, gratis, annoTessera,
+  euro, esc, dataIt, oggi, sedeAttive, nuovoId, leggiImporto, MESI, listinoSede, vociSedeTutte, gratis, annoTessera, vociDavanti, GRUPPI_SEDE, gruppoSede, CONSEGNA, consegnaDi,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, incassiDi, effettoSuBanca, statoBanca, regolaPer, regoleBanca, movimentoBanca, dataPos, POS_TRANSITO,
-  LISTINO_PALESTRA_BASE, categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto
+  categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto
 } from '../modello.js';
-import { apriRegistrazione } from './sede.js';
+import { apriRegistrazione, registraVisita } from './sede.js';
 import { origine } from '../origine.js';
 
 let f = { stato: '', mese: '', q: '' };
@@ -12,7 +12,6 @@ const scelte = new Set();
 let ritorno = null;
 let ultima = null;
 window.addEventListener('hashchange', () => { ultima = null; });
-let palestra = { voci: null, letto: false, chiave: '', quando: 0 };
 let incassiPal = { righe: null, letto: false, chiave: '', quando: 0 };
 const DURATA = 5 * 60e3;
 const CESTINO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M10 4.5h4M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6"/></svg>';
@@ -976,6 +975,10 @@ function analizza(ix, r, base) {
   const conNota = l => l && l.map(v => v && v.parziale && v.pieno && !v.nota ? { ...v, nota: notaPezzo(ix, v, r) } : v);
   if (a.prop && a.prop.voci) a.prop = { ...a.prop, voci: conNota(a.prop.voci), ...(a.prop.nuove ? { nuove: conNota(a.prop.nuove) } : {}) };
   a.voci = conNota(a.voci);
+  if (a.prop && a.prop.tipo === 'come' && r.importo > 0 && usaReg) {
+    const sue = new Set([...vociSedeTutte(db).map(v => v.categoria), ...Object.values(categoriePalestra(db)), 'pal_soci', 'pal_terzi'].filter(Boolean));
+    if ([a.prop.m, ...(a.prop.scelte || []).map(x => x.m)].some(m => sue.has(m.categoria))) { a.chi = true; a.prop = null; }
+  }
   a.stato = a.prop ? 'proposta' : !st.fatto ? (st.mov.length ? 'resto' : 'da') : inGruppo ? (gs.scarto === 0 ? 'ok' : 'diff') : T && !accreditoPos(r) && (a.cognome || esisteVicina(ix, r, T, met)) ? 'scegliere' : 'ok';
   return a;
 }
@@ -1440,6 +1443,8 @@ function apriRiga(ctx, idRiga) {
   const idRidai = new Set(), spunte = new Set(), spunteMov = new Set(), tolte = new Map();
   const escluse = () => new Set(tolte.keys());
   let preGiro = '', nuova = false, ricevo = '', catM = '', cassaM = '', dataM = '', impM = '';
+  const vuota = () => ({ visita: '', nome: '', cognome: '', voci: {}, metodo: '', nota: '', consegna: {}, gruppo: '', imposto: false });
+  let chiE = vuota(), chiAncora = false;
   let aggiornaPonte = () => {};
   ctx.apriFinestra('<div class="modulo bk-finestra" id="bk"></div>', fin => {
     const box = fin.querySelector('#bk');
@@ -1491,10 +1496,7 @@ function apriRiga(ctx, idRiga) {
       if (propPos) candidati = [...propPos.mov, ...candidati.filter(m => !propPos.mov.includes(m))];
       const contoGiro = cid => cid === 'cassa_pal' && incassiPal.righe ? contantiPrimaDi(db, incassiPal.righe, r.data) : null;
       const testoContanti = (c, versato) => c ? `Contanti incassati in palestra ${c.da ? `dopo il versamento del ${dataIt(c.da)}` : 'finora'}: <b>${euro(c.contanti)}</b>. Versati <b>${euro(versato)}</b>.` : '';
-      const listino = listinoSede(db, annoTessera(r.data)).filter(v => v.attiva !== false && !gratis(v));
       const catPal = categoriePalestra(db);
-      let listinoPal = (palestra.voci || LISTINO_PALESTRA_BASE).map((v, i) => ({ id: 'pal' + i, nome: v.nome, prezzo: v.prezzo, categoria: catPal[v.attivita] || '' }));
-      let tutteVoci = [...listino, ...listinoPal];
       const cats = db.categorie.filter(c => c.tipo === verso && c.attiva !== false).sort((x, y) => x.nome.localeCompare(y.nome));
       const altri = db.conti.filter(c => c.id !== banca);
       const deposito = String(r.causale) === '780';
@@ -1507,11 +1509,13 @@ function apriRiga(ctx, idRiga) {
       const modoNat = () => fatto ? 'reg' : regUtile && !(a.inGruppo && !accreditoPos(r)) ? 'reg' : deposito ? 'giro' : pos && !ix.transitoC ? 'abbina' : 'voce';
       if (nuova) { nuova = false; if (!fatto) { area = 'associa'; modo = 'voce'; } }
       if (area === null) {
-        area = p ? '' : !fatto || a.stato === 'scegliere' ? 'associa' : '';
+        area = p || a.chi ? '' : !fatto || a.stato === 'scegliere' ? 'associa' : '';
         modo = modoNat();
       }
       if (!fatto && modo === 'reg' && !(a.usaReg && r.importo > 0)) modo = 'voce';
-      const mostraProp = p && !area && !mod;
+      const chiPassa = !p && !fatto && !mod && verso === 'E' && a.usaReg && (a.chi || chiAncora);
+      const chiQui = chiPassa && !area;
+      const mostraProp = p && !area && !mod && !chiQui;
       const az = (...b) => `<span class="bk-az">${b.filter(Boolean).join('')}</span>`;
       const bApri = k => `<button type="button" class="link" data-apri-k="${esc(k)}">Apri e modifica</button>`;
       const bMod = mid => `<button type="button" class="link" data-mod="${esc(mid)}">Apri e modifica</button>`;
@@ -1561,11 +1565,38 @@ function apriRiga(ctx, idRiga) {
 
       const pre = p && p.tipo === 'come' && mostraProp ? { categoria: p.scelte ? '' : p.m.categoria, descrizione: p.descrizione, tipoDoc: p.doc, num: p.m.documento === 'Estratto conto' ? p.m.documento : '', da: p.scelte ? '' : ((db.contributi || []).find(c => c.movimento === p.m.id && !c.eliminato) || {}).da || '' } : { categoria: '', descrizione: r.descrizione, tipoDoc: '', num: '', da: '' };
       if (pre.tipoDoc && !doc.tipo && !doc.scelto) doc.tipo = pre.tipoDoc;
+      const chiGiorno = accreditoPos(r) && dp ? dp : r.data;
+      const chiVoci = listinoSede(db, annoTessera(chiGiorno)).filter(v => (v.attiva !== false && !gratis(v)) || chiE.voci[v.id]);
+      const chiTot = () => Object.values(chiE.voci).reduce((t, x) => t + cent(leggiImporto(x.importo) || 0), 0);
+      const chiConto = () => { const t = chiTot(), d = cent(resto) - t; return !t ? `Da registrare ${soldiC(cent(resto))}` : `${soldiC(t)} su ${soldiC(cent(resto))} · ${!d ? 'torna tutto' : d > 0 ? `restano ${soldiC(d)}` : `${soldiC(-d)} in più della riga`}`; };
+      const chiCls = () => { const t = chiTot(); return !t ? 'muto' : t === cent(resto) ? 'bk-somma ok' : 'bk-somma'; };
+      const chiHtml = () => {
+        const inEvidenza = vociDavanti(), davanti = chiVoci.filter(v => inEvidenza.has(v.id));
+        const gruppi = [...GRUPPI_SEDE.map(g => ({ ...g, voci: chiVoci.filter(v => !inEvidenza.has(v.id) && gruppoSede(v) === g.id) })).filter(g => g.voci.length), { id: 'palestra', nome: 'Palestra', voci: [] }];
+        const aperto = gruppi.find(g => g.id === chiE.gruppo);
+        const consegne = Object.keys(CONSEGNA).filter(k => chiVoci.some(v => chiE.voci[v.id] && consegnaDi(v) === k));
+        const senza = consegne.length === 2 && chiE.consegna.tessera === 'no';
+        if (senza && chiE.consegna.bollino !== 'no') { chiE.consegna.bollino = 'no'; chiE.imposto = true; }
+        const tasto = (v, classe) => `<button type="button" class="${classe}" data-voce="${esc(v.id)}" aria-pressed="${!!chiE.voci[v.id]}">${classe === 'chip' ? esc(v.nome) : `<span>${esc(v.nome)}</span>`}${v.prezzo ? ` <small>${euro(v.prezzo)}</small>` : ''}</button>`;
+        return `<div class="due">
+            <label class="campo">Nome<input type="text" id="kNome" list="kNomi" value="${esc(chiE.nome)}" maxlength="60" autocomplete="off"></label>
+            <label class="campo">Cognome<input type="text" id="kCognome" list="kCognomi" value="${esc(chiE.cognome)}" maxlength="60" autocomplete="off"></label>
+          </div>
+          <div class="campo"><span>Cosa fa</span>
+            <div class="sede-davanti">${davanti.map(v => tasto(v, 'sede-grande')).join('')}</div>
+            <div class="sede-gruppi">${gruppi.map(g => { const n = g.voci.filter(v => chiE.voci[v.id]).length; return `<button type="button" class="sede-gruppo" data-gruppo="${g.id}" aria-expanded="${g === aperto}">${esc(g.nome)} ${g === aperto ? '▴' : '▾'}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>
+            ${aperto ? aperto.id === 'palestra' ? '<p class="bk-spiega" role="status">Registrala nel gestionale della palestra: poi arriva qui da sola.</p>' : `<div class="sede-aperto sede-voci" role="group" aria-label="${esc(aperto.nome)}">${aperto.voci.map(v => tasto(v, 'chip')).join('')}</div>` : ''}
+          </div>
+          ${Object.keys(chiE.voci).length ? `<div class="sede-righe">${chiVoci.filter(v => chiE.voci[v.id]).map(v => { const b = chiE.voci[v.id], libera = !v.prezzo; return `<div class="sede-riga${libera ? ' libera' : ''}"><span>${esc(v.nome)}</span>${libera ? `<input type="text" data-dett="${esc(v.id)}" value="${esc(b.dett || '')}" placeholder="${v.id === 'gita' ? 'Quale gita o rifugio' : 'Descrizione'}" maxlength="80" aria-label="Descrizione ${esc(v.nome)}">` : ''}<input type="text" inputmode="decimal" data-imp="${esc(v.id)}" value="${esc(b.importo)}" placeholder="€" aria-label="Importo ${esc(v.nome)}"><button type="button" class="sede-togli" data-togli-voce="${esc(v.id)}" aria-label="Togli ${esc(v.nome)}">×</button></div>`; }).join('')}</div>` : ''}
+          ${consegne.map(k => `<div class="campo"><span>${CONSEGNA[k].titolo}</span><div class="seg sino" role="group" aria-label="${CONSEGNA[k].titolo}">${[['si', 'Sì'], ['no', 'No']].map(([val, t]) => `<button type="button" data-cons="${k}" data-val="${val}" aria-pressed="${chiE.consegna[k] === val}"${senza && k === 'bollino' && val === 'si' ? ' disabled' : ''}>${t}</button>`).join('')}</div>${senza && k === 'bollino' ? '<small class="muto">Senza tessera non si consegna il bollino.</small>' : ''}</div>`).join('')}
+          <div class="riga-bottoni bk-fermo"><span class="${chiCls()}" id="kConto">${chiConto()}</span><button type="button" class="b b-pri" id="kRegistra">Registra${chiTot() ? ` · ${soldiC(chiTot())}` : ''}</button></div>`;
+      };
+      const chiBox = () => {
+        if (!chiQui) return '';
+        const nomi = k => [...new Set(sedeAttive(db).filter(x => x.cognome).map(x => x[k]).filter(Boolean))].sort((x, y) => x.localeCompare(y)).map(n => `<option value="${esc(n)}">`).join('');
+        return `<div class="bk-chi"><h3>${a.metodo === 'Bonifico' ? 'Chi ha pagato con bonifico' : 'Chi ha pagato con il POS'}<small>Serata in sede · ${dataIt(chiGiorno).slice(0, 5)}</small></h3><datalist id="kNomi">${nomi('nome')}</datalist><datalist id="kCognomi">${nomi('cognome')}</datalist><div id="kCorpo">${chiHtml()}</div></div>`;
+      };
       const moduloVoce = () => `
-        ${verso === 'E' ? `<div class="bk-listini">
-          <div><span class="bk-lis-tit">Listino sede</span><div class="sede-voci">${listino.map(v => `<button type="button" class="chip" data-lis="${esc(v.id)}">${esc(v.nome)} <small>${v.prezzo ? euro(v.prezzo) : 'importo libero'}</small></button>`).join('')}</div></div>
-          <div id="lisPal"></div>
-        </div>` : ''}
         <div class="due">
           <label class="campo">Categoria<select id="pCat"><option value="">– scegli –</option>${cats.map(c => `<option value="${esc(c.id)}"${c.id === pre.categoria ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
           <label class="campo">Importo<input type="text" inputmode="decimal" id="pImp" value="${cifra(resto)}"></label>
@@ -1781,8 +1812,9 @@ function apriRiga(ctx, idRiga) {
           <span class="num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
         </div>
         <h3 class="bk-sez">Movimenti associati</h3>
-        ${elenco.length ? `<ul class="bk-ass">${elenco.join('')}</ul>` : mostraProp ? '' : `<p class="bk-nota">${nessuna ? 'Nessuna registrazione di quei giorni da associare.' : 'Nessun movimento associato.'}</p>`}
+        ${elenco.length ? `<ul class="bk-ass">${elenco.join('')}</ul>` : mostraProp || chiQui ? '' : `<p class="bk-nota">${nessuna ? 'Nessuna registrazione di quei giorni da associare.' : 'Nessun movimento associato.'}</p>`}
         ${propHtml()}
+        ${chiBox()}
         ${barre.join('')}
         ${!p && !fatto && area === 'associa' ? '' : `<div class="bk-fila"><button type="button" class="b bk-associa" id="associa" aria-expanded="${area === 'associa'}">Modifica</button>${segnabili ? `<button type="button" class="b b-pri" id="segnaM">Segna ${soldiC(segnabili)} come mancanti</button>` : ''}</div>`}
         ${areaHtml}
@@ -1798,8 +1830,8 @@ function apriRiga(ctx, idRiga) {
       const chi = ctx.utente.nome;
       const salvaRiga = (rr, campi, cosa) => { const agg = { ...rr, ...campi, modificatoDa: chi, modificatoIl: new Date().toISOString() }; salva('banca', agg, chi, `Estratto ${dataIt(rr.data)} ${euro(rr.importo)}: ${cosa}`); return agg; };
       const dopo = strada => {
-        area = null; mod = ''; ricevo = ''; catM = ''; spunte.clear(); spunteMov.clear(); cerca = ''; preGiro = ''; doc = { tipo: '', file: null, allegato: '' };
-        if (strada) { const a3 = analizza(indice(db, escluse()), fresca()); if (a3.stato !== 'ok' && !a3.prop) { area = 'associa'; modo = strada; } }
+        area = chiAncora ? '' : null; mod = ''; ricevo = ''; catM = ''; spunte.clear(); spunteMov.clear(); cerca = ''; preGiro = ''; doc = { tipo: '', file: null, allegato: '' };
+        if (strada && !chiAncora) { const a3 = analizza(indice(db, escluse()), fresca()); if (a3.stato !== 'ok' && !a3.prop) { area = 'associa'; modo = strada; } }
         disegnaF();
       };
       const leggi = campo => { const n = leggiImporto($(campo).value); return Number.isFinite(n) && n > 0 && n <= resto + 0.005 ? n : NaN; };
@@ -1823,6 +1855,7 @@ function apriRiga(ctx, idRiga) {
       const ba = $('#associa');
       if (ba) ba.onclick = () => {
         const apre = area !== 'associa';
+        chiAncora = false;
         mod = '';
         if (!apre) area = '';
         else {
@@ -1992,6 +2025,7 @@ function apriRiga(ctx, idRiga) {
       if ($('#palSpento')) $('#palSpento').onclick = () => { $('#palNota').textContent = 'Registrala nel gestionale della palestra: poi arriva qui da sola.'; };
       box.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => {
         const d = accreditoPos(r) && dp ? dp : r.data;
+        if (b.dataset.vai === 'sede' && a.usaReg && !p) { chiAncora = true; area = ''; disegnaF(); $('#kNome')?.focus(); return; }
         vai(() => { if (b.dataset.vai === 'sede') apriRegistrazione(ctx, '', d, a.metodo); else if (b.dataset.vai === 'spese') ctx.vai('spese', { nuova: { data: r.data, importo: resto, conto: banca }, torna: id }); else ctx.vai('contributi', { nuova: { data: r.data, importo: resto.toFixed(2), conto: banca }, torna: id }); });
       });
 
@@ -2195,21 +2229,36 @@ function apriRiga(ctx, idRiga) {
         };
       }
 
-      const disegnaLisPal = () => {
-        const w = $('#lisPal');
-        if (!w) return;
-        listinoPal = (palestra.voci || LISTINO_PALESTRA_BASE).map((v, i) => ({ id: 'pal' + i, nome: v.nome, prezzo: v.prezzo, categoria: catPal[v.attivita] || '' }));
-        tutteVoci = [...listino, ...listinoPal];
-        w.innerHTML = `<span class="bk-lis-tit">Listino palestra <small class="muto">${palestra.voci ? 'letto dal gestionale della palestra' : ctx.modalita === 'google' && db.impostazioni.ponteId && !palestra.letto ? 'lettura in corso…' : 'prezzi di base'}</small></span><div class="sede-voci">${listinoPal.map(v => `<button type="button" class="chip" data-lis="${esc(v.id)}">${esc(v.nome)} <small>${euro(v.prezzo)}</small></button>`).join('')}</div>`;
-        box.querySelectorAll('[data-lis]').forEach(b => b.onclick = () => {
-          const v = tutteVoci.find(x => x.id === b.dataset.lis);
-          if (!v) return;
-          $('#pImp').value = v.prezzo ? cifra(v.prezzo) : cifra(resto);
-          if (v.categoria) $('#pCat').value = v.categoria;
-          $('#pDes').value = v.nome;
-          aggCtb();
+      const legaChi = () => {
+        const corpo = $('#kCorpo');
+        if (!corpo) return;
+        const leggiChi = () => {
+          chiE.nome = $('#kNome').value; chiE.cognome = $('#kCognome').value;
+          corpo.querySelectorAll('[data-imp]').forEach(i => { chiE.voci[i.dataset.imp].importo = i.value; });
+          corpo.querySelectorAll('[data-dett]').forEach(i => { chiE.voci[i.dataset.dett].dett = i.value; });
+        };
+        const rifai = sel => { corpo.innerHTML = chiHtml(); legaChi(); err(''); if (sel) corpo.querySelector(sel)?.focus({ preventScroll: true }); };
+        corpo.oninput = () => { leggiChi(); $('#kConto').textContent = chiConto(); $('#kConto').className = chiCls(); $('#kRegistra').textContent = `Registra${chiTot() ? ` · ${soldiC(chiTot())}` : ''}`; };
+        corpo.onkeydown = e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#kRegistra').click(); } };
+        const cambia = k => { leggiChi(); const v = chiVoci.find(x => x.id === k); if (chiE.voci[k]) delete chiE.voci[k]; else chiE.voci[k] = { importo: v.prezzo ? cifra(v.prezzo) : '', dett: '' }; return v; };
+        corpo.querySelectorAll('[data-voce]').forEach(b => b.onclick = () => { const v = cambia(b.dataset.voce); rifai(!v.prezzo && chiE.voci[v.id] ? `[data-dett="${v.id}"]` : `[data-voce="${v.id}"]`); });
+        corpo.querySelectorAll('[data-togli-voce]').forEach(b => b.onclick = () => { cambia(b.dataset.togliVoce); rifai('[data-voce]'); });
+        corpo.querySelectorAll('[data-gruppo]').forEach(b => b.onclick = () => { leggiChi(); chiE.gruppo = chiE.gruppo === b.dataset.gruppo ? '' : b.dataset.gruppo; rifai(`[data-gruppo="${b.dataset.gruppo}"]`); });
+        corpo.querySelectorAll('[data-cons]').forEach(b => b.onclick = () => {
+          leggiChi(); chiE.consegna[b.dataset.cons] = b.dataset.val;
+          if (b.dataset.cons === 'bollino') chiE.imposto = false;
+          else if (b.dataset.val === 'si' && corpo.querySelector('[data-cons="bollino"]') && (!chiE.consegna.bollino || chiE.imposto)) { chiE.consegna.bollino = 'si'; chiE.imposto = false; }
+          rifai(`[data-cons="${b.dataset.cons}"][data-val="${b.dataset.val}"]`);
         });
+        $('#kRegistra').onclick = () => {
+          leggiChi();
+          const fattoV = registraVisita(ctx, { ...chiE, metodo: a.metodo === 'Bonifico' ? 'Bonifico' : 'POS' }, chiVoci, chiGiorno);
+          if (fattoV.err) { err(fattoV.err); if (fattoV.campo) corpo.querySelector({ nome: '#kNome', cognome: '#kCognome' }[fattoV.campo] || `[data-imp="${fattoV.campo}"]`)?.focus(); return; }
+          chiE = vuota(); chiAncora = true;
+          associa(['v:' + fattoV.visita]);
+        };
       };
+      legaChi();
       const contributo = () => verso === 'E' && $('#pCat') ? tipoContributo(db, { categoria: $('#pCat').value }) : null;
       const aggCtb = () => {
         const c = $('#pCtb');
@@ -2220,7 +2269,6 @@ function apriRiga(ctx, idRiga) {
         $('#pScadL').hidden = !rend;
         if (t && t.id === 'cinque' && !$('#pScad').value) $('#pScad').value = `${Number(r.data.slice(0, 4)) + 1}${r.data.slice(4)}`;
       };
-      disegnaLisPal();
       if ($('#pCat')) { $('#pCat').addEventListener('change', aggCtb); aggCtb(); }
       const aggNum = () => { const n = $('#pNum'); if (n) n.placeholder = doc.file || doc.allegato ? `Se lo lasci vuoto: ${numAuto(doc.tipo, r.data)}` : 'Es. 123/2026'; };
       const disegnaAll = () => {
@@ -2309,26 +2357,16 @@ function apriRiga(ctx, idRiga) {
         ctx.chiudiFinestra(); ctx.avviso('Riga dell\'estratto eliminata.');
       };
       aggiornaPonte = () => {
-        disegnaLisPal();
         aggPal();
       };
       fermo = performance.now() + 350;
       base = fotoCampi();
     };
     const pid = String(db.impostazioni.ponteId || ''), chiave = ctx.modalita + '|' + pid, ora = Date.now();
-    if (palestra.chiave !== chiave) palestra = { voci: null, letto: false, chiave, quando: 0 };
     if (incassiPal.chiave !== chiave) incassiPal = { righe: null, letto: false, chiave, quando: 0 };
     if (ctx.modalita !== 'google') { const p = ponteSimulazione(); incassiPal = { righe: p && p.righe.length ? p.righe : null, letto: true, chiave, quando: ora }; }
     disegnaF();
     const ridisegnaSe = (prima, dopo) => { if (!fin.open || !box.isConnected) return; if (prima !== dopo && !toccato) disegnaF(); else aggiornaPonte(); };
-    if (ctx.modalita === 'google' && pid && ora - palestra.quando > DURATA) {
-      const prima = JSON.stringify(palestra.voci);
-      palestra.quando = ora;
-      leggiListinoPonte(pid)
-        .then(v => { if (palestra.chiave === chiave) palestra = { voci: v.length ? v : null, letto: true, chiave, quando: ora }; })
-        .catch(() => { if (palestra.chiave === chiave) palestra = { ...palestra, letto: true, quando: 0 }; })
-        .then(() => ridisegnaSe(prima, JSON.stringify(palestra.voci)));
-    }
     if (ctx.modalita === 'google' && pid && ora - incassiPal.quando > DURATA) {
       const prima = JSON.stringify(incassiPal.righe);
       incassiPal.quando = ora;

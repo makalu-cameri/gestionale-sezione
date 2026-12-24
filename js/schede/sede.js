@@ -103,6 +103,43 @@ function allinea(ctx, data) {
   return st.daFare;
 }
 
+export function registraVisita(ctx, b, listino, data) {
+  const { db } = ctx, senzaPrezzo = v => b.voci[v.id]?.gratis ?? gratis(v);
+  const nome = b.nome.trim().replace(/\s+/g, ' '), cognome = b.cognome.trim().replace(/\s+/g, ' ');
+  if (!nome) return { err: 'Scrivi il nome di chi è passato.', campo: 'nome' };
+  if (!cognome) return { err: 'Scrivi il cognome di chi è passato.', campo: 'cognome' };
+  const intero = `${nome} ${cognome}`;
+  const scelte = listino.filter(v => b.voci[v.id]);
+  if (!scelte.length) return { err: 'Scegli almeno una cosa tra quelle in "Cosa fa".' };
+  const daPagare = scelte.some(v => !senzaPrezzo(v));
+  if (daPagare && !METODI_SEDE.includes(b.metodo)) return { err: 'Scegli come paga.' };
+  let righe = [];
+  for (const v of scelte) {
+    const x = b.voci[v.id], imp = senzaPrezzo(v) ? 0 : leggiImporto(x.importo);
+    if (!senzaPrezzo(v) && (!Number.isFinite(imp) || imp <= 0)) return { err: `Manca l'importo di "${v.nome}".`, campo: v.id };
+    const dett = String(x.dett || '').trim();
+    const k = consegnaDi(v);
+    if (k && !b.consegna[k]) return { err: `Indica se ${k === 'bollino' ? 'il bollino è stato consegnato' : 'la tessera è stata consegnata'}.` };
+    righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp, metodo: senzaPrezzo(v) ? '' : b.metodo, consegnato: k ? b.consegna[k] : '' });
+  }
+  righe = consegneCoerenti(righe, listino);
+  const chi = ctx.utente.nome, ora = new Date().toISOString();
+  const visita = b.visita || nuovoId('v');
+  const vecchie = b.visita ? db.sede.filter(r => r.visita === b.visita && !r.eliminato) : [];
+  const inizio = vecchie.length ? vecchie[0] : null;
+  for (const r of vecchie) elimina('sede', r.id, chi, `${nomeCompleto(r)}: ${r.descrizione} (modificata)`);
+  for (const r of righe) {
+    salva('sede', {
+      id: nuovoId('s'), visita, data, nome, cognome, ...r, nota: b.nota.trim(),
+      inseritoDa: inizio ? inizio.inseritoDa : chi, inseritoIl: inizio ? inizio.inseritoIl : ora,
+      modificatoDa: inizio ? chi : '', modificatoIl: inizio ? ora : '', eliminato: false
+    }, chi, `${intero}: ${r.descrizione} ${r.metodo ? `${euro(r.importo)} ${r.metodo}` : 'gratis'}`);
+  }
+  const date = new Set([data, ...vecchie.map(r => r.data)]);
+  date.forEach(d => allinea(ctx, d));
+  return { visita, intero, daPagare, tot: tonda(righe.reduce((t, r) => t + r.importo, 0)), altre: [...date].filter(d => d !== data) };
+}
+
 export default {
   id: 'sede',
   titolo: 'Serata in sede',
@@ -390,40 +427,9 @@ function disegna(el, ctx) {
     e.preventDefault();
     leggiModulo();
     const err = $('#sErr');
-    const nome = bozza.nome.trim().replace(/\s+/g, ' '), cognome = bozza.cognome.trim().replace(/\s+/g, ' ');
-    if (!nome) { err.textContent = 'Scrivi il nome di chi è passato.'; $('#sNome').focus(); return; }
-    if (!cognome) { err.textContent = 'Scrivi il cognome di chi è passato.'; $('#sCognome').focus(); return; }
-    const intero = `${nome} ${cognome}`;
-    const scelte = listino.filter(v => bozza.voci[v.id]);
-    if (!scelte.length) { err.textContent = 'Scegli almeno una cosa tra quelle in "Cosa fa".'; return; }
-    const daPagare = scelte.some(v => !sceltaGratis(v));
-    if (daPagare && !METODI_SEDE.includes(bozza.metodo)) { err.textContent = 'Scegli come paga.'; return; }
-    let righe = [];
-    for (const v of scelte) {
-      const x = bozza.voci[v.id], imp = sceltaGratis(v) ? 0 : leggiImporto(x.importo);
-      if (!sceltaGratis(v) && (!Number.isFinite(imp) || imp <= 0)) { err.textContent = `Manca l'importo di "${v.nome}".`; el.querySelector(`[data-imp="${v.id}"]`)?.focus(); return; }
-      const dett = String(x.dett || '').trim();
-      const k = consegnaDi(v);
-      if (k && !bozza.consegna[k]) { err.textContent = `Indica se ${k === 'bollino' ? 'il bollino è stato consegnato' : 'la tessera è stata consegnata'}.`; return; }
-      righe.push({ voce: v.id, descrizione: v.nome + (dett ? ' – ' + dett : ''), categoria: v.categoria || '', importo: imp, metodo: sceltaGratis(v) ? '' : bozza.metodo, consegnato: k ? bozza.consegna[k] : '' });
-    }
-    righe = consegneCoerenti(righe, listino);
-    const chi = ctx.utente.nome, ora = new Date().toISOString();
-    const visita = bozza.visita || nuovoId('v');
-    const vecchie = bozza.visita ? db.sede.filter(r => r.visita === bozza.visita && !r.eliminato) : [];
-    const inizio = vecchie.length ? vecchie[0] : null;
-    for (const r of vecchie) elimina('sede', r.id, chi, `${nomeCompleto(r)}: ${r.descrizione} (modificata)`);
-    for (const r of righe) {
-      salva('sede', {
-        id: nuovoId('s'), visita, data: giorno, nome, cognome, ...r, nota: bozza.nota.trim(),
-        inseritoDa: inizio ? inizio.inseritoDa : chi, inseritoIl: inizio ? inizio.inseritoIl : ora,
-        modificatoDa: inizio ? chi : '', modificatoIl: inizio ? ora : '', eliminato: false
-      }, chi, `${intero}: ${r.descrizione} ${r.metodo ? `${euro(r.importo)} ${r.metodo}` : 'gratis'}`);
-    }
-    const date = new Set([giorno, ...vecchie.map(r => r.data)]);
-    date.forEach(d => allinea(ctx, d));
-    const tot = tonda(righe.reduce((t, r) => t + r.importo, 0));
-    const altre = [...date].filter(d => d !== giorno);
+    const fatto = registraVisita(ctx, bozza, listino, giorno);
+    if (fatto.err) { err.textContent = fatto.err; if (fatto.campo) el.querySelector({ nome: '#sNome', cognome: '#sCognome' }[fatto.campo] || `[data-imp="${fatto.campo}"]`)?.focus(); return; }
+    const { intero, tot, daPagare, altre } = fatto;
     ctx.avviso(`${bozza.visita ? 'Modificato' : 'Registrato'}: ${intero} · ${daPagare ? `${euro(tot)} ${bozza.metodo}` : 'gratis'}${altre.length ? ` (spostato dal ${altre.map(dataIt).join(', ')})` : ''}`);
     const torna = tornaIn && bozza.visita === tornaIn.visita && Date.now() - tornaIn.quando < 18e5 ? tornaIn.riga : '';
     tornaIn = null;
