@@ -257,6 +257,10 @@ dialog:has(.bk-finestra),dialog:has(.bk-incolla){width:min(680px,calc(100% - 28p
 .bk-prop .riga-bottoni{margin-top:4px}
 .bk-mod{background:var(--bg);border-radius:10px;padding:12px;margin-top:10px;display:grid;gap:10px}
 .bk-mod .err:empty{display:none}
+.bk-mod>*{min-width:0}
+#dPosto>.modulo,#spQui>.modulo,#sPosto>.modulo{min-width:0;padding:0}
+#dPosto,#sPosto{margin-top:12px}
+@media (max-width:600px){#spQui .seg:not(.sp-pagata) button,#sPosto .seg:not(.sp-pagata) button{padding-inline:9px}}
 .b.bk-conferma{background:var(--warn);border-color:var(--warn);color:#fff}
 .bk-scegli{display:flex;flex-direction:column;gap:8px}
 .bk-reg{max-height:300px;overflow:auto;margin:0}

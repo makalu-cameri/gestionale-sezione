@@ -23,10 +23,9 @@ export default {
   titolo: 'Spese',
   disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
-    let daAprire = null, sparito = false, nuova = null, torna = '', max = 0;
+    let daAprire = null, sparito = false;
     if (ctx.filtro) {
       const trovato = ctx.filtro.apri ? db.movimenti.find(m => m.id === ctx.filtro.apri && !m.eliminato) || null : null;
-      nuova = ctx.filtro.nuova || null; torna = ctx.filtro.torna || ''; max = Number(ctx.filtro.max) || 0;
       daAprire = trovato && trovato.tipo === 'U' ? trovato : null;
       sparito = !!ctx.filtro.apri && !trovato;
       senzaDoc = !!ctx.filtro.senzaDoc; q = ''; ctx.filtro = null;
@@ -94,11 +93,16 @@ export default {
     el.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => apri(ctx, db.movimenti.find(m => m.id === b.dataset.mov), null));
     el.querySelectorAll('[data-anticipo]').forEach(b => b.onclick = () => apri(ctx, null, db.anticipi.find(a => a.id === b.dataset.anticipo)));
     el.querySelectorAll('[data-rimborsa]').forEach(b => b.onclick = () => rimborsa(ctx, perSocio[b.dataset.rimborsa], b.dataset.rimborsa));
-    if (nuova) apri(ctx, null, null, nuova, torna); else if (daAprire) apri(ctx, daAprire, null, null, torna, max); else if (sparito) ctx.avviso('Questo movimento non c\'è più.');
+    if (daAprire) apri(ctx, daAprire, null); else if (sparito) ctx.avviso('Questo movimento non c\'è più.');
   }
 };
 
-function apri(ctx, m, ant, da, torna, max) {
+export function spesaQui(ctx, dove, m, da, max, qui) {
+  const interno = Object.assign(Object.create(ctx), { apriFinestra: (html, pronta) => { dove.innerHTML = html; pronta(dove); }, chiudiFinestra: qui.chiudi, ridisegna: qui.dopo });
+  apri(interno, m, null, da, max, qui);
+}
+
+function apri(ctx, m, ant, da, max, qui) {
   const { db } = ctx;
   const nuovo = !m && !ant;
   const r = m || ant || { data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', documento: '', tipoDoc: '', allegato: '', nota: '', ...(da ? { data: da.data, importo: da.importo } : {}) };
@@ -124,8 +128,8 @@ function apri(ctx, m, ant, da, torna, max) {
 
   ctx.apriFinestra(`
     <form class="modulo" id="spMod" novalidate>
-      <h2>${nuovo ? 'Nuova spesa' : ant ? 'Spesa anticipata' : sola ? 'Spesa' : 'Modifica spesa'}</h2>
-      ${o ? `<div class="voce-info">${torna && o.pagina === 'banca' && o.riga && !sola ? `Dalla riga della banca del ${dataIt(((db.banca || []).find(x => x.id === o.riga) || r).data)}.` : o.testo}${o.pagina !== 'spese' && !torna ? ` <button type="button" class="link" id="spVai">Apri ${esc(o.nome)}</button>` : ''}</div>` : ''}
+      ${qui ? '' : `<h2>${nuovo ? 'Nuova spesa' : ant ? 'Spesa anticipata' : sola ? 'Spesa' : 'Modifica spesa'}</h2>`}
+      ${o && !(qui && o.pagina === 'banca') ? `<div class="voce-info">${o.testo}${o.pagina !== 'spese' && !qui ? ` <button type="button" class="link" id="spVai">Apri ${esc(o.nome)}</button>` : ''}</div>` : ''}
       ${movAnt ? `<div class="voce-info">Già rimborsata il ${dataIt(movAnt.data)}: data e importo sono bloccati. Per correggerla annulla prima il rimborso.</div>` : ''}
       <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([id, n]) => `<button type="button" data-doc="${id}">${n}</button>`).join('')}</div>${sola ? '' : '<small class="muto">Ripremi il tipo scelto per toglierlo.</small>'}</div>
       <div class="due">
@@ -146,11 +150,10 @@ function apri(ctx, m, ant, da, torna, max) {
       <div class="err" id="spErr" role="alert"></div>
       <div class="riga-bottoni">
         <span>${eliminabile ? '<button type="button" class="b b-peri" id="spElimina">Elimina</button>' : annullaRim ? '<button type="button" class="b b-peri" id="spAnnullaRim">Annulla rimborso</button>' : ''}</span>
-        <span class="riga-bottoni"><button type="button" class="b" id="spAnnulla">${sola ? 'Chiudi' : 'Annulla'}</button>${sola ? '' : '<button type="submit" class="b b-pri" id="spSalva">Salva</button>'}</span>
+        <span class="riga-bottoni"><button type="button" class="b" id="spAnnulla">${sola ? 'Chiudi' : 'Annulla'}</button>${sola ? '' : `<button type="submit" class="b b-pri" id="spSalva">${qui && nuovo ? 'Associa' : 'Salva'}</button>`}</span>
       </div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
-    if (torna) { const chiusa = () => { if (fin.open) return; fin.removeEventListener('close', chiusa); if (location.hash === '#/spese') ctx.vai('banca', { riga: torna }); }; fin.addEventListener('close', chiusa); }
     let file = null;
     const segna = () => {
       fin.querySelectorAll('[data-doc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.doc === tipoDoc)));
@@ -179,11 +182,12 @@ function apri(ctx, m, ant, da, torna, max) {
     $('#spAnnulla').onclick = ctx.chiudiFinestra;
     const vai = $('#spVai');
     if (vai) vai.onclick = () => { ctx.chiudiFinestra(); ctx.vai(o.pagina); };
-    if (sola || fissi) fin.querySelectorAll('[data-pag], [data-rim]').forEach(b => b.disabled = true);
+    if (qui && nuovo) $('#spRimData').disabled = true;
+    if (sola || fissi || (qui && nuovo)) fin.querySelectorAll('[data-pag], [data-rim]').forEach(b => b.disabled = true);
     if (sola || (antDi && !antQui)) fin.querySelectorAll('[data-chi]').forEach(b => b.disabled = true);
     if (sola) fin.querySelectorAll('#spMod input, #spMod select, #spMod textarea, [data-doc]').forEach(x => x.disabled = true);
     segna(); disegnaAll();
-    if (nuovo) setTimeout(() => $('#spImp').focus(), 30);
+    if (qui) $('#spDes').focus({ preventScroll: true }); else if (nuovo) setTimeout(() => $('#spImp').focus(), 30);
 
     const ann = $('#spAnnullaRim');
     if (ann) ann.onclick = () => {
@@ -210,7 +214,7 @@ function apri(ctx, m, ant, da, torna, max) {
       const importo = bloccati && !max ? Number(fonte.importo) : leggiImporto($('#spImp').value), data = bloccati ? fonte.data : $('#spData').value, descr = $('#spDes').value.trim(), categoria = $('#spCat').value;
       const socio = $('#spSocio') ? $('#spSocio').value.trim() : '';
       const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 25,50).' 
-        : max && importo > max + 0.004 ? `Al massimo ${euro(max)}: è quanto è uscito dalla banca.` : !descr ? 'Scrivi cosa è stato comprato e da chi.'
+        : max && importo > max + 0.004 ? `Al massimo ${euro(max)}: è quanto ${nuovo ? 'resta da associare' : 'è uscito dalla banca'}.` : !descr ? 'Scrivi cosa è stato comprato e da chi.'
         : !categoria ? 'Scegli la categoria: serve per il bilancio.' : !ant && socioPaga && !socio ? 'Scrivi quale socio ha pagato.' : nuovo && socioPaga && rimborso && !$('#spRimData').value ? 'Inserisci la data del rimborso.' : '';
       if (err) { $('#spErr').textContent = err; return; }
       const chi = ctx.utente.nome, ora = new Date().toISOString();
@@ -225,18 +229,21 @@ function apri(ctx, m, ant, da, torna, max) {
       const aperta = !ant && socioPaga && !rimborso, uscita = nuovo && socioPaga && rimborso ? $('#spRimData').value : data;
       if (ant || aperta) salva('anticipi', { ...(ant || antDi || {}), ...comune, socio: ant ? ant.socio : socio, movimento: ant ? ant.movimento : '', ...(ant || antDi ? { modificatoDa: chi, modificatoIl: ora } : { inseritoDa: chi, inseritoIl: ora }) }, chi, `Anticipata da ${ant ? ant.socio : socio}: ${descr} ${euro(importo)}`);
       if (aperta && m) elimina('movimenti', m.id, chi, `${descr}: pagata da ${socio}, da rimborsare`);
+      let scritta = '';
       if (!ant && !aperta) {
         const id = m ? m.id : nuovoId('m');
+        if (nuovo) scritta = id;
         salva('movimenti', { ...(m || { contoDest: '' }), ...comune, id, data: uscita, tipo: 'U', conto: fissi ? m.conto : socioPaga ? rimborso : pagata, ...firma }, chi, `${descr} ${euro(importo)}`);
         if (socioPaga && !antDi) salva('anticipi', { ...comune, id: `rsp-${id}`, socio, movimento: id, inseritoDa: chi, inseritoIl: ora }, chi, `Rimborso a ${socio}: ${descr} ${euro(importo)}`);
         else if (socioPaga && (antDi.socio !== socio || Number(antDi.importo) !== importo)) salva('anticipi', { ...antDi, socio, importo, modificatoDa: chi, modificatoIl: ora }, chi, `Rimborso a ${socio}: ${descr} ${euro(importo)}`);
         else if (!socioPaga && antQui) elimina('anticipi', antDi.id, chi, `Non è un rimborso a ${antDi.socio}: ${descr}`);
       }
+      if (qui && scritta) qui.scritta(scritta);
       const annoConta = ((!nuovo && m ? contabili(db).find(x => x.id === m.id) : null) || { data: uscita }).data.slice(0, 4);
       ctx.chiudiFinestra();
       ctx.avviso(aperta ? `Pagata da ${socio}: la trovi in Da rimborsare.` : annoConta !== String(ctx.anno) ? `Salvata nell'esercizio ${annoConta}.` : nuovo ? 'Spesa registrata.' : 'Modifica salvata.');
       ctx.disegnaAnni?.();
-      if (!torna) ctx.ridisegna();
+      ctx.ridisegna();
     };
   });
 }

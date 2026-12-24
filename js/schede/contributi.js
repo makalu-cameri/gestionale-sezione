@@ -47,8 +47,8 @@ export default {
   titolo: 'Contributi e donazioni',
   disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
-    let daAprire = '', daScrivere = null, torna = '';
-    if (ctx.filtro) { daAprire = ctx.filtro.apri || ''; daScrivere = ctx.filtro.nuova || null; torna = ctx.filtro.torna || ''; ctx.filtro = null; }
+    let daAprire = '';
+    if (ctx.filtro) { daAprire = ctx.filtro.apri || ''; ctx.filtro = null; }
     azioni.innerHTML = '<button class="b b-pri" id="ctNuovo" type="button">+ Nuovo contributo</button>';
     azioni.querySelector('#ctNuovo').onclick = () => apri(ctx, null);
 
@@ -123,11 +123,12 @@ export default {
         <tr class="tot"><td>Totale</td><td class="n">${euro(pubblici)}</td><td></td><td></td></tr></table>`);
     };
     if (daAprire) { const x = tutte.find(y => y.m.id === daAprire) && db.movimenti.find(y => y.id === daAprire); if (x) apri(ctx, x); else ctx.avviso('Questo movimento non c\'è più.'); }
-    else if (daScrivere) apri(ctx, null, daScrivere, torna);
   }
 };
 
-function apri(ctx, m, pre, torna) {
+export const donazioneQui = (ctx, dove, pre, associa, dopo) => apri(ctx, null, pre, { dove, associa, dopo });
+
+function apri(ctx, m, pre, qui) {
   const { db } = ctx;
   const nuovo = !m;
   const c0 = m ? info(db, m) : null;
@@ -148,18 +149,19 @@ function apri(ctx, m, pre, torna) {
   const occupate = new Set((db.contributi || []).filter(c => !c.eliminato && c !== c0).flatMap(c => String(c.spese || '').split(',').filter(Boolean)));
   const catDi = t => db.categorie.filter(c => c.tipo === 'E' && c.voce === TIPI_CONTRIBUTO.find(x => x.id === t).voce && (c.attiva !== false || c.id === r.categoria));
 
-  ctx.apriFinestra(`
+  const mostra = qui ? (html, pronta) => { qui.dove.innerHTML = html; pronta(qui.dove); } : ctx.apriFinestra;
+  mostra(`
     <form class="modulo" id="ctMod" novalidate>
-      <h2>${nuovo ? 'Nuovo contributo' : 'Contributo o donazione'}</h2>
+      ${qui ? '' : `<h2>${nuovo ? 'Nuovo contributo' : 'Contributo o donazione'}</h2>`}
       <div class="seg sp-pagata" role="group" aria-label="Tipo">${TIPI_CONTRIBUTO.map(t => `<button type="button" data-t="${t.id}" ${lock}>${esc(t.nome)}</button>`).join('')}</div>
       <label class="campo" id="ctCatL">Categoria<select id="ctCat" ${lock}></select></label>
-      <div class="due">
-        <label class="campo">Data dell'incasso<input type="date" id="ctData" value="${esc(r.data)}" ${lockF} required></label>
+      <div class="${qui ? '' : 'due'}">
+        <label class="campo"${qui ? ' hidden' : ''}>Data dell'incasso<input type="date" id="ctData" value="${esc(r.data)}" ${lockF} required></label>
         <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="ctImp" value="${r.importo === '' ? '' : String(r.importo).replace('.', ',')}" placeholder="0,00" ${lockF} required></label>
       </div>
       <label class="campo"><span id="ctDaL">Da chi</span><input type="text" id="ctDa" value="${esc(m ? chiDa(db, m, c0) : '')}" maxlength="120" required></label>
       ${o ? `<div class="voce-info">${o.testo}${sedeR.length > 1 ? ' Riunisce le donazioni di più persone della stessa serata: la ricevuta si può fare solo per un donatore alla volta.' : ''} <button type="button" class="link" id="ctOrig">Apri ${esc(o.nome)}</button></div>` : ''}
-      <div class="campo">Arrivato su<div class="seg sp-pagata" role="group" aria-label="Conto">${db.conti.map(x => `<button type="button" data-c="${esc(x.id)}" ${lockF}>${esc(x.nome)}</button>`).join('')}</div></div>
+      <div class="campo"${qui ? ' hidden' : ''}>Arrivato su<div class="seg sp-pagata" role="group" aria-label="Conto">${db.conti.map(x => `<button type="button" data-c="${esc(x.id)}" ${lockF}>${esc(x.nome)}</button>`).join('')}</div></div>
       <div class="voce-info" id="ctInfo"></div>
       <label class="campo" id="ctProgL">Per quale progetto o finalità<input type="text" id="ctProg" value="${esc(c0 ? c0.progetto : '')}" placeholder="Es. Manutenzione sentieri" maxlength="160"></label>
       <div id="ctRend">
@@ -176,7 +178,7 @@ function apri(ctx, m, pre, torna) {
       <div class="err" id="ctErr" role="alert"></div>
       <div class="riga-bottoni">
         <span class="riga-bottoni">${nuovo || (o && !o.eliminabile) ? '' : '<button type="button" class="b b-peri" id="ctElimina">Elimina</button>'}<button type="button" class="b" id="ctRic" hidden>Ricevuta</button><button type="button" class="b" id="ctStRend" hidden>Rendiconto</button></span>
-        <span class="riga-bottoni"><button type="button" class="b" id="ctAnnulla">Annulla</button><button type="submit" class="b b-pri" id="ctSalva">Salva</button></span>
+        <span class="riga-bottoni"><button type="button" class="b" id="ctAnnulla"${qui ? ' hidden' : ''}>Annulla</button><button type="submit" class="b b-pri" id="ctSalva">${qui ? 'Associa' : 'Salva'}</button></span>
       </div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
@@ -211,7 +213,7 @@ function apri(ctx, m, pre, torna) {
       $('#ctProgL').hidden = don;
       $('#ctRend').hidden = don;
       const contanti = (db.conti.find(x => x.id === contoSel) || {}).tipo === 'cassa';
-      $('#ctInfo').textContent = don ? (contanti ? 'Donazione in contanti: va registrata, ma non dà diritto a sconti sulle tasse per chi dona.' : 'Il donatore può chiedere la ricevuta per lo sconto sulle tasse: dopo il salvataggio usa il pulsante Ricevuta.')
+      $('#ctInfo').textContent = don ? (contanti ? 'Donazione in contanti: va registrata, ma non dà diritto a sconti sulle tasse per chi dona.' : `Il donatore può chiedere la ricevuta per lo sconto sulle tasse: ${qui ? 'la prepari poi in Contributi e donazioni' : 'dopo il salvataggio usa il pulsante Ricevuta'}.`)
         : tipo === 'cinque' ? 'Il 5 per mille va speso per le attività della Sezione e rendicontato entro 12 mesi dall\'accredito.' : 'Se il bando chiede un rendiconto, inserisci la scadenza e collega le spese pagate con questo contributo.';
       $('#ctRic').hidden = nuovo || !don || contanti || sedeR.length > 1;
       $('#ctStRend').hidden = nuovo || don;
@@ -237,7 +239,7 @@ function apri(ctx, m, pre, torna) {
     $('#ctRic').onclick = () => ricevuta(ctx, m, c0);
     $('#ctStRend').onclick = () => rendiconto(ctx, m, c0, attivi(db).filter(x => collegate.has(x.id)));
     segna(); disegnaAll();
-    if (nuovo) setTimeout(() => $('#ctImp').focus(), 30);
+    if (qui) $('#ctDa').focus({ preventScroll: true }); else if (nuovo) setTimeout(() => $('#ctImp').focus(), 30);
 
     const del = $('#ctElimina');
     if (del) del.onclick = () => {
@@ -250,26 +252,29 @@ function apri(ctx, m, pre, torna) {
     $('#ctMod').onsubmit = async e => {
       e.preventDefault();
       const importo = fissi ? Number(m.importo) : leggiImporto($('#ctImp').value), data = fissi ? m.data : $('#ctData').value, da = $('#ctDa').value.trim();
-      const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 50,00).' : !da ? 'Scrivi da chi arriva.' : !categoria ? 'Manca una categoria con questa voce di bilancio: aggiungila in Amministrazione.' : '';
+      const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 50,00).' : qui && importo > Number(pre.importo) + 0.004 ? `Al massimo ${euro(Number(pre.importo))}: è quanto resta da associare.` : !da ? 'Scrivi da chi arriva.' : !categoria ? 'Manca una categoria con questa voce di bilancio: aggiungila in Amministrazione.' : '';
       if (err) { $('#ctErr').textContent = err; return; }
       const chi = ctx.utente.nome, ora = new Date().toISOString();
       if (file && !solo) {
         $('#ctSalva').disabled = true; $('#ctSalva').textContent = 'Carico il documento…'; $('#ctErr').textContent = '';
         try { allegato = await caricaDocumento(file, `${data} ${da}`); }
-        catch (er) { $('#ctErr').textContent = 'Documento non caricato: ' + er.message; $('#ctSalva').disabled = false; $('#ctSalva').textContent = 'Salva'; return; }
+        catch (er) { $('#ctErr').textContent = 'Documento non caricato: ' + er.message; $('#ctSalva').disabled = false; $('#ctSalva').textContent = qui ? 'Associa' : 'Salva'; return; }
       }
       const t = TIPI_CONTRIBUTO.find(x => x.id === tipo), don = tipo === 'donazione';
       const descrizione = m && m.descrizione && !nuovo ? m.descrizione : `${t.nome} da ${da}`;
-      const mov = solo ? m : { ...(m || { contoDest: '' }), id: m ? m.id : nuovoId('m'), tipo: 'E', data, importo, descrizione, categoria, conto: fissi ? m.conto : contoSel, documento: $('#ctDoc').value.trim(), allegato, nota: $('#ctNota').value.trim(), eliminato: false,
-        ...(nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora }) };
-      if (!solo) salva('movimenti', mov, chi, `${descrizione} ${euro(importo)}`);
+      const scritto = qui ? qui.associa({ categoria, importo, descrizione, documento: $('#ctDoc').value.trim(), allegato }, $('#ctNota').value.trim()) : null;
+      if (qui && !scritto) return;
+      const mov = scritto || (solo ? m : { ...(m || { contoDest: '' }), id: m ? m.id : nuovoId('m'), tipo: 'E', data, importo, descrizione, categoria, conto: fissi ? m.conto : contoSel, documento: $('#ctDoc').value.trim(), allegato, nota: $('#ctNota').value.trim(), eliminato: false,
+        ...(nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora }) });
+      if (!solo && !qui) salva('movimenti', mov, chi, `${descrizione} ${euro(importo)}`);
       salva('contributi', { ...(c0 || { id: 'ctb-' + mov.id, ricevuta: '', ricevutaIl: '', inseritoDa: chi, inseritoIl: ora }), movimento: mov.id, da,
         progetto: don ? '' : $('#ctProg').value.trim(), scadenza: don ? '' : $('#ctScad').value, rendicontatoIl: don ? '' : $('#ctFatto').value,
         spese: don ? '' : [...collegate].join(','), eliminato: false, ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, `Contributo da ${da}`);
+      if (qui) { qui.dopo(); return; }
       ctx.chiudiFinestra();
       ctx.avviso(nuovo ? (don && (db.conti.find(x => x.id === contoSel) || {}).tipo !== 'cassa' ? 'Donazione registrata: riaprila per preparare la ricevuta.' : 'Registrato.') : 'Modifica salvata.');
       ctx.disegnaAnni?.();
-      if (nuovo && torna) ctx.vai('banca', { riga: torna }); else ctx.ridisegna();
+      ctx.ridisegna();
     };
   });
 }

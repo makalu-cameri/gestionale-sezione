@@ -5,6 +5,8 @@ import {
   categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto
 } from '../modello.js';
 import { apriRegistrazione, registraVisita } from './sede.js';
+import { donazioneQui } from './contributi.js';
+import { spesaQui } from './spese.js';
 import { origine } from '../origine.js';
 
 let f = { stato: '', mese: '', q: '' };
@@ -1455,7 +1457,7 @@ function apriRiga(ctx, idRiga) {
   const r0 = db.banca.find(x => x.id === idRiga && !x.eliminato);
   if (!r0) { ctx.avviso('Questa riga dell\'estratto non c\'è più: forse è stata eliminata.'); ctx.ridisegna(); return; }
   const id = r0.id;
-  let ridai = false, torna = false, altra = false, idAltra = '', rende = false, idRende = '', qRende = '', qTorna = '', idTorna = '', modo = null, area = null, mod = '', cerca = '', fermo = 0, toccato = false, via = false, base = '', avviso = '', quale = '';
+  let ridai = false, torna = false, altra = false, dona = false, scrive = false, spe = '', idAltra = '', rende = false, idRende = '', qRende = '', qTorna = '', idTorna = '', modo = null, area = null, mod = '', cerca = '', fermo = 0, toccato = false, via = false, base = '', avviso = '', quale = '';
   let doc = { tipo: '', file: null, allegato: '' }, edoc = { tipo: '', file: null, allegato: '' };
   const idRidai = new Set(), spunte = new Set(), spunteMov = new Set(), tolte = new Map();
   const escluse = () => new Set(tolte.keys());
@@ -1811,7 +1813,7 @@ function apriRiga(ctx, idRiga) {
       const altraHtml = () => `<p class="bk-spiega">Che entrata è?</p><div class="sede-voci bk-scelte">${altreCat.map(c => `<button type="button" class="chip" data-altra="${esc(c.id)}" aria-pressed="${idAltra === c.id}">${esc(c.nome)}</button>`).join('')}</div><div class="riga-bottoni"><span class="muto">${euro(resto)}</span><button type="button" class="b b-pri" id="aAgg"${idAltra ? '' : ' disabled'}>Associa</button></div>`;
       const contenuto = () => {
         if (modo === 'reg') return a.usaReg ? scegliHtml() : '';
-        if (modo === 'voce') return `<p class="bk-spiega">Non è ancora scritta? Scegli dove scriverla.</p><div class="bk-vai">${verso === 'E' ? `<button type="button" class="b${a.usaReg ? ' bk-associa' : ''}" data-vai="sede"${a.usaReg ? ` aria-expanded="${chiQui}"` : ''}>Serata in sede · ${dataIt(accreditoPos(r) && dp ? dp : r.data).slice(0, 5)}</button><button type="button" class="b bk-spento" id="palSpento" aria-disabled="true">Palestra</button><button type="button" class="b" data-vai="contributi">Donazioni</button><button type="button" class="b bk-associa" id="tApri" aria-expanded="${torna}">Soldi tornati indietro</button>${altreCat.length ? `<button type="button" class="b bk-associa" id="aApri" aria-expanded="${altra}">Altra entrata</button>` : ''}` : `<button type="button" class="b" data-vai="spese">Spese</button><button type="button" class="b bk-associa" id="rApri" aria-expanded="${ridai}">Rimborso a un socio</button><button type="button" class="b bk-associa" id="qApri" aria-expanded="${rende}">Quota ridata</button>`}</div>${verso === 'E' ? '<p class="bk-spiega" id="palNota" role="status"></p>' : ''}${chiBox()}${torna && verso === 'E' ? tornaHtml() : altra && verso === 'E' ? altraHtml() : ridai && verso === 'U' ? ridaiHtml() : rende && verso === 'U' ? rendeHtml() : ''}`;
+        if (modo === 'voce') return `<p class="bk-spiega">Non è ancora scritta? Scegli dove scriverla.</p><div class="bk-vai">${verso === 'E' ? `<button type="button" class="b${a.usaReg ? ' bk-associa' : ''}" data-vai="sede"${a.usaReg ? ` aria-expanded="${chiQui}"` : ''}>Serata in sede · ${dataIt(accreditoPos(r) && dp ? dp : r.data).slice(0, 5)}</button><button type="button" class="b bk-spento" id="palSpento" aria-disabled="true">Palestra</button><button type="button" class="b bk-associa" id="dApri" aria-expanded="${dona}">Donazioni</button><button type="button" class="b bk-associa" id="tApri" aria-expanded="${torna}">Soldi tornati indietro</button>${altreCat.length ? `<button type="button" class="b bk-associa" id="aApri" aria-expanded="${altra}">Altra entrata</button>` : ''}` : `<button type="button" class="b bk-associa" id="sApri" aria-expanded="${scrive}">Spese</button><button type="button" class="b bk-associa" id="rApri" aria-expanded="${ridai}">Rimborso a un socio</button><button type="button" class="b bk-associa" id="qApri" aria-expanded="${rende}">Quota ridata</button>`}</div>${verso === 'E' ? '<p class="bk-spiega" id="palNota" role="status"></p>' : ''}${chiBox()}${dona && verso === 'E' ? '<div id="dPosto"></div>' : torna && verso === 'E' ? tornaHtml() : altra && verso === 'E' ? altraHtml() : scrive && verso === 'U' ? '<div id="sPosto"></div>' : ridai && verso === 'U' ? ridaiHtml() : rende && verso === 'U' ? rendeHtml() : ''}`;
         if (modo === 'giro') return `<p class="bk-spiega">${SPIEGA.giro}</p>
           <div class="due">
             <label class="campo">${verso === 'E' ? 'Da quale cassa' : 'In quale cassa'}<select id="gConto">${altri.filter(c => c.tipo === 'cassa').map(c => `<option value="${esc(c.id)}"${c.id === contoIniziale ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
@@ -1852,7 +1854,7 @@ function apriRiga(ctx, idRiga) {
       const chi = ctx.utente.nome;
       const salvaRiga = (rr, campi, cosa) => { const agg = { ...rr, ...campi, modificatoDa: chi, modificatoIl: new Date().toISOString() }; salva('banca', agg, chi, `Estratto ${dataIt(rr.data)} ${euro(rr.importo)}: ${cosa}`); return agg; };
       const dopo = strada => {
-        area = null; mod = ''; ricevo = ''; catM = ''; spunte.clear(); spunteMov.clear(); cerca = ''; preGiro = ''; doc = { tipo: '', file: null, allegato: '' };
+        area = null; mod = ''; spe = ''; scrive = false; ricevo = ''; catM = ''; spunte.clear(); spunteMov.clear(); cerca = ''; preGiro = ''; doc = { tipo: '', file: null, allegato: '' };
         if (strada && !chiApri) { const a3 = analizza(indice(db, escluse()), fresca()); if (a3.stato !== 'ok' && !a3.prop) { area = 'associa'; modo = strada; } }
         disegnaF();
       };
@@ -1898,9 +1900,10 @@ function apriRiga(ctx, idRiga) {
         disegnaF();
         if (apre) inVista('.bk-area');
       };
-      box.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; chiApri = false; torna = false; ridai = false; altra = false; rende = false; disegnaF(); });
-      if ($('#rApri')) $('#rApri').onclick = () => { ridai = !ridai; rende = false; disegnaF(); };
-      if ($('#qApri')) $('#qApri').onclick = () => { rende = !rende; ridai = false; disegnaF(); };
+      box.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; chiApri = false; torna = false; ridai = false; altra = false; dona = false; scrive = false; rende = false; disegnaF(); });
+      if ($('#rApri')) $('#rApri').onclick = () => { ridai = !ridai; rende = false; scrive = false; disegnaF(); };
+      if ($('#sApri')) $('#sApri').onclick = () => { scrive = !scrive; ridai = false; rende = false; disegnaF(); inVista('#sApri'); };
+      if ($('#qApri')) $('#qApri').onclick = () => { rende = !rende; ridai = false; scrive = false; disegnaF(); };
       const ascoltaQ = () => box.querySelectorAll('[name="rende"]').forEach(i => i.onchange = () => { idRende = i.value; $('#qAgg').disabled = false; });
       if ($('#qCerca')) { ascoltaQ(); $('#qCerca').oninput = e => { qRende = e.target.value; $('#qElenco').innerHTML = rendeElenco(); ascoltaQ(); }; }
       if ($('#qAgg')) $('#qAgg').onclick = () => {
@@ -1918,8 +1921,9 @@ function apriRiga(ctx, idRiga) {
         }
         idRidai.clear(); ridai = false; riallinea(); dopo('voce');
       };
-      if ($('#tApri')) $('#tApri').onclick = () => { torna = !torna; altra = false; chiApri = false; disegnaF(); };
-      if ($('#aApri')) $('#aApri').onclick = () => { altra = !altra; torna = false; chiApri = false; disegnaF(); };
+      if ($('#tApri')) $('#tApri').onclick = () => { torna = !torna; altra = false; dona = false; chiApri = false; disegnaF(); };
+      if ($('#aApri')) $('#aApri').onclick = () => { altra = !altra; torna = false; dona = false; chiApri = false; disegnaF(); };
+      if ($('#dApri')) $('#dApri').onclick = () => { dona = !dona; torna = false; altra = false; chiApri = false; disegnaF(); inVista('#dApri'); };
       box.querySelectorAll('[data-altra]').forEach(b => b.onclick = () => { idAltra = b.dataset.altra; box.querySelectorAll('[data-altra]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); $('#aAgg').disabled = false; });
       if ($('#aAgg')) $('#aAgg').onclick = () => {
         if (!altreCat.some(c => c.id === idAltra)) return;
@@ -2028,27 +2032,27 @@ function apriRiga(ctx, idRiga) {
         $('#cAssocia').onclick = () => associa([...spunte].filter(k => tutteLibere.some(y => y.spunta && y.x.k === k)));
       }
 
+      const mostraSpesa = mid => { spe = spe === mid ? '' : mid; mod = ''; disegnaF(); inVista('#spQui'); };
       box.querySelectorAll('[data-apri-k]').forEach(b => b.onclick = () => {
         const k = b.dataset.apriK, idm = k.slice(2);
         if (k.startsWith('v:')) { vai(() => { if (!apriRegistrazione(ctx, idm, '', '', id)) ctx.avviso('Questa registrazione non c\'è più.'); }); return; }
         const m = perId[idm];
         if (!m) return;
         const fnt = fonteDi(m), ctb = contributoDi(m);
+        if (fnt === 'rim' || (m.tipo === 'U' && !ctb && !['sed', 'pal', 'cnt'].includes(fnt))) { mostraSpesa(m.id); return; }
         vai(() => {
           if (fnt === 'sed') apriRegistrazione(ctx, '', m.data);
           else if (fnt === 'pal') ctx.vai('palestra');
-          else if (fnt === 'rim') ctx.vai('spese', { apri: m.id, torna: id });
           else if (fnt === 'cnt') ctx.vai('cassa', String(m.id).startsWith('cnt-sposta-') ? { sposta: m.id } : null);
           else if (ctb) ctx.vai('contributi', { apri: m.id });
-          else if (m.tipo === 'U') ctx.vai('spese', { apri: m.id, torna: id });
           else ctx.vai('prima-nota', { q: m.descrizione });
         });
       });
       if ($('#palSpento')) $('#palSpento').onclick = () => { $('#palNota').textContent = 'Registrala nel gestionale della palestra: poi arriva qui da sola.'; };
       box.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => {
         const d = accreditoPos(r) && dp ? dp : r.data;
-        if (b.dataset.vai === 'sede' && a.usaReg) { chiApri = !chiApri; torna = false; altra = false; disegnaF(); inVista('.bk-chi'); return; }
-        vai(() => { if (b.dataset.vai === 'sede') apriRegistrazione(ctx, '', d, a.metodo); else if (b.dataset.vai === 'spese') ctx.vai('spese', { nuova: { data: r.data, importo: resto, conto: banca }, torna: id }); else ctx.vai('contributi', { nuova: { data: r.data, importo: resto.toFixed(2), conto: banca }, torna: id }); });
+        if (b.dataset.vai === 'sede' && a.usaReg) { chiApri = !chiApri; torna = false; altra = false; dona = false; disegnaF(); inVista('.bk-chi'); return; }
+        vai(() => { if (b.dataset.vai === 'sede') apriRegistrazione(ctx, '', d, a.metodo); });
       });
 
       const togli = (k, pos) => {
@@ -2161,7 +2165,7 @@ function apriRiga(ctx, idRiga) {
         const m = perId[b.dataset.mod];
         if (!m) return;
         if (m.tipo === 'U' && m.conto === banca && !/\[reso di /.test(m.nota || '') && (db.categorie.find(c => c.id === m.categoria) || { tipo: 'U' }).tipo === 'U') {
-          vai(() => ctx.vai('spese', { apri: m.id, torna: id, max: Math.max(cent(m.importo), cent(m.importo) - a.R) / 100 }));
+          mostraSpesa(m.id);
           return;
         }
         mod = m.id; area = '';
@@ -2385,6 +2389,22 @@ function apriRiga(ctx, idRiga) {
       aggiornaPonte = () => {
         aggPal();
       };
+      const chiusa = { chiudi: () => { spe = ''; scrive = false; disegnaF(); }, dopo: () => { riallinea(); dopo(); } };
+      if ($('#sPosto')) spesaQui(ctx, $('#sPosto'), null, { data: r.data, importo: resto, conto: banca }, resto, { chiudi: chiusa.chiudi, dopo: () => { riallinea(); dopo('voce'); }, scritta: mid => { const m = db.movimenti.find(x => x.id === mid && !x.eliminato), rr = fresca(); if (m && rr) collega(ctx, rr, m, false); } });
+      const ms = spe && db.movimenti.find(x => x.id === spe && !x.eliminato), li = ms && [...box.querySelectorAll('[data-mod],[data-apri-k]')].find(b => b.dataset.mod === spe || b.dataset.apriK === 'd:' + spe);
+      if (li) {
+        const posto = document.createElement('div');
+        posto.className = 'bk-mod'; posto.id = 'spQui';
+        li.closest('li').append(posto); li.hidden = true;
+        spesaQui(ctx, posto, ms, null, String(spe).startsWith('bnk-') ? Math.max(cent(ms.importo), cent(ms.importo) - a.R) / 100 : 0, chiusa);
+      } else spe = '';
+      if ($('#dPosto')) donazioneQui(ctx, $('#dPosto'), { data: r.data, importo: resto.toFixed(2), conto: banca }, (campi, nota) => {
+        const rr = fresca();
+        if (!rr) return null;
+        const mov = movimentoBanca(db, rr, prossimoN(db, rr), campi);
+        collega(ctx, rr, nota ? { ...mov, nota: `${nota} · ${mov.nota}` } : mov, true);
+        return mov;
+      }, () => { dona = false; riallinea(); dopo('voce'); });
       fermo = performance.now() + 350;
       base = fotoCampi();
     };
