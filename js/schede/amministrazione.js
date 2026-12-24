@@ -566,7 +566,7 @@ function regole(el, ctx) {
     <optgroup label="Entrata o uscita">${ordinate.filter(c => c.attiva !== false || (g.categoria === c.id && !g.conto)).map(c => `<option value="cat:${esc(c.id)}"${g.categoria === c.id && !g.conto ? ' selected' : ''}>${c.tipo === 'E' ? '+ ' : '− '}${esc(c.nome)}${c.attiva === false ? ' (disattivata)' : ''}</option>`).join('')}</optgroup>
     <optgroup label="Giroconto con">${db.conti.filter(c => c.tipo !== 'banca').map(c => `<option value="conto:${esc(c.id)}"${g.conto === c.id ? ' selected' : ''}>↔ Giroconto con ${esc(c.nome)}</option>`).join('')}</optgroup>`;
   el.innerHTML = `
-    <div class="spiega" style="margin-bottom:12px">Quando incolli l'estratto conto, le righe che corrispondono a una regola si sistemano da sole.
+    <div class="spiega" style="margin-bottom:12px">Quando incolli l'estratto conto, le righe che corrispondono a una regola si sistemano da sole. Se cambi una regola, si sistemano anche quelle ancora da sistemare.
       Vale la regola più precisa: prima quelle con causale e testo, poi solo testo, poi solo causale; a parità, la prima dall'alto (una categoria di entrata vale solo per gli importi positivi, una di uscita per i negativi).</div>
     <table class="tab-dati">
       <tr><th style="width:110px">Causale</th><th style="width:28%">La descrizione contiene</th><th>Cosa fare</th><th style="width:70px"></th></tr>
@@ -652,7 +652,7 @@ function registro(el, ctx) {
     ${voci.length ? `<table class="tab-dati"><tr><th style="width:140px">Quando</th><th style="width:170px">Chi</th><th style="width:110px">Azione</th><th style="width:110px">Cosa</th><th>Dettaglio</th></tr>
     ${voci.map(r => `<tr><td class="num">${fmt(r.quando)}</td><td>${esc(r.chi)}</td><td>${esc(r.azione)}</td><td>${esc(r.tabella)}</td><td>${esc(r.dettaglio)}</td></tr>`).join('')}</table>`
     : '<div class="vuoto">Ancora nessuna modifica registrata. Prova a inserire un movimento.</div>'}
-    ${svuotato && svuotato.quando ? `<p class="muto" style="margin:10px 0 0">Ultimo svuotamento del registro: ${fmt(svuotato.quando)}${svuotato.chi ? ` da ${esc(svuotato.chi)}` : ''}${svuotato.voci ? ` (${esc(svuotato.voci)} voci tolte)` : ''}.</p>` : ''}
+    ${svuotato && svuotato.quando ? `<p class="muto" style="margin:10px 0 0">Ultimo svuotamento del registro: ${fmt(svuotato.quando)}${svuotato.chi ? ` da ${esc(svuotato.chi)}` : ''}${svuotato.voci ? ` (${Number(svuotato.voci) === 1 ? '1 voce tolta' : `${esc(svuotato.voci)} voci tolte`})` : ''}.</p>` : ''}
     ${ctx.db.registro.length ? `<div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px">
       <button type="button" class="b" id="svuotaReg">Svuota il registro (${ctx.db.registro.length} ${ctx.db.registro.length === 1 ? 'voce' : 'voci'})</button>
       <span class="muto" id="svuotaSpiega" hidden>Le voci spariscono dall'app e dal foglio: non si possono recuperare dall'app, solo dalla cronologia delle versioni di Google.</span></div>` : ''}`;

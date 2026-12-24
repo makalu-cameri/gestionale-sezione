@@ -1,4 +1,5 @@
-import { attivi, saldi, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto } from '../modello.js';
+import { saldiVeri } from './banca.js';
+import { saldi, attivi, contabili, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -7,10 +8,11 @@ export default {
     const { db, anno } = ctx;
     const annoInCorso = anno === new Date().getFullYear();
     const finoA = annoInCorso ? oggi() : `${anno}-12-31`;
-    const s = saldi(db, finoA);
+    const s = saldiVeri(db, finoA), scritti = saldi(db, finoA);
+    const daSistemare = id => { const d = Math.round((s[id] || 0) * 100) - Math.round((scritti[id] || 0) * 100); return d ? `<br><small class="muto">senza le righe da sistemare in Banca: ${euro(scritti[id] || 0)}</small>` : ''; };
     const futuri = annoInCorso ? attivi(db).filter(m => m.data > finoA).length : 0;
     const totaleLiquidita = db.conti.reduce((t, c) => t + (s[c.id] || 0), 0);
-    const delAnno = attivi(db).filter(m => m.data.startsWith(String(anno)));
+    const delAnno = contabili(db).filter(m => m.data.startsWith(String(anno)));
     let ent = 0, usc = 0;
     const mesi = Array.from({ length: 12 }, () => ({ e: 0, u: 0 }));
     const perCat = {};
@@ -25,7 +27,7 @@ export default {
     }
     ent = Math.round(ent * 100) / 100; usc = Math.round(usc * 100) / 100;
     const max = Math.max(1, ...mesi.map(x => Math.max(x.e, x.u)));
-    const senzaDoc = delAnno.filter(senzaDocumento).length;
+    const senzaDoc = delAnno.filter(m => senzaDocumento(m, cat)).length;
     const aperti = anticipiAperti(db), daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
     const fuori = rendiconto(db, anno).senzaVoce.length;
     const nomeCat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
@@ -36,7 +38,7 @@ export default {
     el.innerHTML = `
     <div class="griglia" style="gap:16px">
       <div class="griglia g4">
-        <div class="carta cifra"><span class="et">Liquidità ${annoInCorso ? 'oggi' : 'al 31/12/' + anno}</span><span class="val num">${euro(totaleLiquidita)}</span><span class="nota">${db.conti.length} conti e casse${futuri ? ` · esclusi ${futuri} movimenti con data futura` : ''}</span></div>
+        <div class="carta cifra"><span class="et">Liquidità ${annoInCorso ? 'oggi' : 'al 31/12/' + anno}</span><span class="val num">${euro(totaleLiquidita)}</span><span class="nota">${db.conti.length} conti e casse${futuri ? ` · ${futuri === 1 ? 'escluso 1 movimento' : `esclusi ${futuri} movimenti`} con data futura` : ''}</span></div>
         <div class="carta cifra"><span class="et">Entrate ${anno}</span><span class="val num e">${euro(ent)}</span></div>
         <div class="carta cifra"><span class="et">Uscite ${anno}</span><span class="val num u">${euro(usc)}</span></div>
         <div class="carta cifra"><span class="et">${ent - usc >= 0 ? 'Avanzo' : 'Disavanzo'} ${anno}</span><span class="val num">${euro(ent - usc)}</span><span class="nota">entrate meno uscite, come nel Bilancio ETS</span></div>
@@ -61,7 +63,7 @@ export default {
             <li><button class="link" data-vai="rimborsi">Spese da rimborsare ai soci (tutti gli anni)</button><span class="pillola ${aperti.length ? 'warn' : ''}">${aperti.length ? euro(daRimb) : 0}</span></li>
           </ul>
           <h2 style="margin-top:16px">Saldi per conto</h2>
-          <ul class="elenco">${db.conti.map(c => `<li><button class="link" data-conto="${esc(c.id)}">${esc(c.nome)}</button><b class="num">${euro(s[c.id])}</b></li>`).join('')}</ul>
+          <ul class="elenco">${db.conti.map(c => { const n = daSistemare(c.id), b = `<button class="link" data-conto="${esc(c.id)}">${esc(c.nome)}</button>`; return `<li>${n ? `<span>${b}${n}</span>` : b}<b class="num">${euro(s[c.id])}</b></li>`; }).join('')}</ul>
         </div>
       </div>
 

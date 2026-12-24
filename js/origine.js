@@ -11,7 +11,9 @@ const FONTI = {
 export function origine(db, m) {
   if (!m || !m.id) return null;
   const f = FONTI[String(m.id).split('-')[0]];
-  const riga = (db.banca || []).find(r => !r.eliminato && collegatiDi(r).includes(m.id));
+  const nata = r => { const p = `bnk-${r.id}-`, s = String(m.id); return s.startsWith(p) && /^\d+$/.test(s.slice(p.length)); };
+  const riga = (db.banca || []).find(r => !r.eliminato && collegatiDi(r).includes(m.id)) || (f && f.pagina === 'banca' ? (db.banca || []).find(r => !r.eliminato && nata(r)) : null);
+  const chiuso = !!(f && f.pagina === 'banca' && (/\[ricevuti [^\]]+\]/.test(m.nota || '') || (m.tipo === 'U' && m.conto === 'pos_transito')));
   if (!f && !riga) return null;
   const parti = [];
   if (f && f.pagina === 'spese') parti.push(`Rimborso di una spesa anticipata da un socio: data, importo e conto sono bloccati. Se è sbagliato, usa <b>Annulla rimborso</b> nella pagina Spese.`);
@@ -23,7 +25,8 @@ export function origine(db, m) {
   return {
     pagina: f ? f.pagina : 'banca',
     nome: f ? f.nome : 'Banca',
-    soloLettura: !!(f && f.tutto),
+    soloLettura: !!(f && f.tutto) || chiuso,
+    riga: riga ? riga.id : '',
     fissi: true,
     eliminabile: false,
     testo: parti.join(' ')

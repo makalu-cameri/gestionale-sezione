@@ -82,16 +82,72 @@ export function tipoContributo(db, m) {
   return c ? TIPI_CONTRIBUTO.find(t => t.voce === c.voce) || null : null;
 }
 export const TIPI_DOC = [['scontrino', 'Scontrino'], ['fattura', 'Fattura'], ['ricevuta', 'Ricevuta'], ['altro', 'Altro']];
-export const senzaDocumento = m => m.tipo === 'U' && !m.documento && !m.allegato;
+export const latoDi = (m, cat) => m.tipo === 'G' ? 'G' : cat[m.categoria]?.tipo || m.tipo;
+export const senzaDocumento = (m, cat) => m.tipo === 'U' && !m.documento && !m.allegato && !(cat && latoDi(m, cat) === 'E');
 export function anticipiAperti(db) {
   const vivi = new Set(db.movimenti.filter(m => !m.eliminato).map(m => m.id));
   return (db.anticipi || []).filter(a => !a.eliminato && !(a.movimento && vivi.has(a.movimento)));
 }
 
+export function mancantiAperti(db) {
+  const ric = {};
+  for (const m of attivi(db)) { const k = (/\[ricevuti ([^\]]+)\]/.exec(m.nota || '') || [])[1]; if (k) ric[k] = (ric[k] || 0) + Math.round(m.importo * 100); }
+  return attivi(db).filter(m => m.tipo === 'U' && m.conto === POS_TRANSITO && !/^(sed|pal)-/.test(String(m.id))).map(m => ({ m, resta: (Math.round(m.importo * 100) - (ric[m.id] || 0)) / 100 })).filter(x => x.resta > 0);
+}
+
+export function contabili(db) {
+  const banca = contoBanca(db), righe = (db.banca || []).filter(r => !r.eliminato), arrivo = new Map(), adesso = oggi().slice(0, 4);
+  for (const r of righe) for (const k of [...collegatiDi(r).map(x => 'm:' + x), ...incassiDi(r).map(x => x.replace(/^\?/, '').replace(/=.*$/, ''))]) if (!arrivo.has(k) || r.data > arrivo.get(k)) arrivo.set(k, r.data);
+  let persone = null;
+  const diSerata = id => {
+    if (!persone) { persone = new Map(); for (const r of sedeAttive(db)) { const k = `sed-${r.data}-${r.categoria || 'senza'}-${String(r.metodo).toLowerCase()}`; if (!persone.has(k)) persone.set(k, []); persone.get(k).push(r); } }
+    return persone.get(id) || [];
+  };
+  const sposta = (data, k, diretta) => {
+    const y = data.slice(0, 4), a = arrivo.get(k);
+    if (a) return a.slice(0, 4) !== y ? a : '';
+    return y < adesso && righe.length && (diretta ? data >= `${y}-11-16` : fuori.get(y)?.has(k)) ? `${Number(y) + 1}-01-01` : '';
+  };
+  const fuori = new Map(), vivi = attivi(db), conNomi = new Set(righe.filter(r => incassiDi(r).length).flatMap(r => collegatiDi(r)));
+  if (righe.length) for (const y of new Set(vivi.map(m => m.data.slice(0, 4)).filter(a => a < adesso))) {
+    const fine = `${y}-12-31`, c = m => Math.round(m.importo * 100);
+    let resta = Math.round((Number(db.conti.find(x => x.id === POS_TRANSITO)?.saldoIniziale) || 0) * 100);
+    const voci = [];
+    for (const m of vivi) {
+      if (m.data > fine || conNomi.has(m.id)) continue;
+      if (m.tipo === 'G') { if (m.contoDest === POS_TRANSITO) resta += c(m); if (m.conto === POS_TRANSITO) resta -= c(m); continue; }
+      if (m.conto !== POS_TRANSITO) continue;
+      const parti = new Map();
+      if (String(m.id).startsWith('sed-')) for (const r of diSerata(m.id)) parti.set('v:' + r.visita, (parti.get('v:' + r.visita) || 0) + Math.round(Number(r.importo) * 100));
+      else parti.set('m:' + m.id, c(m));
+      for (const [k, i] of parti) {
+        if (arrivo.has(k)) continue;
+        resta += m.tipo === 'E' ? i : -i;
+        if (m.tipo === 'E' && m.data >= `${y}-11-16`) voci.push({ k, i, data: m.data });
+      }
+    }
+    const set = new Set();
+    for (const v of voci.sort((a, b) => b.data.localeCompare(a.data))) { if (resta <= 0) break; if (v.i <= resta) { set.add(v.k); resta -= v.i; } }
+    fuori.set(y, set);
+  }
+  const out = [];
+  for (const m of attivi(db)) {
+    if (m.tipo === 'G' || (m.conto !== banca && m.conto !== POS_TRANSITO)) { out.push(m); continue; }
+    const parti = new Map();
+    if (String(m.id).startsWith('sed-')) for (const r of diSerata(m.id)) { const d = sposta(m.data, 'v:' + r.visita); if (d) parti.set(d, (parti.get(d) || 0) + Math.round(Number(r.importo) * 100)); }
+    else { const d = sposta(m.data, 'm:' + m.id, m.conto === banca); if (d) parti.set(d, Math.round(m.importo * 100)); }
+    if (!parti.size) { out.push(m); continue; }
+    const resto = Math.round(m.importo * 100) - [...parti.values()].reduce((t, c) => t + c, 0);
+    if (resto) out.push({ ...m, importo: resto / 100 });
+    for (const [d, c] of parti) out.push({ ...m, importo: c / 100, data: d, pagato: m.data, attesa: d.endsWith('-01-01') });
+  }
+  return out;
+}
+
 export function saldi(db, finoA) {
   const s = {};
   db.conti.forEach(c => { s[c.id] = Number(c.saldoIniziale) || 0; });
-  for (const m of attivi(db)) {
+  for (const m of contabili(db)) {
     if (finoA && m.data > finoA) continue;
     if (m.tipo === 'E') s[m.conto] = (s[m.conto] || 0) + m.importo;
     else if (m.tipo === 'U') s[m.conto] = (s[m.conto] || 0) - m.importo;
@@ -106,7 +162,7 @@ export function saldi(db, finoA) {
 export function rendiconto(db, anno) {
   const cat = Object.fromEntries(db.categorie.map(c => [c.id, c]));
   const perVoce = {}, senzaVoce = [];
-  for (const m of attivi(db)) {
+  for (const m of contabili(db)) {
     if (!m.data.startsWith(String(anno)) || m.tipo === 'G') continue;
     const c = cat[m.categoria];
     if (!c || !c.voce) { senzaVoce.push(m); continue; }

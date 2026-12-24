@@ -1,10 +1,12 @@
 import { salva, elimina } from '../dati.js';
 import { attivi, saldi, euro, esc, dataIt, leggiImporto, nuovoId } from '../modello.js';
+import { inArrivo } from './banca.js';
 
 const BANCONOTE = [10000, 5000, 2000, 1000, 500];
 const MONETE = [200, 100, 50, 20, 10, 5, 2, 1];
 const TAGLI = [...BANCONOTE, ...MONETE];
 let scelta = '';
+let attesa = [];
 
 const r2 = n => Math.round(n * 100) / 100;
 const zero = d => Math.abs(d) < 0.005;
@@ -13,7 +15,7 @@ const nomeTaglio = c => c >= 100 ? `${c / 100} €` : `${(c / 100).toFixed(2).re
 const chiave = c => String(c / 100);
 const conSegno = v => zero(v) ? euro(0) : (v > 0 ? '+' : '−') + euro(Math.abs(v));
 const palestra = c => c.id === 'cassa_pal' || /palestra/i.test(c.nome || '');
-const attesoAl = (db, data, id) => r2(saldi(db, data)[id] || 0);
+const attesoAl = (db, data, id) => r2((saldi(db, data)[id] || 0) + attesa.filter(x => x.conto === id && x.data <= data).reduce((t, x) => t + x.c, 0) / 100);
 const diffOra = (db, c) => r2(Number(c.contato) - attesoAl(db, c.data, c.conto));
 const movimentoVivo = (db, c) => c.movimento ? db.movimenti.find(m => m.id === c.movimento && !m.eliminato) : null;
 const PILLOLA = { ok: 'ok', no: 'no', piu: 'warn' };
@@ -53,6 +55,7 @@ export default {
   titolo: 'Cassa',
   disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
+    attesa = inArrivo(db);
     let daAprire = null;
     if (ctx.filtro) {
       daAprire = ctx.filtro.sposta ? db.movimenti.find(m => m.id === ctx.filtro.sposta && !m.eliminato && spostamento(m)) || null : null;
@@ -78,7 +81,8 @@ export default {
     const conte = (db.conte || []).filter(c => !c.eliminato && c.conto === cassa.id)
       .sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.inseritoIl).localeCompare(String(a.inseritoIl)));
     const ultima = conte[0];
-    const movCassa = attivi(db).map(m => ({ m, v: r2(effetto(m, cassa.id)) })).filter(x => x.v !== 0);
+    const movCassa = [...attivi(db).map(m => ({ m, v: r2(effetto(m, cassa.id)) })),
+      ...attesa.filter(x => x.conto === cassa.id).map(x => ({ m: { id: '', tipo: 'G', data: x.data, descrizione: x.c < 0 ? 'Contanti portati in banca' : 'Contanti presi dalla banca' }, v: x.c / 100, attesa: true }))].filter(x => x.v !== 0);
     const dopoUltima = ultima ? movCassa.filter(x => x.m.data > ultima.data && x.m.data <= oggiIso).length : 0;
     const dUltima = ultima ? diffOra(db, ultima) : 0;
     const daCercare = ultima && !zero(dUltima);
@@ -107,8 +111,8 @@ export default {
         <span class="num ${v > 0 ? 'e' : 'u'}">${conSegno(v)}</span>
       </button>`;
 
-    const rigaMov = ({ m, v }) => {
-      const sotto = spostamento(m) ? `Spostamento${m.nota ? ' · ' + String(m.nota).slice(0, 80) : ''}`
+    const rigaMov = ({ m, v, attesa: daConf }) => {
+      const sotto = daConf ? 'Da confermare in Banca' : spostamento(m) ? `Spostamento${m.nota ? ' · ' + String(m.nota).slice(0, 80) : ''}`
         : m.tipo === 'G' ? (v > 0 ? `Giroconto da ${nomi[m.conto] || '?'}` : `Giroconto verso ${nomi[m.contoDest] || '?'}`)
         : `${m.tipo === 'E' ? 'Entrata' : 'Uscita'}${cat[m.categoria] ? ' · ' + cat[m.categoria] : ''}`;
       if (spostamento(m)) return `<button type="button" class="sp-riga" data-sposta="${esc(m.id)}">
@@ -126,7 +130,6 @@ export default {
     };
 
     el.innerHTML = `<div class="griglia" style="gap:16px">
-      <div class="spiega">Conta i contanti che ci sono davvero in cassa e scrivi quanto hai trovato: il gestionale ti dice se torna con quello che risulta registrato. Se non torna, qui sotto trovi i movimenti da ricontrollare.</div>
       ${casse.length > 1 ? `<div class="seg" role="group" aria-label="Quale cassa">${casse.map(c => `<button type="button" data-cassa="${esc(c.id)}" aria-pressed="${c.id === cassa.id}">${esc(c.nome)}</button>`).join('')}</div>` : ''}
       ${palestra(cassa) ? '<div class="spiega warn">Cassa palestra: i pagamenti in contanti arrivano nel gestionale uno per uno dal sistema della palestra, appena sono registrati nella pagina Palestra. Così puoi confrontare la cassa pagamento per pagamento: se trovi contanti in più, controlla prima che tutti gli incassi siano stati registrati in Palestra.</div>' : ''}
       <div class="griglia g3">

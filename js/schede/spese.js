@@ -1,5 +1,5 @@
 import { salva, elimina, caricaDocumento, linkDocumento } from '../dati.js';
-import { attivi, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi } from '../modello.js';
+import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi } from '../modello.js';
 import { origine } from '../origine.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
@@ -8,7 +8,7 @@ let q = '', senzaDoc = false;
 
 const nomeDoc = t => (TIPI_DOC.find(x => x[0] === t) || [, ''])[1];
 const numAuto = (t, d) => `${t && t !== 'altro' ? nomeDoc(t) : 'Documento'} del ${dataIt(d)}`;
-const rifDoc = m => m.documento && m.documento === numAuto(m.tipoDoc, m.data) ? m.documento : [nomeDoc(m.tipoDoc), m.documento].filter(Boolean).join(' ');
+const rifDoc = m => m.documento && m.documento === numAuto(m.tipoDoc, m.pagato || m.data) ? m.documento : [nomeDoc(m.tipoDoc), m.documento].filter(Boolean).join(' ');
 window.addEventListener('hashchange', () => { if (location.hash !== '#/spese') { q = ''; senzaDoc = false; } });
 
 function doc(r) {
@@ -24,9 +24,10 @@ export default {
   titolo: 'Spese',
   disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
-    let daAprire = null, sparito = false;
+    let daAprire = null, sparito = false, nuova = null, torna = '';
     if (ctx.filtro) {
       const trovato = ctx.filtro.apri ? db.movimenti.find(m => m.id === ctx.filtro.apri && !m.eliminato) || null : null;
+      nuova = ctx.filtro.nuova || null; torna = ctx.filtro.torna || '';
       daAprire = trovato && trovato.tipo === 'U' ? trovato : null;
       sparito = !!ctx.filtro.apri && !trovato;
       senzaDoc = !!ctx.filtro.senzaDoc; q = ''; ctx.filtro = null;
@@ -36,9 +37,12 @@ export default {
 
     const cat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
     const conto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
-    const uscite = attivi(db).filter(m => m.tipo === 'U' && m.data.startsWith(String(anno))).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
-    const totale = uscite.reduce((t, m) => t + m.importo, 0);
-    const mancano = uscite.filter(senzaDocumento).length;
+    const entrateCat = new Set(db.categorie.filter(c => c.tipo === 'E').map(c => c.id));
+    const uscite = contabili(db).filter(m => m.tipo === 'U' && !entrateCat.has(m.categoria) && !/\[reso di [^\]]+\]/.test(m.nota || '') && m.data.startsWith(String(anno))).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
+    const resi = {}; attivi(db).forEach(m => { const k = (/\[torna da ([^\]]+)\]/.exec(m.nota || '') || [])[1]; if (k) (resi[k] = resi[k] || []).push(m); });
+    const speseCat = new Set(db.categorie.filter(c => c.tipo === 'U').map(c => c.id));
+    const totale = uscite.reduce((t, m) => t + m.importo, 0) - contabili(db).filter(m => m.tipo === 'E' && speseCat.has(m.categoria) && m.data.startsWith(String(anno))).reduce((t, m) => t + m.importo, 0);
+    const mancano = uscite.filter(m => senzaDocumento(m)).length;
     const aperti = anticipiAperti(db).sort((a, b) => a.data.localeCompare(b.data));
     const perSocio = {};
     aperti.forEach(a => { (perSocio[a.socio] = perSocio[a.socio] || []).push(a); });
@@ -50,11 +54,10 @@ export default {
     visibili.forEach(m => { const k = Number(m.data.slice(5, 7)) - 1; let g = mesi.find(x => x.k === k); if (!g) mesi.push(g = { k, righe: [], tot: 0 }); g.righe.push(m); g.tot += m.importo; });
 
     el.innerHTML = `<div class="griglia" style="gap:16px">
-      <div class="spiega">Qui registri scontrini, fatture e rimborsi spese. Ogni spesa diventa un movimento con la sua categoria di bilancio: quelle pagate dalla banca le ritrovi poi in <b>Banca</b> per il controllo con l'estratto conto.</div>
       <div class="griglia g3">
-        <div class="carta cifra"><span class="et">Uscite ${anno}</span><span class="val num u">${euro(totale)}</span><span class="nota">${uscite.length} spese registrate</span></div>
+        <div class="carta cifra"><span class="et">Uscite ${anno}</span><span class="val num u">${euro(totale)}</span><span class="nota">${uscite.length === 1 ? '1 spesa registrata' : `${uscite.length} spese registrate`}</span></div>
         <button type="button" class="carta cifra sp-carta" data-senzadoc><span class="et">Senza documento</span><span class="val num ${mancano ? 'u' : 'e'}">${mancano}</span><span class="nota">${mancano ? 'manca scontrino o fattura' : 'tutte con documento'}</span></button>
-        <div class="carta cifra"><span class="et">Da rimborsare ai soci</span><span class="val num ${aperti.length ? 'u' : ''}">${euro(daRimb)}</span><span class="nota">${aperti.length ? `${Object.keys(perSocio).length} ${Object.keys(perSocio).length === 1 ? 'socio' : 'soci'} · ${aperti.length} spese anticipate` : 'nessuna spesa anticipata'}</span></div>
+        <div class="carta cifra"><span class="et">Da rimborsare ai soci</span><span class="val num ${aperti.length ? 'u' : ''}">${euro(daRimb)}</span><span class="nota">${aperti.length ? `${Object.keys(perSocio).length} ${Object.keys(perSocio).length === 1 ? 'socio' : 'soci'} · ${aperti.length === 1 ? '1 spesa anticipata' : `${aperti.length} spese anticipate`}` : 'nessuna spesa anticipata'}</span></div>
       </div>
       ${aperti.length ? `<div class="carta sp-rimb">
         <h2>Da rimborsare</h2>
@@ -77,13 +80,12 @@ export default {
         ${mesi.length ? mesi.map(g => `<div class="sp-mese"><span>${MESI_LUNGHI[g.k]}</span><span class="num">${euro(g.tot)}</span></div>
           ${g.righe.map(m => `<button type="button" class="sp-riga" data-mov="${esc(m.id)}">
             <span class="dt num">${dataIt(m.data)}</span>
-            <span class="sp-cosa"><b>${esc(m.descrizione)}</b><small>${esc(cat[m.categoria] || 'Senza categoria')} · ${esc(conto[m.conto] || '')}${m.tipoDoc || m.documento ? ` · ${esc(rifDoc(m))}` : ''}</small></span>
+            <span class="sp-cosa"><b>${esc(m.descrizione)}</b><small>${esc(cat[m.categoria] || 'Senza categoria')} · ${esc(conto[m.conto] || '')}${m.pagato ? ` · ${m.attesa ? 'non ancora uscita dalla banca' : `scritta il ${dataIt(m.pagato)}`}` : ''}${m.tipoDoc || m.documento ? ` · ${esc(rifDoc(m))}` : ''}</small>${(resi[m.id] || []).map(x => `<small><span class="pillola ok">tornati ${euro(x.importo)}</span> il ${dataIt(x.data)}</small>`).join('')}</span>
             <span class="sp-doc">${doc(m)}</span>
             <span class="num u">${euro(m.importo)}</span>
           </button>`).join('')}`).join('')
         : `<div class="vuoto">${uscite.length ? 'Nessuna spesa con questi filtri.' : `Nessuna spesa registrata nel ${anno}.`}</div>`}
       </div>
-      <p class="muto" style="margin:0">Le uscite create da Banca compaiono qui. Ogni spesa la trovi anche in Movimenti, il registro da consultare.</p>
     </div>`;
 
     const campo = el.querySelector('#spQ');
@@ -93,19 +95,20 @@ export default {
     el.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => apri(ctx, db.movimenti.find(m => m.id === b.dataset.mov), null));
     el.querySelectorAll('[data-anticipo]').forEach(b => b.onclick = () => apri(ctx, null, db.anticipi.find(a => a.id === b.dataset.anticipo)));
     el.querySelectorAll('[data-rimborsa]').forEach(b => b.onclick = () => rimborsa(ctx, perSocio[b.dataset.rimborsa], b.dataset.rimborsa));
-    if (daAprire) apri(ctx, daAprire, null); else if (sparito) ctx.avviso('Questo movimento non c\'è più.');
+    if (nuova) apri(ctx, null, null, nuova, torna); else if (daAprire) apri(ctx, daAprire, null); else if (sparito) ctx.avviso('Questo movimento non c\'è più.');
   }
 };
 
-function apri(ctx, m, ant) {
+function apri(ctx, m, ant, da, torna) {
   const { db } = ctx;
   const nuovo = !m && !ant;
-  const r = m || ant || { data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', documento: '', tipoDoc: '', allegato: '', nota: '' };
-  let pagata = ant ? ANTICIPATA : (m ? m.conto : (db.conti.find(c => c.tipo === 'cassa') || db.conti[0] || {}).id);
+  const r = m || ant || { data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', documento: '', tipoDoc: '', allegato: '', nota: '', ...(da ? { data: da.data, importo: da.importo } : {}) };
+  let pagata = da ? da.conto : ant ? ANTICIPATA : (m ? m.conto : (db.conti.find(c => c.tipo === 'cassa') || db.conti[0] || {}).id);
   let tipoDoc = r.tipoDoc || '';
   let allegato = r.allegato || '';
+  const autoPrima = !!r.documento && !r.allegato && r.documento === numAuto(r.tipoDoc, r.data);
   const soci = [...new Set([...sedeAttive(db).map(nomeCompleto), ...(db.anticipi || []).map(a => a.socio)].filter(Boolean))].sort();
-  const categorie = db.categorie.filter(c => c.tipo === 'U' && (c.attiva !== false || c.id === r.categoria)).sort((a, b) => a.nome.localeCompare(b.nome));
+  const categorie = db.categorie.filter(c => (c.tipo === 'U' && c.attiva !== false) || c.id === r.categoria).sort((a, b) => a.nome.localeCompare(b.nome));
   const opzPagata = [...db.conti.map(c => [c.id, c.nome]), ...(m ? [] : [[ANTICIPATA, 'Anticipata da un socio']])];
   const o = m ? origine(db, m) : null;
   const sola = !!(o && o.soloLettura);
@@ -147,7 +150,7 @@ function apri(ctx, m, ant) {
       fin.querySelectorAll('[data-doc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.doc === tipoDoc)));
       fin.querySelectorAll('[data-pag]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pag === pagata)));
       if ($('#spSocioL')) $('#spSocioL').hidden = pagata !== ANTICIPATA;
-      $('#spNum').placeholder = tipoDoc || allegato || file ? `Se lo lasci vuoto: ${numAuto(tipoDoc, $('#spData').value || r.data)}` : 'Es. 123/2026';
+      $('#spNum').placeholder = allegato || file || (tipoDoc && autoPrima) ? `Se lo lasci vuoto: ${numAuto(tipoDoc, $('#spData').value || r.data)}` : 'Es. 123/2026';
     };
     const disegnaAll = () => {
       const url = linkDocumento(allegato);
@@ -202,14 +205,15 @@ function apri(ctx, m, ant) {
         catch (er) { $('#spErr').textContent = 'Documento non caricato: ' + er.message; $('#spSalva').disabled = false; $('#spSalva').textContent = 'Salva'; return; }
       }
       const numero = $('#spNum').value.trim();
-      const comune = { data, importo, descrizione: descr, categoria, tipoDoc, documento: numero || (tipoDoc || allegato ? numAuto(tipoDoc, data) : ''), allegato, nota: $('#spNota').value.trim(), eliminato: false };
+      const comune = { data, importo, descrizione: descr, categoria, tipoDoc, documento: numero || (allegato || (tipoDoc && autoPrima) ? numAuto(tipoDoc, data) : ''), allegato, nota: $('#spNota').value.trim(), eliminato: false };
       const firma = nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora };
       if (ant || pagata === ANTICIPATA) salva('anticipi', { ...(ant || { movimento: '' }), ...comune, socio: ant ? ant.socio : socio, ...firma }, chi, `Anticipata da ${ant ? ant.socio : socio}: ${descr} ${euro(importo)}`);
       else salva('movimenti', { ...(m || { contoDest: '' }), ...comune, tipo: 'U', conto: fissi ? m.conto : pagata, ...firma }, chi, `${descr} ${euro(importo)}`);
+      const annoConta = ((!nuovo && m ? contabili(db).find(x => x.id === m.id) : null) || { data }).data.slice(0, 4);
       ctx.chiudiFinestra();
-      ctx.avviso(pagata === ANTICIPATA && !ant ? `Spesa anticipata da ${socio}: la trovi in Da rimborsare.` : !data.startsWith(String(ctx.anno)) ? `Salvata nell'esercizio ${data.slice(0, 4)}.` : nuovo ? 'Spesa registrata.' : 'Modifica salvata.');
+      ctx.avviso(pagata === ANTICIPATA && !ant ? `Spesa anticipata da ${socio}: la trovi in Da rimborsare.` : annoConta !== String(ctx.anno) ? `Salvata nell'esercizio ${annoConta}.` : nuovo ? 'Spesa registrata.' : 'Modifica salvata.');
       ctx.disegnaAnni?.();
-      ctx.ridisegna();
+      if (nuovo && torna) ctx.vai('banca', { riga: torna }); else ctx.ridisegna();
     };
   });
 }

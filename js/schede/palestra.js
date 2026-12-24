@@ -146,7 +146,7 @@ function mesePerMese(I, anno, nomeMese, elenco, P) {
   const max = Math.max(...I.mesi.map(m => m.tot), 1);
   const riga = t => `<small class="muto" style="display:block">${t}</small>`;
   const ponte = (m, stato, forte) => m.tot ? `<span style="white-space:nowrap">${forte ? `<b>${m.tx ? pagamenti(m.tx) : 'dal ponte'}</b>` : m.tx ? pagamenti(m.tx) : 'totale del mese'} ${stato}</span>${riga(voci(m.met))}${riga(voci(m.att))}` : stato || '<span class="muto">–</span>';
-  const nota = P ? P.nota : `<p class="muto" style="margin-bottom:0">Solo lettura: entrate registrate nei movimenti con le categorie della palestra. Qui non si registra nulla, per non creare doppioni.${I.stimati ? ` ${I.stimati === 1 ? 'Escluso 1 movimento stimato' : `Esclusi ${I.stimati} movimenti stimati`}.` : ''}</p>`;
+  const nota = P ? P.nota : `${I.stimati ? `<p class="muto" style="margin-bottom:0">${I.stimati === 1 ? 'Escluso 1 movimento stimato' : `Esclusi ${I.stimati} movimenti stimati`}.</p>` : ''}`;
   return `<div class="carta"><h2>Mese per mese · ${anno}</h2>
       ${I.n ? `<div class="barre">${I.mesi.map((m, i) => `
         <div class="mese" title="${MESI[i]}: ${euro(m.tot)}, ${incassi(m.n)}">
@@ -176,7 +176,7 @@ function registra(ctx, st, nome) {
     ...st.aggiornati.map(({ m, v }) => ({ ...m, importo: v.importo, data: v.data, descrizione: v.descrizione, nota: v.nota, documento: v.documento, conto: String(m.id).startsWith('pal-t-') ? v.conto || m.conto : m.conto, categoria: m.categoria || v.categoria, eliminato: false, modificatoDa: chi, modificatoIl: ora })),
     ...st.obsoleti.map(m => ({ ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora }))
   ];
-  const parti = [st.nuovi.length && `${st.nuovi.length} nuovi`, st.aggiornati.length && `${st.aggiornati.length} aggiornati`, st.obsoleti.length && `${st.obsoleti.length} tolti`].filter(Boolean);
+  const parti = [st.nuovi.length && `${st.nuovi.length} ${st.nuovi.length === 1 ? 'nuovo' : 'nuovi'}`, st.aggiornati.length && `${st.aggiornati.length} ${st.aggiornati.length === 1 ? 'aggiornato' : 'aggiornati'}`, st.obsoleti.length && `${st.obsoleti.length} ${st.obsoleti.length === 1 ? 'tolto' : 'tolti'}`].filter(Boolean);
   salvaMolti('movimenti', record, chi, `Palestra ${nome}: ${parti.join(', ')}`);
   return st.daFare;
 }
@@ -338,7 +338,7 @@ function mostra(el, ctx, d) {
           ${tx.length ? `<li><span>Contanti non ancora versati<small class="muto">${V.dopo.da ? `incassati dopo il versamento del ${dataIt(V.dopo.da)}` : 'nessun versamento dalla cassa palestra'}</small></span><b class="num">${euro(V.dopo.contanti)}</b></li>` : ''}
         </ul>
       </div>`;
-  const nota = `<p class="muto" style="margin-bottom:0">Totali dai movimenti registrati: i pagamenti del ponte ci entrano da soli e si contano una volta sola. Il ponte non contiene nomi né dati personali.${I.stimati ? ` ${I.stimati === 1 ? 'Escluso 1 movimento stimato' : `Esclusi ${I.stimati} movimenti stimati`}.` : ''}</p>
+  const nota = `${I.stimati ? `<p class="muto" style="margin-bottom:0">${I.stimati === 1 ? 'Escluso 1 movimento stimato' : `Esclusi ${I.stimati} movimenti stimati`}.</p>` : ''}
       ${mancaRegola ? '<p class="u" style="margin-bottom:0">I mesi senza categoria o conto si registrano appena li scegli in «Categorie e conti», qui sotto.</p>' : ''}
       ${senzaAnno ? `<p class="u" style="margin-bottom:0">${senzaAnno} ${senzaAnno === 1 ? 'pagamento è' : 'pagamenti sono'} senza metodo (POS, contanti o bonifico) e non ${senzaAnno === 1 ? 'viene registrato' : 'vengono registrati'}: correggili nel gestionale della palestra.</p>` : ''}`;
   const P = { mesi, anno: { tot: tot.tutto, tx: txAnno, att: perAtt, met: perMet }, stato: i => mesi[i].tot || statoDi(i).bloccato ? cellaStato(statoDi(i)) : '', nota };
@@ -360,8 +360,7 @@ function mostra(el, ctx, d) {
       ${versAnno.length ? `<div style="overflow-x:auto"><table class="tab-dati">
         <tr><th>Versamento</th><th>Incassi in contanti</th><th class="num">Contanti incassati</th><th class="num">Versato</th><th class="num">Differenza</th></tr>
         ${versAnno.map(v => `<tr><td>${dataIt(v.a)}</td><td class="muto">${v.giorni} ${v.giorni === 1 ? 'giorno' : 'giorni'}${v.da ? ` dal ${dataIt(v.da)}` : ''}</td><td class="num">${euro(v.contanti)}</td><td class="num">${euro(v.versato)}</td><td class="num">${differenza(v.diff)}</td></tr>`).join('')}
-      </table></div>` : '<p class="muto" style="margin:0">Nessun versamento dalla cassa palestra registrato quest\'anno. I versamenti si registrano in Banca come spostamento dalla Cassa palestra.</p>'}
-      <p class="muto" style="margin-bottom:0">Contano tutti i pagamenti in contanti registrati nel gestionale della palestra, serate e attività giovani.</p>
+      </table></div>` : '<p class="muto" style="margin:0">Nessun versamento dalla cassa palestra registrato quest\'anno. I contanti portati in banca si segnano in Banca: «Contanti portati in banca».</p>'}
     </div>` : ''}
     <div class="carta"><h2>Categorie e conti</h2>
       <h3 style="margin:0 0 8px;font-size:14px">Categoria per attività</h3>
@@ -404,7 +403,7 @@ function mostra(el, ctx, d) {
     if (!via.length) { ctx.avviso('Nessun movimento da togliere: quelli stimati sono tutti abbinati in Banca.'); return; }
     if (ts.dataset.conferma !== '1') { ts.dataset.conferma = '1'; ts.textContent = `Conferma: togli ${via.length} ${via.length === 1 ? 'movimento' : 'movimenti'}`; return; }
     const chi = ctx.utente.nome, ora = new Date().toISOString();
-    salvaMolti('movimenti', via.map(m => ({ ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora })), chi, `Palestra: tolti ${via.length} movimenti stimati`);
+    salvaMolti('movimenti', via.map(m => ({ ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora })), chi, `Palestra: ${via.length === 1 ? 'tolto 1 movimento stimato' : `tolti ${via.length} movimenti stimati`}`);
     ctx.avviso(`${via.length} ${via.length === 1 ? 'movimento stimato tolto' : 'movimenti stimati tolti'}${stimatiBanca ? `, ${stimatiBanca} lasciati perché abbinati in Banca` : ''}.`);
     ridisegna();
   };

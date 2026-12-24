@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -13,6 +13,8 @@ let giorno = oggi();
 let visto = giorno;
 let bozza = nuova();
 let trovata = '';
+let daModificare = '';
+let tornaIn = null;
 let annoVisto = 0;
 
 const piatto = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -44,13 +46,16 @@ function seguiEsercizio({ db, anno }) {
   giorno = ora.startsWith(`${anno}-`) ? ora : sedeAttive(db).reduce((u, r) => r.data.startsWith(`${anno}-`) && r.data > u ? r.data : u, '') || `${anno}-01-01`;
 }
 
-export function apriRegistrazione(ctx, visita, data) {
+export function apriRegistrazione(ctx, visita, data, metodo, riga) {
   const r = visita ? sedeAttive(ctx.db).find(x => x.visita === visita) : null;
   if (!r && !data) return false;
   seguiOggi();
   annoVisto = ctx.anno;
   giorno = r ? r.data : data;
   trovata = r ? r.visita : '';
+  daModificare = r && (bozza.visita || (!bozza.nome && !bozza.cognome && !Object.keys(bozza.voci).length)) ? r.visita : '';
+  tornaIn = daModificare && riga ? { riga, visita: daModificare, quando: Date.now() } : null;
+  if (!r && METODI_SEDE.includes(metodo) && !bozza.visita && !bozza.nome && !bozza.cognome && !Object.keys(bozza.voci).length) bozza.metodo = metodo;
   if (trovata) window.addEventListener('hashchange', () => setTimeout(() => { trovata = ''; }), { once: true });
   ctx.vai('sede');
   return true;
@@ -138,7 +143,7 @@ function disegna(el, ctx) {
   const cognomi = [...new Set(sedeAttive(db).map(r => r.cognome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const daConsegnare = Object.keys(CONSEGNA).filter(k => listino.some(v => bozza.voci[v.id] && consegnaDi(v) === k));
   const senzaTessera = daConsegnare.includes('tessera') && daConsegnare.includes('bollino') && bozza.consegna.tessera === 'no';
-  if (senzaTessera) bozza.consegna.bollino = 'no';
+  if (senzaTessera && bozza.consegna.bollino !== 'no') { bozza.consegna.bollino = 'no'; bozza.imposto = true; }
   const pillConsegna = v => Object.keys(CONSEGNA).map(k => {
     const r = consegneCoerenti(v.righe, vociNote).find(x => { const voce = vociNote.find(l => l.id === x.voce); return voce && consegnaDi(voce) === k; });
     if (!r) return '';
@@ -244,7 +249,7 @@ function disegna(el, ctx) {
       <div class="carta"><h2>Nei movimenti</h2>
         ${st.daFare ? `<div class="spiega warn" style="margin-bottom:10px">${fuori ? 'Ci sono movimenti di questa serata da togliere.' : 'I movimenti non corrispondono alle registrazioni di questa serata.'}</div><button type="button" class="b b-pri" id="allinea">Allinea i movimenti</button>` : ''}
         ${st.voluti.length ? `<ul class="elenco">${st.voluti.map(v => `<li><span>${esc(v.descrizione.split(' · ').slice(1).join(' · '))}<br><small class="muto">${esc(nomiConti[v.conto] || 'conto da scegliere')}</small></span><b class="num">${euro(v.importo)}</b></li>`).join('')}</ul>
-          <p class="muto" style="margin-bottom:0">Un'entrata per categoria e metodo di pagamento, aggiornata da sola a ogni registrazione. <button type="button" class="link" id="apriPN">Apri nei movimenti</button></p>`
+          <p class="muto" style="margin-bottom:0"><button type="button" class="link" id="apriPN">Apri nei movimenti</button></p>`
         : fuori && st.daFare ? '' : `<p class="muto" style="margin:0">${fuori ? 'Nessun movimento: serata prima dell\'inizio dei conti.' : 'Quando registri qualcuno, gli incassi della serata finiscono da soli nei movimenti.'}</p>`}
       </div>
       <div class="carta"><h2>Serate del ${ctx.anno}</h2>
@@ -370,11 +375,16 @@ function disegna(el, ctx) {
   });
   el.querySelectorAll('[data-cons]').forEach(b => b.onclick = () => {
     bozza.consegna[b.dataset.cons] = b.dataset.val;
-    if (b.dataset.cons === 'tessera' && daConsegnare.includes('bollino')) { leggiModulo(); bozza.consegna.bollino = b.dataset.val; ridisegna(); el.querySelector(`[data-cons="tessera"][data-val="${b.dataset.val}"]`)?.focus(); return; }
+    if (b.dataset.cons === 'bollino') bozza.imposto = false;
+    if (b.dataset.cons === 'tessera' && daConsegnare.includes('bollino')) {
+      leggiModulo();
+      if (b.dataset.val === 'si' && (!bozza.consegna.bollino || bozza.imposto)) { bozza.consegna.bollino = 'si'; bozza.imposto = false; }
+      ridisegna(); el.querySelector(`[data-cons="tessera"][data-val="${b.dataset.val}"]`)?.focus(); return;
+    }
     el.querySelectorAll(`[data-cons="${b.dataset.cons}"]`).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   });
   el.querySelectorAll('[data-imp]').forEach(i => i.oninput = aggiornaBottone);
-  const a = $('#annulla'); if (a) a.onclick = () => { bozza = nuova(); ridisegna(); };
+  const a = $('#annulla'); if (a) a.onclick = () => { bozza = nuova(); tornaIn = null; ridisegna(); };
 
   $('#fSede').onsubmit = e => {
     e.preventDefault();
@@ -415,7 +425,10 @@ function disegna(el, ctx) {
     const tot = tonda(righe.reduce((t, r) => t + r.importo, 0));
     const altre = [...date].filter(d => d !== giorno);
     ctx.avviso(`${bozza.visita ? 'Modificato' : 'Registrato'}: ${intero} · ${daPagare ? `${euro(tot)} ${bozza.metodo}` : 'gratis'}${altre.length ? ` (spostato dal ${altre.map(dataIt).join(', ')})` : ''}`);
+    const torna = tornaIn && bozza.visita === tornaIn.visita && Date.now() - tornaIn.quando < 18e5 ? tornaIn.riga : '';
+    tornaIn = null;
     bozza = nuova();
+    if (torna) { ctx.vai('banca', { riga: torna }); return; }
     ridisegna();
     $('#sNome').focus();
   };
@@ -427,6 +440,7 @@ function disegna(el, ctx) {
       const voce = vociNote.find(x => x.id === r.voce);
       const k = voce ? consegnaDi(voce) : '';
       if (k && r.consegnato) bozza.consegna[k] = r.consegnato;
+      if (bozza.consegna.tessera === 'no' && bozza.consegna.bollino === 'no') bozza.imposto = true;
       const base = voce ? voce.nome : r.descrizione;
       const dett = r.descrizione.startsWith(base + ' – ') ? r.descrizione.slice(base.length + 3) : '';
       const prima = bozza.voci[r.voce];
@@ -437,7 +451,12 @@ function disegna(el, ctx) {
     $('#fSede').scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
   el.querySelectorAll('[data-elimina]').forEach(b => b.onclick = () => {
-    if (b.dataset.conferma !== '1') { b.dataset.conferma = '1'; b.textContent = 'Conferma eliminazione'; return; }
+    if (b.dataset.conferma !== '1') {
+      b.dataset.conferma = '1'; b.textContent = 'Conferma eliminazione';
+      const inBanca = (db.banca || []).filter(r => !r.eliminato && incassiDi(r).some(k => k[0] !== '?' && k.replace(/=.*$/, '') === 'v:' + b.dataset.elimina));
+      if (inBanca.length) { const n = document.createElement('small'); n.className = 'muto'; n.style.gridColumn = '1/-1'; n.textContent = `Associata ${inBanca.length === 1 ? `alla riga di banca del ${dataIt(inBanca[0].data)}` : `a ${inBanca.length} righe di banca`}: se la elimini, ${inBanca.length === 1 ? 'quella riga torna' : 'quelle righe tornano'} da sistemare.`; b.closest('li').append(n); }
+      return;
+    }
     const chi = ctx.utente.nome;
     const rr = db.sede.filter(r => r.visita === b.dataset.elimina && !r.eliminato);
     for (const r of rr) elimina('sede', r.id, chi, `${nomeCompleto(r)}: ${r.descrizione} ${euro(r.importo)}`);
@@ -456,4 +475,9 @@ function disegna(el, ctx) {
   };
   const pa = $('#apriPNAnno');
   if (pa) pa.onclick = () => { ctx.vai('prima-nota', { origine: 'sed' }); };
+  if (daModificare) {
+    const x = daModificare; daModificare = '';
+    const b = [...el.querySelectorAll('[data-modifica]')].find(y => y.dataset.modifica === x);
+    if (b && bozza.visita !== x) b.click();
+  }
 }

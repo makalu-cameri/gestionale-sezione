@@ -1,7 +1,7 @@
 import { salva, elimina, salvaImpostazioni, caricaDocumento, linkDocumento } from '../dati.js';
 import { origine } from '../origine.js';
 import { apriStampa } from '../visore.js';
-import { attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto } from '../modello.js';
+import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto } from '../modello.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const SOGLIA = 10000;
@@ -47,13 +47,13 @@ export default {
   titolo: 'Contributi e donazioni',
   disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
-    let daAprire = '';
-    if (ctx.filtro) { daAprire = ctx.filtro.apri || ''; ctx.filtro = null; }
+    let daAprire = '', daScrivere = null, torna = '';
+    if (ctx.filtro) { daAprire = ctx.filtro.apri || ''; daScrivere = ctx.filtro.nuova || null; torna = ctx.filtro.torna || ''; ctx.filtro = null; }
     azioni.innerHTML = '<button class="b b-pri" id="ctNuovo" type="button">+ Nuovo contributo</button>';
     azioni.querySelector('#ctNuovo').onclick = () => apri(ctx, null);
 
     const conto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
-    const tutte = attivi(db).filter(m => m.tipo === 'E' && tipoContributo(db, m)).map(m => ({ m, t: tipoContributo(db, m), c: info(db, m), da: chiDa(db, m, info(db, m)), piu: righeSede(db, m).length > 1 }));
+    const tutte = contabili(db).filter(m => m.tipo === 'E' && tipoContributo(db, m)).map(m => ({ m, t: tipoContributo(db, m), c: info(db, m), da: chiDa(db, m, info(db, m)), piu: righeSede(db, m).length > 1 }));
     const anno_ = tutte.filter(x => x.m.data.startsWith(String(anno)));
     const somma = id => anno_.filter(x => x.t.id === id).reduce((s, x) => s + x.m.importo, 0);
     const donazioni = anno_.filter(x => x.t.id === 'donazione');
@@ -76,9 +76,8 @@ export default {
     };
 
     el.innerHTML = `<div class="griglia" style="gap:16px">
-      <div class="spiega">Qui trovi donazioni, 5 per mille e contributi, anche quelli arrivati in banca e abbinati da <b>Banca</b>. Completa chi li ha dati, prepara le ricevute per i donatori e collega le spese pagate con ogni contributo per il rendiconto.</div>
       <div class="griglia g4">
-        <div class="carta cifra"><span class="et">Donazioni ${anno}</span><span class="val num e">${euro(somma('donazione'))}</span><span class="nota">${donazioni.length} donazioni${senzaRic ? ` · <b class="u">${senzaRic} senza ricevuta</b>` : ''}</span></div>
+        <div class="carta cifra"><span class="et">Donazioni ${anno}</span><span class="val num e">${euro(somma('donazione'))}</span><span class="nota">${donazioni.length} ${donazioni.length === 1 ? 'donazione' : 'donazioni'}${senzaRic ? ` · <b class="u">${senzaRic} senza ricevuta</b>` : ''}</span></div>
         <div class="carta cifra"><span class="et">5 per mille ${anno}</span><span class="val num e">${euro(somma('cinque'))}</span><span class="nota">da rendicontare entro 12 mesi</span></div>
         <div class="carta cifra"><span class="et">Contributi pubblici ${anno}</span><span class="val num e">${euro(pubblici)}</span><span class="nota">${pubblici >= SOGLIA ? '<b class="u">da pubblicare sul sito</b>' : `sotto la soglia di ${euro(SOGLIA)} per la pubblicazione`}</span></div>
         <div class="carta cifra"><span class="et">Da rendicontare</span><span class="val num ${aperti.length ? 'u' : ''}">${aperti.length}</span><span class="nota">${aperti.length ? `prossima scadenza ${dataIt(aperti[0].c.scadenza)}` : 'nessuna scadenza aperta'}</span></div>
@@ -95,7 +94,7 @@ export default {
       </div>` : ''}
       <div class="filtri" style="margin:0">
         <input type="search" id="ctQ" placeholder="Cerca donatore, ente, progetto…" value="${esc(q)}" aria-label="Cerca">
-        <div class="seg" role="group" aria-label="Tipo"><button type="button" data-f="" aria-pressed="${!filtro}">Tutti</button>${TIPI_CONTRIBUTO.map(t => `<button type="button" data-f="${t.id}" aria-pressed="${filtro === t.id}">${esc(t.plurale)}</button>`).join('')}</div>
+        <div class="seg ct-tipi" role="group" aria-label="Tipo"><button type="button" data-f="" aria-pressed="${!filtro}">Tutti</button>${TIPI_CONTRIBUTO.map(t => `<button type="button" data-f="${t.id}" aria-pressed="${filtro === t.id}">${esc(t.plurale)}</button>`).join('')}</div>
       </div>
       <div class="carta" style="padding:4px 0">
         ${mesi.length ? mesi.map(g => `<div class="sp-mese"><span>${MESI_LUNGHI[g.k]}</span><span class="num">${euro(g.tot)}</span></div>
@@ -107,7 +106,6 @@ export default {
           </button>`).join('')}`).join('')
         : `<div class="vuoto">${anno_.length ? 'Nessun contributo con questi filtri.' : `Nessuna donazione o contributo nel ${anno}.`}</div>`}
       </div>
-      <p class="muto" style="margin:0">Compaiono qui le entrate con categoria Donazioni, 5 per mille, contributi da privati o da enti pubblici. Le scadenze dei contributi di Comune e CAI dipendono dal bando: inseriscile tu.</p>
     </div>`;
 
     const campo = el.querySelector('#ctQ');
@@ -124,11 +122,12 @@ export default {
         ${righe.map(x => `<tr><td>${esc(x.c && x.c.da ? x.c.da : x.m.descrizione)}</td><td class="n">${euro(x.m.importo)}</td><td>${dataIt(x.m.data)}</td><td>${esc(x.c && x.c.progetto ? x.c.progetto : x.m.descrizione)}</td></tr>`).join('')}
         <tr class="tot"><td>Totale</td><td class="n">${euro(pubblici)}</td><td></td><td></td></tr></table>`);
     };
-    if (daAprire) { const x = tutte.find(y => y.m.id === daAprire); if (x) apri(ctx, x.m); else ctx.avviso('Questo movimento non c\'è più.'); }
+    if (daAprire) { const x = tutte.find(y => y.m.id === daAprire) && db.movimenti.find(y => y.id === daAprire); if (x) apri(ctx, x); else ctx.avviso('Questo movimento non c\'è più.'); }
+    else if (daScrivere) apri(ctx, null, daScrivere, torna);
   }
 };
 
-function apri(ctx, m) {
+function apri(ctx, m, pre, torna) {
   const { db } = ctx;
   const nuovo = !m;
   const c0 = m ? info(db, m) : null;
@@ -138,7 +137,7 @@ function apri(ctx, m) {
   const fissi = solo || !!(o && o.fissi);
   const lock = solo ? 'disabled' : '';
   const lockF = fissi ? 'disabled' : '';
-  const r = m || { data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', documento: '', allegato: '', nota: '', conto: (db.conti.find(x => x.tipo === 'banca') || db.conti[0] || {}).id };
+  const r = m || { data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', documento: '', allegato: '', nota: '', conto: (db.conti.find(x => x.tipo === 'banca') || db.conti[0] || {}).id, ...(pre || {}) };
   let tipo = (m && tipoContributo(db, m) || TIPI_CONTRIBUTO[0]).id;
   let categoria = r.categoria;
   let contoSel = r.conto;
@@ -270,7 +269,7 @@ function apri(ctx, m) {
       ctx.chiudiFinestra();
       ctx.avviso(nuovo ? (don && (db.conti.find(x => x.id === contoSel) || {}).tipo !== 'cassa' ? 'Donazione registrata: riaprila per preparare la ricevuta.' : 'Registrato.') : 'Modifica salvata.');
       ctx.disegnaAnni?.();
-      ctx.ridisegna();
+      if (nuovo && torna) ctx.vai('banca', { riga: torna }); else ctx.ridisegna();
     };
   });
 }
