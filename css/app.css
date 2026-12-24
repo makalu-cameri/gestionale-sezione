@@ -663,3 +663,18 @@ button.ca-r:hover{background:var(--bg)}
 .ca-c small{display:block;color:var(--muted)}
 .ca-r>b{white-space:nowrap}
 .ca-altri>summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--brand);padding:4px 0}
+.ca-i{flex:none;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--brand);color:var(--brand);font-size:12px;font-weight:700;line-height:17px;text-align:center}
+.ca-perche{display:flex;flex-direction:column}
+.ca-perche h3{font-size:14px;margin:8px 0 4px}
+.ca-perche p{margin:0 0 4px;font-size:14px}
+.ca-voce{border-bottom:1px solid var(--line);font-size:14px}
+div.ca-voce,.ca-voce>summary{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0}
+.ca-voce>summary{cursor:pointer;list-style:none}
+.ca-voce>summary::-webkit-details-marker{display:none}
+.ca-voce>summary>span::before{content:'▸';color:var(--brand);margin-right:6px}
+.ca-voce[open]>summary>span::before{content:'▾'}
+.ca-voce b{white-space:nowrap}
+.ca-voce .ca-lista{max-height:260px;overflow:auto;padding:0 0 6px 16px}
+.ca-voce-tot{font-weight:700;border-top:1px solid var(--line-strong)}
+.ca-forse{margin:0;padding-left:20px;font-size:14px}
+.ca-forse li{padding:3px 0}

@@ -1,5 +1,6 @@
 import { euro, esc, MESI, oggi, dataIt, versamentiPalestra, collegatiDi, SERATE, GIOVANI, attivitaPalestra, movimentoTransazione } from '../modello.js';
 import { creaPonte, condividiPonte, leggiPonteTutto, accessiFoglio, salvaImpostazioni, salvaMolti, ponteSimulazione, caricaPonteSimulazione } from '../dati.js';
+import { saldiVeri, conteDi } from './banca.js';
 
 const ATTIVITA = [SERATE, GIOVANI];
 const METODI = ['Contanti', 'POS', 'Bonifico', 'Non indicato'];
@@ -317,6 +318,10 @@ function mostra(el, ctx, d) {
   const quando = ultimo ? new Date(ultimo).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
   const txAnno = tx.filter(t => t.data.startsWith(anno)).length;
   const V = versamentiPalestra(ctx.db, tx);
+  const inCassa = ctx.db.conti.find(c => c.tipo === 'cassa' && /palestra/i.test(c.nome));
+  const conta = inCassa && conteDi(ctx.db, inCassa.id).find(c => c.data <= adesso);
+  const soldi = inCassa ? saldiVeri(ctx.db, adesso)[inCassa.id] || 0 : 0;
+  const dopoConta = conta ? Math.round((soldi - Number(conta.contato)) * 100) / 100 : 0;
   const versAnno = V.elenco.filter(v => v.a.startsWith(anno));
   const differenza = d => Math.abs(d) < 0.005 ? '<span class="muto">pari</span>' : d > 0 ? `<span class="u">${euro(d)}</span> <small class="muto">restano in palestra</small>` : `<span class="e">${euro(-d)}</span> <small class="muto">versati in più</small>`;
   const cellaStato = s => statoMese(s) + (s.senza ? ` <span class="pillola warn">${s.senza} senza metodo</span>` : '');
@@ -335,7 +340,7 @@ function mostra(el, ctx, d) {
         <ul class="elenco pal-att">
           <li><span>Ultimo aggiornamento<small class="muto">${prova ? 'dal file di simulazione' : 'scritto dal gestionale della palestra'}</small></span><span>${quando ? esc(quando) : '–'}</span></li>
           <li><span>Pagamenti ricevuti nel ${anno}<small class="muto">ognuno è un movimento</small></span><b class="num">${txAnno}</b></li>
-          ${tx.length ? `<li><span>Contanti non ancora versati<small class="muto">${V.dopo.da ? `incassati dopo il versamento del ${dataIt(V.dopo.da)}` : 'nessun versamento dalla cassa palestra'}</small></span><b class="num">${euro(V.dopo.contanti)}</b></li>` : ''}
+          ${inCassa ? `<li><span><button type="button" class="link" id="palCassa">In cassa palestra oggi</button><small class="muto">${conta ? `contati ${euro(Number(conta.contato))} il ${dataIt(conta.data).slice(0, 5)}${dopoConta ? `, poi ${dopoConta > 0 ? '+' : '−'}${euro(Math.abs(dopoConta))}` : ''}` : 'mai contata'}</small></span><b class="num">${euro(soldi)}</b></li>` : ''}
         </ul>
       </div>`;
   const nota = `${I.stimati ? `<p class="muto" style="margin-bottom:0">${I.stimati === 1 ? 'Escluso 1 movimento stimato' : `Esclusi ${I.stimati} movimenti stimati`}.</p>` : ''}
@@ -397,6 +402,8 @@ function mostra(el, ctx, d) {
     salvaImpostazioni({ palRegole: JSON.stringify({ cat: R.cat, conto: R.conto }) }, ctx.utente.nome);
     ridisegna();
   });
+  const pc = el.querySelector('#palCassa');
+  if (pc) pc.onclick = () => ctx.vai('cassa');
   const ts = el.querySelector('#togliStime');
   if (ts) ts.onclick = () => {
     const via = stimati.filter(m => !usati.has(m.id));

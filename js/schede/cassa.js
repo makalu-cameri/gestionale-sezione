@@ -38,8 +38,47 @@ function effetto(m, id) {
 
 function esito(d) {
   if (zero(d)) return { testo: 'Torna', frase: 'Torna: ci sono proprio i soldi che dovevano esserci.', classe: 'ok', col: 'e' };
-  if (d < 0) return { testo: `Mancano ${euro(-d)}`, frase: `Mancano ${euro(-d)}.`, classe: 'no', col: 'u' };
-  return { testo: `Ci sono ${euro(d)} in più`, frase: `Ci sono ${euro(d)} in più.`, classe: 'piu', col: 'warn-testo' };
+  if (d < 0) return { testo: `Mancano ${euro(-d)}`, frase: `Mancano ${euro(-d)} rispetto a quelli che dovevano esserci.`, classe: 'no', col: 'u' };
+  return { testo: `Ci sono ${euro(d)} in più`, frase: `Ci sono ${euro(d)} in più rispetto a quelli che dovevano esserci.`, classe: 'piu', col: 'warn-testo' };
+}
+
+const tuttiMov = db => [...contabili(db).map(m => ({ m })), ...inArrivo(db).map(x => ({ m: { id: '', tipo: 'G', data: x.data, descrizione: x.c < 0 ? 'Contanti portati in banca' : 'Contanti presi dalla banca' }, arrivo: x }))];
+const valoreIn = (x, id) => x.arrivo ? (x.arrivo.conto === id ? r2(x.arrivo.c / 100) : 0) : r2(effetto(x.m, id));
+const VOCI_CONTO = [['entrati', 'Entrati'], ['spesi', 'Spesi'], ['banca', 'Portati in banca'], ['presi', 'Presi dalla banca'], ['spostati', 'Spostati tra le casse']];
+const POSSIBILI = {
+  meno: ['una spesa pagata in contanti e non scritta', 'soldi portati in banca e non segnati', 'un incasso scritto «contanti» ma pagato con POS o bonifico'],
+  piu: ['un incasso in contanti non scritto', 'una spesa scritta «contanti» ma pagata in un altro modo', 'soldi segnati come portati in banca ma rimasti qui']
+};
+
+function rispettoA(db, id, data, c) {
+  const altre = conteDi(db, id), prima = (c ? altre.slice(altre.findIndex(x => x.id === c.id) + 1) : altre).find(x => x.data <= data) || null;
+  const banche = new Set(db.conti.filter(x => x.tipo === 'banca').map(x => x.id)), mia = c ? `cnt-${c.id}` : '';
+  const gruppi = {};
+  for (const x of tuttiMov(db)) {
+    if (x.m.data > data || (prima && x.m.data <= prima.data) || (mia && x.m.id === mia)) continue;
+    const v = valoreIn(x, id);
+    if (!v) continue;
+    const k = x.m.tipo === 'E' ? 'entrati' : x.m.tipo === 'U' ? 'spesi' : x.arrivo || banche.has(v < 0 ? x.m.contoDest : x.m.conto) ? (v < 0 ? 'banca' : 'presi') : 'spostati';
+    (gruppi[k] = gruppi[k] || []).push({ ...x, v });
+  }
+  const inizio = prima ? Number(prima.contato) : Number((db.conti.find(x => x.id === id) || {}).saldoIniziale) || 0;
+  const righe = VOCI_CONTO.filter(([k]) => gruppi[k]).map(([k, nome]) => ({ nome, mov: gruppi[k].sort((p, q) => q.m.data.localeCompare(p.m.data)), tot: r2(gruppi[k].reduce((t, x) => t + x.v, 0)) }));
+  return { prima, inizio, righe, ora: r2(inizio + righe.reduce((t, x) => t + x.tot, 0)) };
+}
+
+function perche(db, id, data, contato, atteso, c) {
+  const R = rispettoA(db, id, data, c), d = r2(contato - atteso), cambio = r2(atteso - R.ora);
+  const voce = x => `<details class="ca-voce"><summary><span>${x.nome}</span><b class="num ${x.tot > 0 ? 'e' : x.tot < 0 ? 'u' : ''}">${conSegno(x.tot)}</b></summary><ul class="ca-lista">${x.mov.map(y => `<li><div class="ca-r"><span class="num ca-g">${corto(y.m.data)}</span><span class="ca-c">${esc(titoloMov(y.m))}${y.arrivo ? '<small>da confermare in Banca</small>' : ''}</span><b class="num ${y.v > 0 ? 'e' : 'u'}">${conSegno(y.v)}</b></div></li>`).join('')}</ul></details>`;
+  const fissa = (nome, v, classe = '') => `<div class="ca-voce ${classe}"><span>${nome}</span><b class="num">${v}</b></div>`;
+  return `<div class="ca-perche">
+    <h3>Rispetto a cosa</h3>
+    ${R.prima ? fissa(`Contati il ${corto(R.prima.data)}`, euro(R.inizio)) : `<p class="muto">Prima conta: si parte da tutto quello scritto in contanti fino al ${corto(data)}.</p>${R.inizio ? fissa('All\'inizio', euro(R.inizio)) : ''}`}
+    ${R.righe.map(voce).join('')}
+    ${zero(cambio) ? '' : fissa('Tolti o cambiati dopo la conta', conSegno(cambio))}
+    ${fissa('Dovevano esserci', euro(atteso), 'ca-voce-tot')}
+    ${fissa('Contati', euro(contato))}
+    ${zero(d) ? '' : `<h3>Cosa può essere successo</h3><ul class="ca-forse">${POSSIBILI[d < 0 ? 'meno' : 'piu'].map(t => `<li>${t}</li>`).join('')}</ul>`}
+  </div>`;
 }
 
 const titoloMov = m => String(m.descrizione || '').replace(/ · contanti$/i, '').replace(/^(Serata in sede) \d\d\/\d\d\/\d{4}/, '$1').replace(/^Palestra · /, '');
@@ -64,7 +103,7 @@ export default {
     if (casse.length > 1) azioni.querySelector('#caSposta').onclick = () => sposta(ctx, null, casse[0].id);
 
     const oggiIso = giorno(), veri = saldiVeri(db, oggiIso);
-    const tutti = [...contabili(db).map(m => ({ m })), ...inArrivo(db).map(x => ({ m: { id: '', tipo: 'G', data: x.data, descrizione: x.c < 0 ? 'Contanti portati in banca' : 'Contanti presi dalla banca' }, arrivo: x }))];
+    const tutti = tuttiMov(db);
 
     const riga = ({ m, v, arrivo }) => {
       const dentro = `<span class="num ca-g">${corto(m.data)}</span><span class="ca-c">${esc(titoloMov(m))}${arrivo ? '<small>da confermare in Banca</small>' : m.nota && spostamento(m) ? `<small>${esc(String(m.nota).slice(0, 80))}</small>` : ''}</span><b class="num ${v > 0 ? 'e' : 'u'}">${conSegno(v)}</b>`;
@@ -74,7 +113,7 @@ export default {
     const carta = c => {
       const conte = conteDi(db, c.id), u = conte[0], oggi = r2(veri[c.id] || 0);
       const mov = !u ? [] : tutti.filter(x => x.m.data > u.data && x.m.data <= oggiIso)
-        .map(x => ({ ...x, v: x.arrivo ? (x.arrivo.conto === c.id ? r2(x.arrivo.c / 100) : 0) : r2(effetto(x.m, c.id)) })).filter(x => x.v)
+        .map(x => ({ ...x, v: valoreIn(x, c.id) })).filter(x => x.v)
         .sort((p, q) => q.m.data.localeCompare(p.m.data) || String(q.m.id).localeCompare(String(p.m.id)));
       const entrati = r2(mov.filter(x => x.v > 0).reduce((t, x) => t + x.v, 0)), usciti = r2(mov.filter(x => x.v < 0).reduce((t, x) => t + x.v, 0));
       return `<section class="carta ca-cassa">
@@ -87,7 +126,7 @@ export default {
         </dl>` : '<p class="muto">Mai contata. Conta i soldi e scrivi quanti sono: da lì in poi il conto va avanti da solo.</p>'}
         <button type="button" class="b b-pri" data-nuova="${esc(c.id)}">Nuova conta</button>
         ${u ? `<h3>Dopo la conta</h3>${mov.length ? `<ul class="ca-lista">${mov.slice(0, 8).map(riga).join('')}</ul>${mov.length > 8 ? `<details class="ca-altri"><summary>Altri ${mov.length - 8}</summary><ul class="ca-lista">${mov.slice(8).map(riga).join('')}</ul></details>` : ''}` : '<p class="muto">Niente di nuovo.</p>'}
-        <details class="ca-altri"><summary>Conte fatte (${conte.length})</summary><ul class="ca-lista">${conte.map(x => { const e = esito(r2(Number(x.contato) - Number(x.atteso))); return `<li><button type="button" class="ca-r" data-conta="${esc(x.id)}"><span class="num ca-g">${corto(x.data)}</span><span class="ca-c">${euro(Number(x.contato))}</span><span class="pillola ${PILLOLA[e.classe]}">${e.testo}</span></button></li>`; }).join('')}</ul></details>` : ''}
+        <details class="ca-altri"><summary>Conte fatte (${conte.length})</summary><ul class="ca-lista">${conte.map(x => { const e = esito(r2(Number(x.contato) - Number(x.atteso))); return `<li><button type="button" class="ca-r" data-conta="${esc(x.id)}"><span class="num ca-g">${corto(x.data)}</span><span class="ca-c">${euro(Number(x.contato))}</span><span class="pillola ${PILLOLA[e.classe]}">${e.testo}</span><span class="ca-i" aria-hidden="true">i</span></button></li>`; }).join('')}</ul></details>` : ''}
       </section>`;
     };
 
@@ -135,6 +174,7 @@ function nuova(ctx, cassa) {
         <div><small>Differenza</small><b class="num" id="caDiff">–</b></div>
       </div>
       <div class="ca-esito" id="caEsito" aria-live="polite"></div>
+      <details class="ca-altri" id="caPerche" hidden><summary>Perché?</summary><div></div></details>
       <label class="campo">Nota<textarea id="caNota" rows="2" maxlength="500" placeholder="Es. contata con Mario prima della serata"></textarea></label>
       <div class="err" id="caErr" role="alert"></div>
       <div class="riga-bottoni"><span></span><span class="riga-bottoni"><button type="button" class="b" id="caAnnulla">Annulla</button><button type="submit" class="b b-pri">Salva la conta</button></span></div>
@@ -157,6 +197,8 @@ function nuova(ctx, cassa) {
       const t = $('#caTot').value.trim();
       return t ? leggiImporto(t) : NaN;
     };
+    const spiegaOra = () => { const data = $('#caData').value, cont = contato(); if (data && Number.isFinite(cont)) $('#caPerche div').innerHTML = perche(db, cassa.id, data, r2(cont), attesi.get(data), null); };
+    $('#caPerche').ontoggle = () => { if ($('#caPerche').open) spiegaOra(); };
     const aggiorna = () => {
       fin.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
       $('#caTagli').hidden = modo !== 'tagli';
@@ -172,6 +214,7 @@ function nuova(ctx, cassa) {
       $('#caCont').textContent = Number.isFinite(cont) ? euro(cont) : '–';
       if (!Number.isFinite(att) || !Number.isFinite(cont) || cont < 0) {
         $('#caDiff').textContent = '–';
+        $('#caPerche').hidden = true;
         $('#caDiff').className = 'num';
         $('#caEsito').className = 'ca-esito';
         $('#caEsito').textContent = modo === 'tagli' ? 'Scrivi quanti pezzi hai di ogni banconota e moneta: il totale si calcola da solo.' : 'Scrivi il totale che hai contato.';
@@ -181,6 +224,8 @@ function nuova(ctx, cassa) {
         $('#caDiff').className = `num ${e.col}`;
         $('#caEsito').className = `ca-esito ${e.classe}`;
         $('#caEsito').textContent = e.frase;
+        $('#caPerche').hidden = zero(d);
+        if ($('#caPerche').open) spiegaOra();
       }
     };
     fin.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; aggiorna(); (modo === 'tagli' ? $('[data-taglio]') : $('#caTot')).focus(); });
@@ -234,6 +279,7 @@ function dettaglio(ctx, c) {
         <div><small>Differenza</small><b class="num ${e.col}">${conSegno(d)}</b></div>
       </div>
       <div class="ca-esito ${e.classe}">${e.frase}</div>
+      ${perche(db, c.conto, c.data, contato, atteso, c)}
       <div class="campo">Banconote e monete contate
         ${righe.length ? `<ul class="elenco ca-elenco">${righe.map(t => `<li><span>${Number(q[chiave(t)])} × ${nomeTaglio(t)}</span><b class="num">${euro(Number(q[chiave(t)]) * t / 100)}</b></li>`).join('')}</ul>`
           : '<div class="voce-info">Totale scritto a mano, senza il dettaglio dei tagli.</div>'}
