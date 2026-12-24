@@ -214,9 +214,9 @@ dialog:has(.bk-finestra),dialog:has(.bk-incolla){width:min(680px,calc(100% - 28p
 .bk-domanda{margin:4px 0 -4px;font-size:15px}
 .bk-modi{flex-wrap:wrap}
 .bk-spiega{margin:0;font-size:13.5px;color:var(--muted);line-height:1.45}
-.bk-chi{border:1px solid var(--line-strong);border-radius:12px;padding:14px}
-.bk-chi>h3{font-size:15px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
-.bk-chi>h3 small{font-size:12.5px;font-weight:500;color:var(--muted)}
+.bk-chi{border-top:1px solid var(--line);padding-top:14px}
+#palNota:empty{display:none}
+.bk-chi>h3{font-size:15px;margin:0 0 10px}
 @media (max-width:480px){.bk-testa{flex-direction:column;gap:6px;padding-right:14px}.bk-testa>.num{order:-1}}
 #kCorpo{display:flex;flex-direction:column;gap:12px}
 .bk-des small.bk-ass-testo{color:var(--brand-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

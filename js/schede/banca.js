@@ -977,7 +977,7 @@ function analizza(ix, r, base) {
   a.voci = conNota(a.voci);
   if (a.prop && a.prop.tipo === 'come' && r.importo > 0 && usaReg) {
     const sue = new Set([...vociSedeTutte(db).map(v => v.categoria), ...Object.values(categoriePalestra(db)), 'pal_soci', 'pal_terzi'].filter(Boolean));
-    if ([a.prop.m, ...(a.prop.scelte || []).map(x => x.m)].some(m => sue.has(m.categoria))) { a.chi = true; a.prop = null; }
+    if ([a.prop.m, ...(a.prop.scelte || []).map(x => x.m)].some(m => sue.has(m.categoria))) a.prop = null;
   }
   a.stato = a.prop ? 'proposta' : !st.fatto ? (st.mov.length ? 'resto' : 'da') : inGruppo ? (gs.scarto === 0 ? 'ok' : 'diff') : T && !accreditoPos(r) && (a.cognome || esisteVicina(ix, r, T, met)) ? 'scegliere' : 'ok';
   return a;
@@ -1444,7 +1444,7 @@ function apriRiga(ctx, idRiga) {
   const escluse = () => new Set(tolte.keys());
   let preGiro = '', nuova = false, ricevo = '', catM = '', cassaM = '', dataM = '', impM = '';
   const vuota = () => ({ visita: '', nome: '', cognome: '', voci: {}, metodo: '', nota: '', consegna: {}, gruppo: '', imposto: false });
-  let chiE = vuota(), chiAncora = false;
+  let chiE = vuota(), chiApri = false;
   let aggiornaPonte = () => {};
   ctx.apriFinestra('<div class="modulo bk-finestra" id="bk"></div>', fin => {
     const box = fin.querySelector('#bk');
@@ -1505,17 +1505,16 @@ function apriRiga(ctx, idRiga) {
       const testoCassa = cid => deposito && cid !== 'cassa_pal' && casse.includes(cid) ? `Saldo di ${esc(nomeConto[cid] || '')} al ${dataIt(r.data)}: <b>${euro(saldi(db, r.data)[cid] || 0)}</b>.` : '';
       const descMov = m => nomeDiretto(db, m, banca);
       const metodo = a.metodo;
-      const regUtile = a.usaReg && r.importo > 0 && (accreditoPos(r) || a.met === 'POS' || a.met === 'Bonifico' || a.inGruppo || esisteVicina(ix, r, Math.max(a.libero, 1), a.met));
-      const modoNat = () => fatto ? 'reg' : regUtile && !(a.inGruppo && !accreditoPos(r)) ? 'reg' : deposito ? 'giro' : pos && !ix.transitoC ? 'abbina' : 'voce';
+      const modoNat = () => fatto ? 'reg' : deposito ? 'giro' : a.usaReg && r.importo > 0 ? 'reg' : pos && !ix.transitoC ? 'abbina' : 'voce';
       if (nuova) { nuova = false; if (!fatto) { area = 'associa'; modo = 'voce'; } }
       if (area === null) {
-        area = p || a.chi ? '' : !fatto || a.stato === 'scegliere' ? 'associa' : '';
-        modo = modoNat();
+        if (fatto) chiApri = false;
+        area = chiApri ? 'associa' : p ? '' : !fatto || a.stato === 'scegliere' ? 'associa' : '';
+        modo = chiApri ? 'voce' : modoNat();
       }
       if (!fatto && modo === 'reg' && !(a.usaReg && r.importo > 0)) modo = 'voce';
-      const chiPassa = !p && !fatto && !mod && verso === 'E' && a.usaReg && (a.chi || chiAncora);
-      const chiQui = chiPassa && !area;
-      const mostraProp = p && !area && !mod && !chiQui;
+      const chiQui = chiApri && !fatto && !mod && area === 'associa' && modo === 'voce' && verso === 'E' && a.usaReg;
+      const mostraProp = p && !area && !mod;
       const az = (...b) => `<span class="bk-az">${b.filter(Boolean).join('')}</span>`;
       const bApri = k => `<button type="button" class="link" data-apri-k="${esc(k)}">Apri e modifica</button>`;
       const bMod = mid => `<button type="button" class="link" data-mod="${esc(mid)}">Apri e modifica</button>`;
@@ -1572,7 +1571,7 @@ function apriRiga(ctx, idRiga) {
       const chiCls = () => { const t = chiTot(); return !t ? 'muto' : t === cent(resto) ? 'bk-somma ok' : 'bk-somma'; };
       const chiHtml = () => {
         const inEvidenza = vociDavanti(), davanti = chiVoci.filter(v => inEvidenza.has(v.id));
-        const gruppi = [...GRUPPI_SEDE.map(g => ({ ...g, voci: chiVoci.filter(v => !inEvidenza.has(v.id) && gruppoSede(v) === g.id) })).filter(g => g.voci.length), { id: 'palestra', nome: 'Palestra', voci: [] }];
+        const gruppi = GRUPPI_SEDE.map(g => ({ ...g, voci: chiVoci.filter(v => !inEvidenza.has(v.id) && gruppoSede(v) === g.id) })).filter(g => g.voci.length);
         const aperto = gruppi.find(g => g.id === chiE.gruppo);
         const consegne = Object.keys(CONSEGNA).filter(k => chiVoci.some(v => chiE.voci[v.id] && consegnaDi(v) === k));
         const senza = consegne.length === 2 && chiE.consegna.tessera === 'no';
@@ -1585,7 +1584,7 @@ function apriRiga(ctx, idRiga) {
           <div class="campo"><span>Cosa fa</span>
             <div class="sede-davanti">${davanti.map(v => tasto(v, 'sede-grande')).join('')}</div>
             <div class="sede-gruppi">${gruppi.map(g => { const n = g.voci.filter(v => chiE.voci[v.id]).length; return `<button type="button" class="sede-gruppo" data-gruppo="${g.id}" aria-expanded="${g === aperto}">${esc(g.nome)} ${g === aperto ? '▴' : '▾'}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>
-            ${aperto ? aperto.id === 'palestra' ? '<p class="bk-spiega" role="status">Registrala nel gestionale della palestra: poi arriva qui da sola.</p>' : `<div class="sede-aperto sede-voci" role="group" aria-label="${esc(aperto.nome)}">${aperto.voci.map(v => tasto(v, 'chip')).join('')}</div>` : ''}
+            ${aperto ? `<div class="sede-aperto sede-voci" role="group" aria-label="${esc(aperto.nome)}">${aperto.voci.map(v => tasto(v, 'chip')).join('')}</div>` : ''}
           </div>
           ${Object.keys(chiE.voci).length ? `<div class="sede-righe">${chiVoci.filter(v => chiE.voci[v.id]).map(v => { const b = chiE.voci[v.id], libera = !v.prezzo; return `<div class="sede-riga${libera ? ' libera' : ''}"><span>${esc(v.nome)}</span>${libera ? `<input type="text" data-dett="${esc(v.id)}" value="${esc(b.dett || '')}" placeholder="${v.id === 'gita' ? 'Quale gita o rifugio' : 'Descrizione'}" maxlength="80" aria-label="Descrizione ${esc(v.nome)}">` : ''}<input type="text" inputmode="decimal" data-imp="${esc(v.id)}" value="${esc(b.importo)}" placeholder="€" aria-label="Importo ${esc(v.nome)}"><button type="button" class="sede-togli" data-togli-voce="${esc(v.id)}" aria-label="Togli ${esc(v.nome)}">×</button></div>`; }).join('')}</div>` : ''}
           ${consegne.map(k => `<div class="campo"><span>${CONSEGNA[k].titolo}</span><div class="seg sino" role="group" aria-label="${CONSEGNA[k].titolo}">${[['si', 'Sì'], ['no', 'No']].map(([val, t]) => `<button type="button" data-cons="${k}" data-val="${val}" aria-pressed="${chiE.consegna[k] === val}"${senza && k === 'bollino' && val === 'si' ? ' disabled' : ''}>${t}</button>`).join('')}</div>${senza && k === 'bollino' ? '<small class="muto">Senza tessera non si consegna il bollino.</small>' : ''}</div>`).join('')}
@@ -1594,7 +1593,7 @@ function apriRiga(ctx, idRiga) {
       const chiBox = () => {
         if (!chiQui) return '';
         const nomi = k => [...new Set(sedeAttive(db).filter(x => x.cognome).map(x => x[k]).filter(Boolean))].sort((x, y) => x.localeCompare(y)).map(n => `<option value="${esc(n)}">`).join('');
-        return `<div class="bk-chi"><h3>${a.metodo === 'Bonifico' ? 'Chi ha pagato con bonifico' : 'Chi ha pagato con il POS'}<small>Serata in sede · ${dataIt(chiGiorno).slice(0, 5)}</small></h3><datalist id="kNomi">${nomi('nome')}</datalist><datalist id="kCognomi">${nomi('cognome')}</datalist><div id="kCorpo">${chiHtml()}</div></div>`;
+        return `<div class="bk-chi"><h3>${a.metodo === 'Bonifico' ? 'Chi ha pagato con bonifico' : 'Chi ha pagato con il POS'}</h3><datalist id="kNomi">${nomi('nome')}</datalist><datalist id="kCognomi">${nomi('cognome')}</datalist><div id="kCorpo">${chiHtml()}</div></div>`;
       };
       const moduloVoce = () => `
         <div class="due">
@@ -1788,7 +1787,7 @@ function apriRiga(ctx, idRiga) {
       const altraHtml = () => `<p class="bk-spiega">Che entrata è?</p><div class="sede-voci bk-scelte">${altreCat.map(c => `<button type="button" class="chip" data-altra="${esc(c.id)}" aria-pressed="${idAltra === c.id}">${esc(c.nome)}</button>`).join('')}</div><div class="riga-bottoni"><span class="muto">${euro(resto)}</span><button type="button" class="b b-pri" id="aAgg"${idAltra ? '' : ' disabled'}>Associa</button></div>`;
       const contenuto = () => {
         if (modo === 'reg') return a.usaReg ? scegliHtml() : '';
-        if (modo === 'voce') return `<p class="bk-spiega">Non è ancora scritta? Scegli dove scriverla.</p><div class="bk-vai">${verso === 'E' ? `<button type="button" class="b" data-vai="sede">Serata in sede · ${dataIt(accreditoPos(r) && dp ? dp : r.data).slice(0, 5)}</button><button type="button" class="b bk-spento" id="palSpento" aria-disabled="true">Palestra</button><button type="button" class="b" data-vai="contributi">Donazioni</button><button type="button" class="b bk-associa" id="tApri" aria-expanded="${torna}">Soldi tornati indietro</button>${altreCat.length ? `<button type="button" class="b bk-associa" id="aApri" aria-expanded="${altra}">Altra entrata</button>` : ''}` : `<button type="button" class="b" data-vai="spese">Spese</button><button type="button" class="b bk-associa" id="rApri" aria-expanded="${ridai}">Rimborso a un socio</button><button type="button" class="b bk-associa" id="qApri" aria-expanded="${rende}">Quota ridata</button>`}</div>${verso === 'E' ? '<p class="bk-spiega" id="palNota" role="status"></p>' : ''}${torna && verso === 'E' ? tornaHtml() : altra && verso === 'E' ? altraHtml() : ridai && verso === 'U' ? ridaiHtml() : rende && verso === 'U' ? rendeHtml() : ''}`;
+        if (modo === 'voce') return `<p class="bk-spiega">Non è ancora scritta? Scegli dove scriverla.</p><div class="bk-vai">${verso === 'E' ? `<button type="button" class="b${a.usaReg ? ' bk-associa' : ''}" data-vai="sede"${a.usaReg ? ` aria-expanded="${chiQui}"` : ''}>Serata in sede · ${dataIt(accreditoPos(r) && dp ? dp : r.data).slice(0, 5)}</button><button type="button" class="b bk-spento" id="palSpento" aria-disabled="true">Palestra</button><button type="button" class="b" data-vai="contributi">Donazioni</button><button type="button" class="b bk-associa" id="tApri" aria-expanded="${torna}">Soldi tornati indietro</button>${altreCat.length ? `<button type="button" class="b bk-associa" id="aApri" aria-expanded="${altra}">Altra entrata</button>` : ''}` : `<button type="button" class="b" data-vai="spese">Spese</button><button type="button" class="b bk-associa" id="rApri" aria-expanded="${ridai}">Rimborso a un socio</button><button type="button" class="b bk-associa" id="qApri" aria-expanded="${rende}">Quota ridata</button>`}</div>${verso === 'E' ? '<p class="bk-spiega" id="palNota" role="status"></p>' : ''}${chiBox()}${torna && verso === 'E' ? tornaHtml() : altra && verso === 'E' ? altraHtml() : ridai && verso === 'U' ? ridaiHtml() : rende && verso === 'U' ? rendeHtml() : ''}`;
         if (modo === 'giro') return `<p class="bk-spiega">${SPIEGA.giro}</p>
           <div class="due">
             <label class="campo">${verso === 'E' ? 'Da quale cassa' : 'In quale cassa'}<select id="gConto">${altri.filter(c => c.tipo === 'cassa').map(c => `<option value="${esc(c.id)}"${c.id === contoIniziale ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
@@ -1812,9 +1811,8 @@ function apriRiga(ctx, idRiga) {
           <span class="num ${r.importo > 0 ? 'e' : 'u'}">${segno(r.importo)}</span>
         </div>
         <h3 class="bk-sez">Movimenti associati</h3>
-        ${elenco.length ? `<ul class="bk-ass">${elenco.join('')}</ul>` : mostraProp || chiQui ? '' : `<p class="bk-nota">${nessuna ? 'Nessuna registrazione di quei giorni da associare.' : 'Nessun movimento associato.'}</p>`}
+        ${elenco.length ? `<ul class="bk-ass">${elenco.join('')}</ul>` : mostraProp ? '' : `<p class="bk-nota">${nessuna ? 'Nessuna registrazione di quei giorni da associare.' : 'Nessun movimento associato.'}</p>`}
         ${propHtml()}
-        ${chiBox()}
         ${barre.join('')}
         ${!p && !fatto && area === 'associa' ? '' : `<div class="bk-fila"><button type="button" class="b bk-associa" id="associa" aria-expanded="${area === 'associa'}">Modifica</button>${segnabili ? `<button type="button" class="b b-pri" id="segnaM">Segna ${soldiC(segnabili)} come mancanti</button>` : ''}</div>`}
         ${areaHtml}
@@ -1830,8 +1828,8 @@ function apriRiga(ctx, idRiga) {
       const chi = ctx.utente.nome;
       const salvaRiga = (rr, campi, cosa) => { const agg = { ...rr, ...campi, modificatoDa: chi, modificatoIl: new Date().toISOString() }; salva('banca', agg, chi, `Estratto ${dataIt(rr.data)} ${euro(rr.importo)}: ${cosa}`); return agg; };
       const dopo = strada => {
-        area = chiAncora ? '' : null; mod = ''; ricevo = ''; catM = ''; spunte.clear(); spunteMov.clear(); cerca = ''; preGiro = ''; doc = { tipo: '', file: null, allegato: '' };
-        if (strada && !chiAncora) { const a3 = analizza(indice(db, escluse()), fresca()); if (a3.stato !== 'ok' && !a3.prop) { area = 'associa'; modo = strada; } }
+        area = null; mod = ''; ricevo = ''; catM = ''; spunte.clear(); spunteMov.clear(); cerca = ''; preGiro = ''; doc = { tipo: '', file: null, allegato: '' };
+        if (strada && !chiApri) { const a3 = analizza(indice(db, escluse()), fresca()); if (a3.stato !== 'ok' && !a3.prop) { area = 'associa'; modo = strada; } }
         disegnaF();
       };
       const leggi = campo => { const n = leggiImporto($(campo).value); return Number.isFinite(n) && n > 0 && n <= resto + 0.005 ? n : NaN; };
@@ -1855,7 +1853,7 @@ function apriRiga(ctx, idRiga) {
       const ba = $('#associa');
       if (ba) ba.onclick = () => {
         const apre = area !== 'associa';
-        chiAncora = false;
+        chiApri = false;
         mod = '';
         if (!apre) area = '';
         else {
@@ -1876,7 +1874,7 @@ function apriRiga(ctx, idRiga) {
         disegnaF();
         if (apre) inVista('.bk-area');
       };
-      box.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; torna = false; ridai = false; altra = false; rende = false; disegnaF(); });
+      box.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; chiApri = false; torna = false; ridai = false; altra = false; rende = false; disegnaF(); });
       if ($('#rApri')) $('#rApri').onclick = () => { ridai = !ridai; rende = false; disegnaF(); };
       if ($('#qApri')) $('#qApri').onclick = () => { rende = !rende; ridai = false; disegnaF(); };
       const ascoltaQ = () => box.querySelectorAll('[name="rende"]').forEach(i => i.onchange = () => { idRende = i.value; $('#qAgg').disabled = false; });
@@ -1896,8 +1894,8 @@ function apriRiga(ctx, idRiga) {
         }
         idRidai.clear(); ridai = false; riallinea(); dopo('voce');
       };
-      if ($('#tApri')) $('#tApri').onclick = () => { torna = !torna; altra = false; disegnaF(); };
-      if ($('#aApri')) $('#aApri').onclick = () => { altra = !altra; torna = false; disegnaF(); };
+      if ($('#tApri')) $('#tApri').onclick = () => { torna = !torna; altra = false; chiApri = false; disegnaF(); };
+      if ($('#aApri')) $('#aApri').onclick = () => { altra = !altra; torna = false; chiApri = false; disegnaF(); };
       box.querySelectorAll('[data-altra]').forEach(b => b.onclick = () => { idAltra = b.dataset.altra; box.querySelectorAll('[data-altra]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); $('#aAgg').disabled = false; });
       if ($('#aAgg')) $('#aAgg').onclick = () => {
         if (!altreCat.some(c => c.id === idAltra)) return;
@@ -2025,7 +2023,7 @@ function apriRiga(ctx, idRiga) {
       if ($('#palSpento')) $('#palSpento').onclick = () => { $('#palNota').textContent = 'Registrala nel gestionale della palestra: poi arriva qui da sola.'; };
       box.querySelectorAll('[data-vai]').forEach(b => b.onclick = () => {
         const d = accreditoPos(r) && dp ? dp : r.data;
-        if (b.dataset.vai === 'sede' && a.usaReg && !p) { chiAncora = true; area = ''; disegnaF(); $('#kNome')?.focus(); return; }
+        if (b.dataset.vai === 'sede' && a.usaReg) { chiApri = !chiApri; torna = false; altra = false; disegnaF(); inVista('.bk-chi'); return; }
         vai(() => { if (b.dataset.vai === 'sede') apriRegistrazione(ctx, '', d, a.metodo); else if (b.dataset.vai === 'spese') ctx.vai('spese', { nuova: { data: r.data, importo: resto, conto: banca }, torna: id }); else ctx.vai('contributi', { nuova: { data: r.data, importo: resto.toFixed(2), conto: banca }, torna: id }); });
       });
 
@@ -2254,7 +2252,7 @@ function apriRiga(ctx, idRiga) {
           leggiChi();
           const fattoV = registraVisita(ctx, { ...chiE, metodo: a.metodo === 'Bonifico' ? 'Bonifico' : 'POS' }, chiVoci, chiGiorno);
           if (fattoV.err) { err(fattoV.err); if (fattoV.campo) corpo.querySelector({ nome: '#kNome', cognome: '#kCognome' }[fattoV.campo] || `[data-imp="${fattoV.campo}"]`)?.focus(); return; }
-          chiE = vuota(); chiAncora = true;
+          chiE = vuota(); chiApri = true;
           associa(['v:' + fattoV.visita]);
         };
       };
