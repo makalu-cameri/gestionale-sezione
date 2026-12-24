@@ -2037,10 +2037,10 @@ function apriRiga(ctx, idRiga) {
         vai(() => {
           if (fnt === 'sed') apriRegistrazione(ctx, '', m.data);
           else if (fnt === 'pal') ctx.vai('palestra');
-          else if (fnt === 'rim') ctx.vai('spese', { apri: m.id });
+          else if (fnt === 'rim') ctx.vai('spese', { apri: m.id, torna: id });
           else if (fnt === 'cnt') ctx.vai('cassa', String(m.id).startsWith('cnt-sposta-') ? { sposta: m.id } : null);
           else if (ctb) ctx.vai('contributi', { apri: m.id });
-          else if (m.tipo === 'U') ctx.vai('spese', { apri: m.id });
+          else if (m.tipo === 'U') ctx.vai('spese', { apri: m.id, torna: id });
           else ctx.vai('prima-nota', { q: m.descrizione });
         });
       });
@@ -2160,6 +2160,10 @@ function apriRiga(ctx, idRiga) {
       box.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
         const m = perId[b.dataset.mod];
         if (!m) return;
+        if (m.tipo === 'U' && m.conto === banca && !/\[reso di /.test(m.nota || '') && (db.categorie.find(c => c.id === m.categoria) || { tipo: 'U' }).tipo === 'U') {
+          vai(() => ctx.vai('spese', { apri: m.id, torna: id, max: Math.max(cent(m.importo), cent(m.importo) - a.R) / 100 }));
+          return;
+        }
         mod = m.id; area = '';
         edoc = { tipo: m.tipoDoc || '', file: null, allegato: m.allegato || '' };
         disegnaF();
