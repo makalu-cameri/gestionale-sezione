@@ -1494,6 +1494,8 @@ function apriRiga(ctx, idRiga) {
       const dp = dataPos(r), pos = /^(90|92)$/.test(String(r.causale)) || !!dp;
       const propPos = pos && !fatto && residuo > 0 && !ix.transitoC ? propostaPos(db, r, resto, ix.collegati, banca, dp) : null;
       if (propPos) candidati = [...propPos.mov, ...candidati.filter(m => !propPos.mov.includes(m))];
+      const unite = verso === 'E' && r.importo > 0 && a.usaReg;
+      if (unite && p && p.tipo === 'gia') candidati = [...p.mov, ...candidati.filter(m => !p.mov.includes(m))];
       const contoGiro = cid => cid === 'cassa_pal' && incassiPal.righe ? contantiPrimaDi(db, incassiPal.righe, r.data) : null;
       const testoContanti = (c, versato) => c ? `Contanti incassati in palestra ${c.da ? `dopo il versamento del ${dataIt(c.da)}` : 'finora'}: <b>${euro(c.contanti)}</b>. Versati <b>${euro(versato)}</b>.` : '';
       const catPal = categoriePalestra(db);
@@ -1722,13 +1724,14 @@ function apriRiga(ctx, idRiga) {
         }
         const suBanca = db.movimenti.filter(m => !m.eliminato && String(m.id).startsWith('pal-') && m.tipo === 'E' && m.conto !== POS_TRANSITO && effettoSuBanca(m, banca) > 0)
           .map(m => ({ k: 'm:' + m.id, tipo: 'pal', data: m.data, m, met: metodoMov(db, m) || 'POS', c: cent(effettoSuBanca(m, banca)), cerca: piatto(m.descrizione), suBanca: true }));
-        const tolteB = new Set([...tolte.keys()].map(baseDi)), vale = x => x.spartita ? (metodo ? x.cent[metodo] || 0 : (x.cent.POS || 0) + (x.cent.Bonifico || 0)) : importoDi(x, metodo);
+        if (unite) for (const m of candidati) if (!suBanca.some(x => x.m.id === m.id)) suBanca.push({ k: 'm:' + m.id, tipo: 'banca', data: m.data, m, met: '', c: cent(effettoSuBanca(m, banca)), sotto: [dataIt(m.data), nomeDiretto(db, m, banca)].filter(t => t !== m.descrizione).join(' · '), cerca: piatto(m.descrizione), suBanca: true });
+        const tolteB = new Set([...tolte.keys()].map(baseDi)), vale = x => x.tipo === 'banca' ? x.c : x.spartita ? (metodo ? x.cent[metodo] || 0 : (x.cent.POS || 0) + (x.cent.Bonifico || 0)) : importoDi(x, metodo);
         return [...ix.voci, ...ix.spartite, ...suBanca].filter(x => !nel.has(x.k) && !tolteB.has(x.k) && !(x.suBanca && tolte.has('d:' + x.m.id)) && !(x.m && eMancanti(x.m) && ix.usati.has(x.k)) && vale(x) !== 0)
           .map(x => {
             const gia = x.suBanca ? legata.get(String(x.m.id)) || null : ix.usati.has(x.k) ? ix.usati.get(x.k).righe : null;
             if (gia && gia.includes(r)) return null;
             const pr = gia ? null : proposta.get(x.k) || null, s = diSerata(x), stato = gia ? 3e6 : pr ? 2e6 : 0, gg = Math.min(1e6, Math.abs(giorni(x.data, rif)));
-            return { x, c: vale(x), spunta: !gia, dove: gia ? ['gia', gia] : pr ? ['prop', pr] : null, p: s ? stato : trovaCognome(x, desc) ? 8e6 + stato + gg : 16e6 + (gia ? 64e6 : 0) + (vic.has(x.k) ? 0 : 4e6) + (pr ? 2e6 : 0) + gg };
+            return { x, c: vale(x), spunta: !gia, dove: gia ? ['gia', gia] : pr ? ['prop', pr] : null, p: s ? stato : x.tipo === 'banca' && x.c === a.libero ? 4e6 + stato + gg : trovaCognome(x, desc) ? 8e6 + stato + gg : 16e6 + (gia ? 64e6 : 0) + (vic.has(x.k) || x.tipo === 'banca' ? 0 : 4e6) + (pr ? 2e6 : 0) + gg };
           })
           .filter(Boolean)
           .sort((u, w) => u.p - w.p || Math.abs(u.c - a.libero) - Math.abs(w.c - a.libero));
@@ -1767,8 +1770,8 @@ function apriRiga(ctx, idRiga) {
         giro: verso === 'E' ? 'Soldi che erano già in cassa: non sono un nuovo incasso.' : 'Soldi che passano in cassa: non sono una spesa.',
         abbina: verso === 'U' ? 'Le uscite che hai già scritto: spunta quella giusta.' : 'Le entrate che hai già scritto: spunta quella giusta.'
       };
-      const modi = fatto ? [] : [r.importo > 0 && a.usaReg ? ['reg', 'Serata in sede e palestra'] : null, ['voce', verso === 'E' ? 'Entrata nuova' : 'Uscita nuova'], candidati.length ? ['abbina', `Scegli tra le ${verso === 'U' ? 'spese' : 'entrate'} (${candidati.length})`] : null, ['giro', verso === 'U' ? 'Contanti presi dalla banca' : 'Contanti portati in banca']].filter(Boolean);
-      if (modo === 'abbina' && !candidati.length) modo = 'voce';
+      const modi = fatto ? [] : [r.importo > 0 && a.usaReg ? ['reg', 'Scegli tra le entrate'] : null, ['voce', verso === 'E' ? 'Entrata nuova' : 'Uscita nuova'], candidati.length && !unite ? ['abbina', `Scegli tra le ${verso === 'U' ? 'spese' : 'entrate'} (${candidati.length})`] : null, ['giro', verso === 'U' ? 'Contanti presi dalla banca' : 'Contanti portati in banca']].filter(Boolean);
+      if (modo === 'abbina' && (unite || !candidati.length)) modo = unite ? 'reg' : 'voce';
       const parole = x => new Set(String(x || '').toLowerCase().split(/[^a-zàèéìòù]+/).filter(w => w.length > 4 && !/^rimbors|^bonif|^favore|^dispos|^vostr/.test(w)));
       const spese = verso !== 'E' ? [] : db.movimenti.filter(m => !m.eliminato && m.tipo === 'U' && m.categoria && m.categoria !== 'banca_spese' && m.data <= r.data && giorni(r.data, m.data) <= 400 && m.importo - tornati(db, m.id) > 0.004).map(m => {
         const mie = parole(r.descrizione), sue = parole(m.descrizione); return { m, p: [...sue].filter(w => mie.has(w)).length, resta: Math.round((m.importo - tornati(db, m.id)) * 100) / 100 };
@@ -1861,7 +1864,7 @@ function apriRiga(ctx, idRiga) {
           if (p) {
             spunte.clear(); spunteMov.clear(); preGiro = '';
             if (p.mie) p.mie.forEach(v => spunte.add(v.k)); else if (p.chiavi) p.chiavi.forEach(k => { if (!a.g.chiavi.includes(k)) spunte.add(k); });
-            if (p.tipo === 'gia') { modo = 'abbina'; p.mov.forEach(m => spunteMov.add(m.id)); }
+            if (p.tipo === 'gia') { modo = unite ? 'reg' : 'abbina'; p.mov.forEach(m => { if (unite) spunte.add('m:' + m.id); else spunteMov.add(m.id); }); }
             if (p.tipo === 'rimborso') { modo = 'voce'; ridai = true; idRidai.clear(); idRidai.add(p.ant.id); }
             if (p.tipo === 'mancanti' && p.m0) spunte.add('a:' + p.m0.id);
             if (p.tipo === 'versamento') { modo = 'giro'; preGiro = p.conto; }
