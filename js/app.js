@@ -139,7 +139,7 @@ function mostra(id) {
   vista.innerHTML = '';
   s.disegna(vista, ctx, $('#azioni'));
 }
-window.addEventListener('hashchange', () => mostra(location.hash.replace('#/', '')));
+window.addEventListener('hashchange', () => { if (ctx.utente.nome) mostra(location.hash.replace('#/', '')); });
 
 function chiudiMenu() { $('#lato').classList.remove('aperto'); $('#velo').hidden = true; $('#apriMenu').setAttribute('aria-expanded', 'false'); }
 $('#apriMenu').onclick = () => { $('#lato').classList.add('aperto'); $('#velo').hidden = false; $('#apriMenu').setAttribute('aria-expanded', 'true'); };

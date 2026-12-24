@@ -1,4 +1,5 @@
 import { statoSimulazione, configurazioneIniziale, nuovoId, attivitaPalestra, leggiImporto } from './modello.js';
+import { CONFIG } from './config.js';
 import { api, foglioId, scaricaFile } from './google.js';
 import { leggiFoglio } from './foglio.js';
 
@@ -491,6 +492,13 @@ export async function leggiPonteTutto(id) {
     serate: conIntestazione(s, 'data') ? seratePonte(s) : null,
     transazioni: conIntestazione(x, 'id') ? transazioniPonte(x) : null
   };
+}
+
+export async function chiediPalestra() {
+  let r;
+  try { r = await (await fetch(`${CONFIG.palestra}?p=ponte`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(90000) })).json(); }
+  catch { throw new Error('Il gestionale della palestra non risponde: riprova tra poco.'); }
+  if (!r || !r.ok) throw new Error('Il gestionale della palestra non è riuscito a mandare i dati: riprova tra poco.');
 }
 
 export async function leggiListinoPonte(id) {

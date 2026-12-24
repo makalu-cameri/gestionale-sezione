@@ -26,7 +26,7 @@ const nomeDoc = t => (TIPI_DOC.find(x => x[0] === t) || [, ''])[1];
 const numAuto = (t, d) => `${t && t !== 'altro' ? nomeDoc(t) : 'Documento'} del ${dataIt(d)}`;
 const METODI_MOV = { pos: 'POS', bonifico: 'Bonifico', contanti: 'Contanti' };
 
-function metodoMov(db, m) {
+export function metodoMov(db, m) {
   const id = String(m.id);
   if (id.startsWith('sed-')) return METODI_MOV[(/-(pos|bonifico|contanti)$/.exec(id) || [])[1]] || 'Altro';
   if (id.startsWith('pal-')) return METODI_MOV[String((/pagamento (pos|bonifico|contanti)\b/i.exec(m.nota || '') || / · (pos|bonifico|contanti)$/i.exec(m.descrizione || '') || [])[1] || '').toLowerCase()] || 'Altro';
@@ -39,7 +39,7 @@ function metodoMov(db, m) {
   return trovati.length === 1 ? trovati[0] : '';
 }
 
-function metodoRiga(r) {
+export function metodoRiga(r) {
   if (!(r.importo > 0)) return '';
   const c = String(r.causale), t = String(r.descrizione || '').toLowerCase();
   if (/^(90|92)$/.test(c) || /inc\.?\s*pos\b/.test(t)) return 'POS';

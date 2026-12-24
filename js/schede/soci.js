@@ -86,9 +86,9 @@ function disegna(el, ctx) {
   const es = vista.tipo === 'es';
   const corso = a => a === inCorso ? ' <span class="qc-corso">in corso</span>' : '';
   const defs = es
-    ? [{ anno: N, da: `${N}-01-01`, fino: '', ptDa: `${N}-01-01`, ptFino: '', parz: true, titolo: `Tess. ${N} · gen – ott`, vuoto: `Nessun socio ${N} registrato da gennaio a ottobre ${N}.` },
-      { anno: N + 1, da: '', fino: `${N}-12-31`, ptDa: '', ptFino: `${N}-12-31`, parz: true, b2: true, titolo: `Tess. ${N + 1} · nov – dic`, vuoto: `Nessun socio ${N + 1} registrato a novembre o dicembre ${N}.` }]
-    : [{ anno: N, da: '', fino: '', parz: false, titolo: `Tess. ${N} · nov ${N - 1} – ott ${N}`, vuoto: `Nessun socio registrato per il tesseramento ${N}.` }];
+    ? [{ anno: N, da: `${N}-01-01`, fino: '', ptDa: `${N}-01-01`, ptFino: '', parz: true, titolo: N, nota: 'pagati da gennaio a ottobre', vuoto: `Nessun socio ${N} registrato da gennaio a ottobre ${N}.` },
+      { anno: N + 1, da: '', fino: `${N}-12-31`, ptDa: '', ptFino: `${N}-12-31`, parz: true, b2: true, titolo: N + 1, nota: 'pagati a novembre e dicembre', vuoto: `Nessun socio ${N + 1} registrato a novembre o dicembre ${N}.` }]
+    : [{ anno: N, da: '', fino: '', parz: false, titolo: N, nota: `pagati da novembre ${N - 1} a ottobre ${N}`, vuoto: `Nessun socio registrato per il tesseramento ${N}.` }];
   const blocchi = defs.map(d => {
     const listino = listinoSede(db, d.anno);
     const voce = { ...tutte, ...Object.fromEntries(listino.map(v => [v.id, v])) };
@@ -226,21 +226,24 @@ function disegna(el, ctx) {
       : `<div class="vuoto">${soci.length || soloPt.length || primaConti.length ? 'Nessun socio con questi filtri.' : es ? `Nessun socio registrato in Serata in sede nel ${N}.` : `Nessun socio registrato per il tesseramento ${N}.`}</div>`;
   };
 
-  const carta = b => `<div class="carta so-blocco${b.b2 ? ' so-b2' : ''}">
-      <h2 class="qc-tit">${b.titolo}${corso(b.anno)}</h2>
-      ${b.n ? `<div class="griglia g4">
-        <div class="cifra"><span class="et">Soci</span><span class="val num">${b.n}</span><span class="nota">${pl(b.nuovi, 'nuova iscrizione', 'nuove iscrizioni')}${b.prima ? ` · ${b.prima} ${b.prima === 1 ? 'pagato' : 'pagati'} nel ${N - 1}` : ''}</span></div>
-        <div class="cifra"><span class="et">Per categoria</span><span class="so-cat-tot">${CATEGORIE_SOCIO.filter(c => c.id !== 'juniores' || b.perCat.juniores).map(c => `<span class="cat-${c.id}">${b.perCat[c.id]} ${b.perCat[c.id] === 1 ? c.nome.toLowerCase() : c.plurale}</span>`).join('')}</span></div>
-        <div class="cifra"><span class="et">Da consegnare</span><span class="val num ${b.daDare('bollino') + b.daDare('tessera') ? 'u' : 'e'}">${b.daDare('bollino') + b.daDare('tessera')}</span><span class="nota">${pl(b.daDare('bollino'), 'bollino', 'bollini')} · ${pl(b.daDare('tessera'), 'tessera', 'tessere')}</span></div>
-        <div class="cifra"><span class="et">Alla Sede centrale</span><span class="val num">${euro(b.dovuto)}</span>${b.senzaQuota ? `<span class="nota" title="Compila Amministrazione › Quote e listino">${pl(b.senzaQuota, 'voce', 'voci')} senza quota</span>` : ''}</div>
-      </div>` : `<p class="muto" style="margin:0">${b.vuoto}</p>`}
-    </div>`;
+  const blocco = ([nome, val], i) => `<div class="pf-voce pf-${i + 1}"><span>${nome}</span><b class="num">${val}</b></div>`;
+  const colonna = (nome, v) => `<div class="pf-col"><h3>${nome}</h3><div class="pf-quadri">${v.map(blocco).join('')}</div></div>`;
   const rigaPt = b => {
-    const n = b.n, si = n - b.mancanti, sp = b.soloPt.length;
-    return `Piattaforma ${b.anno}: ${si} su ${n} in piattaforma${b.mancanti ? `, <b>${b.mancanti} non ancora</b>` : ''}${sp ? `, <b>${sp} solo in piattaforma</b>` : ''}${b.discordi ? `, <b>${b.discordi} con dati diversi</b>` : ''}${!b.mancanti && !sp && !b.discordi ? ', tutto corrisponde' : ''} · file del ${dataIt(b.caricato.slice(0, 10))}`;
+    const sp = b.soloPt.length, guai = [b.mancanti ? `${b.mancanti} non ancora` : '', sp ? `${sp} solo in piattaforma` : '', b.discordi ? `${b.discordi} con dati diversi` : ''].filter(Boolean);
+    return `<p class="pf-sotto">In piattaforma ${b.n - b.mancanti} su ${b.n}${guai.length ? ` · <b class="warn-testo">${guai.join(', ')}</b>` : ''} · file del ${dataIt(b.caricato.slice(0, 10))}</p>`;
+  };
+  const carta = b => {
+    const senza = b.n - CATEGORIE_SOCIO.reduce((t, c) => t + b.perCat[c.id], 0);
+    const chi = [...CATEGORIE_SOCIO.map(c => [c.plurale[0].toUpperCase() + c.plurale.slice(1), b.perCat[c.id]]), ...(senza ? [['Categoria da indicare', senza]] : [])];
+    const soldi = [...(es ? [['Incassati', euro(Math.round(incasso[b.anno] * 100) / 100)]] : []), ['Alla Sede centrale', euro(b.dovuto)], ['Bollini da dare', b.daDare('bollino')], ['Tessere da dare', b.daDare('tessera')]];
+    return `<div class="carta"><h2>Soci ${b.titolo} <span class="muto">${b.nota}</span>${corso(b.anno)}</h2>
+      ${b.n ? `<div class="pf pf-soci">${colonna('Chi sono', chi)}<div class="pf-tot"><span>Soci</span><b class="num">${b.n}</b><small>${pl(b.nuovi, 'nuovo', 'nuovi')}</small></div>${colonna('Soldi e consegne', soldi)}</div>
+      ${b.prima ? `<p class="pf-sotto">${b.prima} ${b.prima === 1 ? 'pagato' : 'pagati'} nel ${N - 1}</p>` : ''}
+      ${b.senzaQuota ? `<p class="pf-sotto warn-testo">Alla Sede centrale: ${pl(b.senzaQuota, 'voce', 'voci')} senza quota in Amministrazione › Quote e listino</p>` : ''}` : `<p class="muto" style="margin:0">${b.vuoto}</p>`}
+      ${b.conPt ? rigaPt(b) : ''}
+    </div>`;
   };
   const conFile = blocchi.filter(b => b.conPt);
-  const allarme = conFile.some(b => b.mancanti || b.soloPt.length || b.discordi);
   const mesi = ['N', 'D', 'G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'];
   const colore = i => es ? (i < 2 ? '' : i < 12 ? ' so-t1' : ' so-t2') : (i < 12 ? ' so-t1' : '');
   const finito = oggi() >= `${N}-11-01`;
@@ -259,9 +262,9 @@ function disegna(el, ctx) {
     </div>
     ${inProva ? `<div class="spiega warn"><b>Sei in simulazione: carica solo il file di simulazione, non quello vero (i nomi resterebbero in questo browser).</b>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="b b-pri" id="soProvaSi">Carica comunque «${esc(inProva.name)}»</button><button type="button" class="b" id="soProvaNo">Annulla</button></div></div>` : ''}
-    ${conFile.length ? `<div class="spiega${allarme ? ' warn' : ''}">${conFile.map(rigaPt).join('<br>')}</div>` : `<div class="spiega">Carica il file scaricato dalla piattaforma CAI per controllare chi è già stato inserito. ${ctx.modalita === 'google' ? 'Nomi, ID CAI, categoria e date del file vengono salvati nel foglio della Sezione, che vede solo l\'account della Sezione. Codice fiscale, data di nascita e genere non vengono salvati.' : 'Nella simulazione i dati del file restano salvati in questo browser.'}</div>`}
+    ${conFile.length ? '' : `<div class="spiega">Carica il file scaricato dalla piattaforma CAI per controllare chi è già stato inserito. ${ctx.modalita === 'google' ? 'Nomi, ID CAI, categoria e date del file vengono salvati nel foglio della Sezione, che vede solo l\'account della Sezione. Codice fiscale, data di nascita e genere non vengono salvati.' : 'Nella simulazione i dati del file restano salvati in questo browser.'}</div>`}
     ${blocchi.map(carta).join('')}
-    ${es ? `<div class="carta cifra" style="max-width:360px"><span class="et">Incassato nel ${N}</span><span class="val num">${euro(incassato)}</span><span class="nota">quote in sede · ${euro(Math.round(incasso[N] * 100) / 100)} tess. ${N} + ${euro(Math.round(incasso[N + 1] * 100) / 100)} tess. ${N + 1}</span></div>` : ''}
+    ${es ? `<p class="pf-sotto" style="margin:0">Incassati in tutto nel ${N} <b class="num">${euro(incassato)}</b></p>` : ''}
     <div class="carta" style="padding:4px 0" id="soLista">${lista()}</div>
   </div>`;
 

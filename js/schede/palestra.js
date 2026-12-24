@@ -1,6 +1,6 @@
 import { euro, esc, MESI, oggi, dataIt, versamentiPalestra, collegatiDi, SERATE, GIOVANI, attivitaPalestra, movimentoTransazione } from '../modello.js';
-import { creaPonte, condividiPonte, leggiPonteTutto, accessiFoglio, salvaImpostazioni, salvaMolti, ponteSimulazione, caricaPonteSimulazione } from '../dati.js';
-import { saldiVeri, conteDi } from './banca.js';
+import { chiediPalestra, creaPonte, condividiPonte, leggiPonteTutto, accessiFoglio, salvaImpostazioni, salvaMolti, ponteSimulazione, caricaPonteSimulazione } from '../dati.js';
+import { saldiVeri, metodoMov, metodoRiga } from './banca.js';
 
 const ATTIVITA = [SERATE, GIOVANI];
 const METODI = ['Contanti', 'POS', 'Bonifico', 'Non indicato'];
@@ -92,6 +92,20 @@ function piano(ctx, totali, tx, R) {
   return mesi;
 }
 
+const DIVIDERE = 'Da dividere';
+function attivitaMov(m) {
+  const id = String(m.id), nota = /gestionale della palestra: ([^,]+),/i.exec(m.nota || '');
+  if (id.startsWith('pal-t-')) return nota ? attivitaPalestra(nota[1]) : DIVIDERE;
+  const t = String(m.descrizione || '');
+  return /giovan|bambin/i.test(t) ? GIOVANI : /apertur|adulti|carnet/i.test(t) ? SERATE : DIVIDERE;
+}
+function metodoIncasso(db, m, righe) {
+  const conto = db.conti.find(c => c.id === m.conto), id = String(m.id);
+  if (conto && conto.tipo === 'cassa') return 'Contanti';
+  const mese = /-(pos|bonifico|contanti)$/.exec(id), dalNome = metodoMov(db, { ...m, nota: id.startsWith('pal-') ? m.nota : '', documento: '' }), riga = righe.get(id);
+  return [mese && { pos: 'POS', bonifico: 'Bonifico', contanti: 'Contanti' }[mese[1]], dalNome, riga && metodoRiga(riga)].find(x => CON_CONTO.includes(x)) || 'Non indicato';
+}
+
 function incassiRegistrati(ctx, R, anno) {
   const nomi = Object.fromEntries(ctx.db.categorie.map(c => [c.id, c.nome]));
   const cats = new Set([...Object.values(R.cat).filter(Boolean), ...['pal_soci', 'pal_terzi'].filter(c => c in nomi)]);
@@ -118,28 +132,29 @@ function incassiRegistrati(ctx, R, anno) {
     x.cat[m.categoria] = (x.cat[m.categoria] || 0) + v;
     x.conto[m.conto || ''] = (x.conto[m.conto || ''] || 0) + v;
   }
-  return { cat, conti, mesi, n: validi.length, tot: validi.reduce((t, m) => t + (Number(m.importo) || 0), 0), stimati: scelti.length - validi.length };
+  const righe = new Map(ctx.db.banca.filter(r => !r.eliminato).flatMap(r => collegatiDi(r).map(id => [String(id), r])));
+  const att = {}, met = {};
+  for (const m of validi) {
+    const a = attivitaMov(m), k = metodoIncasso(ctx.db, m, righe), v = Number(m.importo) || 0;
+    att[a] = (att[a] || 0) + v; met[k] = (met[k] || 0) + v;
+  }
+  return { cat, conti, mesi, att, met, n: validi.length, tot: validi.reduce((t, m) => t + (Number(m.importo) || 0), 0), stimati: scelti.length - validi.length };
 }
 
 const incassi = n => `${n} ${n === 1 ? 'incasso' : 'incassi'}`;
 const pagamenti = n => `${n} ${n === 1 ? 'pagamento' : 'pagamenti'}`;
 const BREVE = { [SERATE]: 'serate', [GIOVANI]: 'giovani', Contanti: 'contanti', Bonifico: 'bonifico', 'Non indicato': 'senza metodo' };
 const voci = o => Object.entries(o).filter(([, v]) => v).map(([k, v], i, t) => `<span style="white-space:nowrap">${esc(BREVE[k] || k)} ${euro(v)}${i < t.length - 1 ? ' ·' : ''}</span>`).join(' ');
-const vociElenco = v => v.map(c => `<li><span>${esc(c.nome)}<small class="muto">${incassi(c.n)}</small></span><b class="num">${euro(c.tot)}</b></li>`).join('');
 
-function carteIncassi(I, anno, terza) {
-  return `<div class="griglia ${terza ? 'g3' : 'g2'}">
-      <div class="carta"><h2>Entrate palestra · ${anno}</h2>
-        <ul class="elenco pal-att">
-          ${vociElenco(I.cat)}
-          <li class="pal-tot"><span><b>Totale incassato</b><small class="muto">${incassi(I.n)}</small></span><b class="num e">${euro(I.tot)}</b></li>
-        </ul>
-      </div>${I.conti.length ? `
-      <div class="carta"><h2>Per conto · ${anno}</h2>
-        <ul class="elenco pal-att">
-          ${vociElenco(I.conti)}
-        </ul>
-      </div>` : ''}${terza || ''}
+function carteIncassi(I, anno, sotto, tasto = '') {
+  const colonna = (nome, v) => `<div class="pf-col"><h3>${nome}</h3>${v.map(([t, x], i) => `<div class="pf-voce pf-${i + 1}"><span>${t}</span><b class="num">${euro(x)}</b></div>`).join('')}</div>`;
+  const da = [['Attività giovani', I.att[GIOVANI] || 0], ['Serate', I.att[SERATE] || 0]], come = [['POS', I.met.POS || 0], ['Bonifici', I.met.Bonifico || 0], ['Contanti', I.met.Contanti || 0]];
+  const altre = Object.entries(I.att).filter(([a]) => ![GIOVANI, SERATE].includes(a)).reduce((t, [, x]) => t + x, 0);
+  if (altre > 0.004) da.push([DIVIDERE, altre]);
+  if (I.met['Non indicato'] > 0.004) come.push(['Senza metodo', I.met['Non indicato']]);
+  return `<div class="carta"><div class="pf-testa"><h2>Palestra <span class="muto">${anno}</span></h2>${tasto}</div>
+      <div class="pf">${colonna('Da cosa', da)}<div class="pf-tot"><span>Incassati</span><b class="num">${euro(I.tot)}</b></div>${colonna('Come', come)}</div>
+      ${sotto ? `<p class="pf-sotto">${sotto}</p>` : ''}
     </div>`;
 }
 
@@ -319,9 +334,7 @@ function mostra(el, ctx, d) {
   const txAnno = tx.filter(t => t.data.startsWith(anno)).length;
   const V = versamentiPalestra(ctx.db, tx);
   const inCassa = ctx.db.conti.find(c => c.tipo === 'cassa' && /palestra/i.test(c.nome));
-  const conta = inCassa && conteDi(ctx.db, inCassa.id).find(c => c.data <= adesso);
   const soldi = inCassa ? saldiVeri(ctx.db, adesso)[inCassa.id] || 0 : 0;
-  const dopoConta = conta ? Math.round((soldi - Number(conta.contato)) * 100) / 100 : 0;
   const versAnno = V.elenco.filter(v => v.a.startsWith(anno));
   const differenza = d => Math.abs(d) < 0.005 ? '<span class="muto">pari</span>' : d > 0 ? `<span class="u">${euro(d)}</span> <small class="muto">restano in palestra</small>` : `<span class="e">${euro(-d)}</span> <small class="muto">versati in più</small>`;
   const cellaStato = s => statoMese(s) + (s.senza ? ` <span class="pillola warn">${s.senza} senza metodo</span>` : '');
@@ -335,14 +348,9 @@ function mostra(el, ctx, d) {
   const catE = ctx.db.categorie.filter(c => c.tipo === 'E' && c.attiva !== false);
   const sel = (chiave, valore, opzioni) => `<select data-regola="${esc(chiave)}"${valore ? '' : ' style="border-color:var(--warn)"'}><option value="">Scegli…</option>${opzioni.map(o => `<option value="${esc(o.id)}"${o.id === valore ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select>`;
   const nomeMese = i => `${MESI[i]}${i === correnteI ? ' <small class="muto">fino a oggi</small>' : ''}`;
-  const dalla = `
-      <div class="carta"><h2>Dalla palestra</h2>
-        <ul class="elenco pal-att">
-          <li><span>Ultimo aggiornamento<small class="muto">${prova ? 'dal file di simulazione' : 'scritto dal gestionale della palestra'}</small></span><span>${quando ? esc(quando) : '–'}</span></li>
-          <li><span>Pagamenti ricevuti nel ${anno}<small class="muto">ognuno è un movimento</small></span><b class="num">${txAnno}</b></li>
-          ${inCassa ? `<li><span><button type="button" class="link" id="palCassa">In cassa palestra oggi</button><small class="muto">${conta ? `contati ${euro(Number(conta.contato))} il ${dataIt(conta.data).slice(0, 5)}${dopoConta ? `, poi ${dopoConta > 0 ? '+' : '−'}${euro(Math.abs(dopoConta))}` : ''}` : 'mai contata'}</small></span><b class="num">${euro(soldi)}</b></li>` : ''}
-        </ul>
-      </div>`;
+  const giorno = ultimo ? new Date(ultimo).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(', ', ' alle ') : '';
+  const dalla = inCassa ? `<button type="button" class="link" id="palCassa">In cassa palestra oggi</button> ${euro(soldi)}` : '';
+  const tasto = `<button type="button" class="pf-agg" id="palAgg"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4.5V11h-6.5"/></svg><span><b>Aggiorna ora da gestionale palestra</b>${giorno ? `<small>ultima volta il ${esc(giorno)}</small>` : ''}</span></button>`;
   const nota = `${I.stimati ? `<p class="muto" style="margin-bottom:0">${I.stimati === 1 ? 'Escluso 1 movimento stimato' : `Esclusi ${I.stimati} movimenti stimati`}.</p>` : ''}
       ${mancaRegola ? '<p class="u" style="margin-bottom:0">I mesi senza categoria o conto si registrano appena li scegli in «Categorie e conti», qui sotto.</p>' : ''}
       ${senzaAnno ? `<p class="u" style="margin-bottom:0">${senzaAnno} ${senzaAnno === 1 ? 'pagamento è' : 'pagamenti sono'} senza metodo (POS, contanti o bonifico) e non ${senzaAnno === 1 ? 'viene registrato' : 'vengono registrati'}: correggili nel gestionale della palestra.</p>` : ''}`;
@@ -359,7 +367,7 @@ function mostra(el, ctx, d) {
       <div class="err" id="ponteErr" role="alert"></div>
     </div>` : ''}
     ${vecchio ? `<div class="spiega warn">L'ultimo aggiornamento dalla palestra è del ${esc(quando)}: controlla che il gestionale della palestra funzioni.</div>` : ''}
-    ${soloMovimenti ? vistaMovimenti(I, anno, nomeMese, correnteI) : `${carteIncassi(I, anno, dalla)}
+    ${soloMovimenti ? vistaMovimenti(I, anno, nomeMese, correnteI) : `${carteIncassi(I, anno, dalla, tasto)}
     ${mesePerMese(I, anno, nomeMese, elencoMesi, P)}`}
     ${tx.length && !soloMovimenti ? `<div class="carta"><h2>Versamenti della cassa palestra · ${anno}</h2>
       ${versAnno.length ? `<div style="overflow-x:auto"><table class="tab-dati">
@@ -402,6 +410,18 @@ function mostra(el, ctx, d) {
     salvaImpostazioni({ palRegole: JSON.stringify({ cat: R.cat, conto: R.conto }) }, ctx.utente.nome);
     ridisegna();
   });
+  const pa = el.querySelector('#palAgg');
+  if (pa) pa.onclick = async () => {
+    const t = pa.querySelector('b'), prima = t.textContent;
+    pa.disabled = true; t.textContent = 'Aggiorno…';
+    try {
+      if (!prova) await chiediPalestra();
+      const { d: nuovo, esito } = await corsa(ctx);
+      if (!esito.fatti) ctx.avviso('Palestra aggiornata: nessuna novità.');
+      avvisaEsito(ctx, esito);
+      if (pa.isConnected) mostra(el, ctx, nuovo);
+    } catch (e) { ctx.avviso(e.message); pa.disabled = false; t.textContent = prima; }
+  };
   const pc = el.querySelector('#palCassa');
   if (pc) pc.onclick = () => ctx.vai('cassa');
   const ts = el.querySelector('#togliStime');
