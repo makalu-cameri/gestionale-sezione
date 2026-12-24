@@ -1,12 +1,10 @@
 import { salva, elimina } from '../dati.js';
-import { attivi, saldi, euro, esc, dataIt, leggiImporto, nuovoId } from '../modello.js';
-import { inArrivo } from './banca.js';
+import { contabili, euro, esc, dataIt, leggiImporto, nuovoId } from '../modello.js';
+import { inArrivo, saldiVeri, saldiScritti, casseVere, conteDi } from './banca.js';
 
 const BANCONOTE = [10000, 5000, 2000, 1000, 500];
 const MONETE = [200, 100, 50, 20, 10, 5, 2, 1];
 const TAGLI = [...BANCONOTE, ...MONETE];
-let scelta = '';
-let attesa = [];
 
 const r2 = n => Math.round(n * 100) / 100;
 const zero = d => Math.abs(d) < 0.005;
@@ -14,25 +12,19 @@ const giorno = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6000
 const nomeTaglio = c => c >= 100 ? `${c / 100} €` : `${(c / 100).toFixed(2).replace('.', ',')} €`;
 const chiave = c => String(c / 100);
 const conSegno = v => zero(v) ? euro(0) : (v > 0 ? '+' : '−') + euro(Math.abs(v));
-const palestra = c => c.id === 'cassa_pal' || /palestra/i.test(c.nome || '');
-const attesoAl = (db, data, id) => r2((saldi(db, data)[id] || 0) + attesa.filter(x => x.conto === id && x.data <= data).reduce((t, x) => t + x.c, 0) / 100);
-const diffOra = (db, c) => r2(Number(c.contato) - attesoAl(db, c.data, c.conto));
+const attesoAl = (db, data, id) => r2(saldiVeri(db, data)[id] || 0);
 const movimentoVivo = (db, c) => c.movimento ? db.movimenti.find(m => m.id === c.movimento && !m.eliminato) : null;
 const PILLOLA = { ok: 'ok', no: 'no', piu: 'warn' };
 const SPOSTA = 'cnt-sposta-';
 const spostamento = m => m.tipo === 'G' && String(m.id).startsWith(SPOSTA);
 const nomeDi = (db, id) => (db.conti.find(c => c.id === id) || {}).nome || id || '?';
-const ultimaConta = (db, id) => (db.conte || []).filter(c => !c.eliminato && c.conto === id)
-  .sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.inseritoIl).localeCompare(String(a.inseritoIl)))[0];
+const ultimaConta = (db, id) => conteDi(db, id)[0];
+const corto = d => dataIt(d).slice(0, d.slice(0, 4) === giorno().slice(0, 4) ? 5 : 10);
 
-function conteToccate(db, dopo, ids) {
+function primaDellaConta(db, data, ids) {
   return [...new Set(ids)].filter(Boolean).map(id => {
     const c = ultimaConta(db, id);
-    if (!c) return '';
-    const prima = r2(Number(c.contato) - attesoAl(db, c.data, id)), poi = r2(Number(c.contato) - attesoAl(dopo, c.data, id));
-    if (zero(poi - prima)) return '';
-    const n = `Conta del ${dataIt(c.data)} (${esc(nomeDi(db, id))})`;
-    return zero(prima) ? `${n}: non tornerà più.` : zero(poi) ? `${n}: tornerà.` : `${n}: ${esito(poi).testo.toLowerCase()}.`;
+    return c && data <= c.data ? `${esc(nomeDi(db, id))}: è prima della conta del ${dataIt(c.data)}, quindi oggi non cambia.` : '';
   }).filter(Boolean);
 }
 
@@ -45,129 +37,74 @@ function effetto(m, id) {
 }
 
 function esito(d) {
-  if (zero(d)) return { testo: 'Torna', frase: 'La cassa torna: i contanti sono proprio quelli del gestionale.', classe: 'ok', col: 'e' };
-  if (d < 0) return { testo: `Mancano ${euro(-d)}`, frase: `Mancano ${euro(-d)}: in cassa ci sono meno contanti di quelli che risultano nel gestionale.`, classe: 'no', col: 'u' };
-  return { testo: `Ci sono ${euro(d)} in più`, frase: `Ci sono ${euro(d)} in più: in cassa ci sono più contanti di quelli che risultano nel gestionale.`, classe: 'piu', col: 'warn-testo' };
+  if (zero(d)) return { testo: 'Torna', frase: 'Torna: ci sono proprio i soldi che dovevano esserci.', classe: 'ok', col: 'e' };
+  if (d < 0) return { testo: `Mancano ${euro(-d)}`, frase: `Mancano ${euro(-d)}.`, classe: 'no', col: 'u' };
+  return { testo: `Ci sono ${euro(d)} in più`, frase: `Ci sono ${euro(d)} in più.`, classe: 'piu', col: 'warn-testo' };
 }
+
+const titoloMov = m => String(m.descrizione || '').replace(/ · contanti$/i, '').replace(/^(Serata in sede) \d\d\/\d\d\/\d{4}/, '$1').replace(/^Palestra · /, '');
 
 export default {
   id: 'cassa',
   titolo: 'Cassa',
   disegna(el, ctx, azioni) {
-    const { db, anno } = ctx;
-    attesa = inArrivo(db);
+    const { db } = ctx;
     let daAprire = null;
     if (ctx.filtro) {
       daAprire = ctx.filtro.sposta ? db.movimenti.find(m => m.id === ctx.filtro.sposta && !m.eliminato && spostamento(m)) || null : null;
-      if (ctx.filtro.conto) scelta = ctx.filtro.conto; else if (daAprire) scelta = daAprire.conto;
       ctx.filtro = null;
     }
-    const casse = db.conti.filter(c => c.tipo === 'cassa');
+    const casse = casseVere(db);
     if (!casse.length) {
       azioni.innerHTML = '';
       el.innerHTML = '<div class="carta vuoto">Tra i conti non c\'è nessuna cassa contanti. Aggiungila in <b>Amministrazione</b>, poi torna qui per contarla.</div>';
       return;
     }
-    const cassa = casse.find(c => c.id === scelta) || casse[0];
-    scelta = cassa.id;
-    azioni.innerHTML = `${casse.length > 1 ? '<button class="b" id="caSposta" type="button">Sposta contanti</button>' : ''}<button class="b b-pri" id="caNuova" type="button">+ Nuova conta</button>`;
-    azioni.querySelector('#caNuova').onclick = () => nuova(ctx, cassa);
-    if (casse.length > 1) azioni.querySelector('#caSposta').onclick = () => sposta(ctx, null, cassa.id);
+    azioni.innerHTML = casse.length > 1 ? '<button class="b" id="caSposta" type="button">Sposta contanti</button>' : '';
+    if (casse.length > 1) azioni.querySelector('#caSposta').onclick = () => sposta(ctx, null, casse[0].id);
 
-    const oggiIso = giorno();
-    const nomi = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
-    const cat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
-    const saldoOggi = attesoAl(db, oggiIso, cassa.id);
-    const conte = (db.conte || []).filter(c => !c.eliminato && c.conto === cassa.id)
-      .sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.inseritoIl).localeCompare(String(a.inseritoIl)));
-    const ultima = conte[0];
-    const movCassa = [...attivi(db).map(m => ({ m, v: r2(effetto(m, cassa.id)) })),
-      ...attesa.filter(x => x.conto === cassa.id).map(x => ({ m: { id: '', tipo: 'G', data: x.data, descrizione: x.c < 0 ? 'Contanti portati in banca' : 'Contanti presi dalla banca' }, v: x.c / 100, attesa: true }))].filter(x => x.v !== 0);
-    const dopoUltima = ultima ? movCassa.filter(x => x.m.data > ultima.data && x.m.data <= oggiIso).length : 0;
-    const dUltima = ultima ? diffOra(db, ultima) : 0;
-    const daCercare = ultima && !zero(dUltima);
-    const base = daCercare ? conte.find(c => c !== ultima && zero(diffOra(db, c))) : ultima;
-    const fineAnno = `${anno}-12-31`;
-    const da = base ? base.data : `${Number(daCercare ? ultima.data.slice(0, 4) : anno) - 1}-12-31`;
-    const a = daCercare ? ultima.data : ultima ? oggiIso : (oggiIso < fineAnno ? oggiIso : fineAnno);
-    const elenco = movCassa.filter(x => x.m.data > da && x.m.data <= a)
-      .sort((p, q) => q.m.data.localeCompare(p.m.data) || String(q.m.id).localeCompare(String(p.m.id)));
-    const tot = r2(elenco.reduce((t, x) => t + x.v, 0));
-    const partenza = attesoAl(db, da, cassa.id), arrivo = attesoAl(db, a, cassa.id);
-    const eU = ultima ? esito(r2(Number(ultima.contato) - Number(ultima.atteso))) : null;
+    const oggiIso = giorno(), veri = saldiVeri(db, oggiIso);
+    const tutti = [...contabili(db).map(m => ({ m })), ...inArrivo(db).map(x => ({ m: { id: '', tipo: 'G', data: x.data, descrizione: x.c < 0 ? 'Contanti portati in banca' : 'Contanti presi dalla banca' }, arrivo: x }))];
 
-    const titoloAiuto = daCercare ? 'Dove cercare l\'errore' : ultima ? 'Movimenti dall\'ultima conta' : `Movimenti della cassa nel ${anno}`;
-    const testoAiuto = daCercare
-      ? `La conta del ${dataIt(ultima.data)} non torna (${esito(dUltima).testo.toLowerCase()}). Quasi sempre l'errore è in uno di questi movimenti, registrati ${base ? `dopo la conta del ${dataIt(base.data)}, l'ultima che tornava` : `dall'inizio del ${ultima.data.slice(0, 4)}`}: controlla importi e date, e se manca uno scontrino o un incasso.`
-      : ultima ? `Entrate e uscite della cassa dopo la conta del ${dataIt(ultima.data)}, che tornava. Alla prossima conta il gestionale si aspetta ${euro(saldoOggi)}.`
-      : 'Quando avrai fatto la prima conta, qui vedrai solo i movimenti successivi: così, se qualcosa non torna, sai subito dove guardare.';
-
-    const spostati = movCassa.filter(x => spostamento(x.m) && String(x.m.data).startsWith(String(anno)))
-      .sort((p, q) => q.m.data.localeCompare(p.m.data) || String(q.m.id).localeCompare(String(p.m.id)));
-    const rigaSposta = ({ m, v }) => `<button type="button" class="sp-riga" data-sposta="${esc(m.id)}">
-        <span class="dt num">${dataIt(m.data)}</span>
-        <span class="sp-cosa"><b>${v > 0 ? `Da ${esc(nomi[m.conto] || '?')}` : `A ${esc(nomi[m.contoDest] || '?')}`}</b>${m.nota ? `<small>${esc(String(m.nota).slice(0, 80))}</small>` : ''}</span>
-        <span class="sp-doc"></span>
-        <span class="num ${v > 0 ? 'e' : 'u'}">${conSegno(v)}</span>
-      </button>`;
-
-    const rigaMov = ({ m, v, attesa: daConf }) => {
-      const sotto = daConf ? 'Da confermare in Banca' : spostamento(m) ? `Spostamento${m.nota ? ' · ' + String(m.nota).slice(0, 80) : ''}`
-        : m.tipo === 'G' ? (v > 0 ? `Giroconto da ${nomi[m.conto] || '?'}` : `Giroconto verso ${nomi[m.contoDest] || '?'}`)
-        : `${m.tipo === 'E' ? 'Entrata' : 'Uscita'}${cat[m.categoria] ? ' · ' + cat[m.categoria] : ''}`;
-      if (spostamento(m)) return `<button type="button" class="sp-riga" data-sposta="${esc(m.id)}">
-        <span class="dt num">${dataIt(m.data)}</span>
-        <span class="sp-cosa"><b>${esc(m.descrizione)}</b><small>${esc(sotto)}</small></span>
-        <span class="sp-doc"></span>
-        <span class="num ${v > 0 ? 'e' : 'u'}">${conSegno(v)}</span>
-      </button>`;
-      return `<div class="sp-riga ca-fermo">
-        <span class="dt num">${dataIt(m.data)}</span>
-        <span class="sp-cosa"><b>${esc(m.descrizione)}</b><small>${esc(sotto)}${m.documento ? ' · ' + esc(m.documento) : ''}</small></span>
-        <span class="sp-doc">${m.tipo !== 'G' && !cat[m.categoria] ? '<span class="pillola warn">senza categoria</span>' : ''}</span>
-        <span class="num ${v > 0 ? 'e' : 'u'}">${conSegno(v)}</span>
-      </div>`;
+    const riga = ({ m, v, arrivo }) => {
+      const dentro = `<span class="num ca-g">${corto(m.data)}</span><span class="ca-c">${esc(titoloMov(m))}${arrivo ? '<small>da confermare in Banca</small>' : m.nota && spostamento(m) ? `<small>${esc(String(m.nota).slice(0, 80))}</small>` : ''}</span><b class="num ${v > 0 ? 'e' : 'u'}">${conSegno(v)}</b>`;
+      return spostamento(m) ? `<li><button type="button" class="ca-r" data-sposta="${esc(m.id)}">${dentro}</button></li>` : `<li><div class="ca-r">${dentro}</div></li>`;
     };
 
-    el.innerHTML = `<div class="griglia" style="gap:16px">
-      ${casse.length > 1 ? `<div class="seg" role="group" aria-label="Quale cassa">${casse.map(c => `<button type="button" data-cassa="${esc(c.id)}" aria-pressed="${c.id === cassa.id}">${esc(c.nome)}</button>`).join('')}</div>` : ''}
-      ${palestra(cassa) ? '<div class="spiega warn">Cassa palestra: i pagamenti in contanti arrivano nel gestionale uno per uno dal sistema della palestra, appena sono registrati nella pagina Palestra. Così puoi confrontare la cassa pagamento per pagamento: se trovi contanti in più, controlla prima che tutti gli incassi siano stati registrati in Palestra.</div>' : ''}
-      <div class="griglia g3">
-        <div class="carta cifra"><span class="et">Nel gestionale oggi</span><span class="val num ${saldoOggi < 0 ? 'u' : ''}">${euro(saldoOggi)}</span><span class="nota">${saldoOggi < 0 ? 'sotto zero: manca qualche entrata registrata' : `${esc(cassa.nome)} al ${dataIt(oggiIso)}`}</span></div>
-        ${ultima ? `<button type="button" class="carta cifra sp-carta" data-conta="${esc(ultima.id)}"><span class="et">Ultima conta</span><span class="val ${eU.col}">${eU.testo}</span><span class="nota">${dataIt(ultima.data)} · contati ${euro(Number(ultima.contato))}${movimentoVivo(db, ultima) ? ' · differenza registrata' : ''}</span></button>`
-          : '<div class="carta cifra"><span class="et">Ultima conta</span><span class="val muto">Mai fatta</span><span class="nota">premi <b>Nuova conta</b> per iniziare</span></div>'}
-        <div class="carta cifra"><span class="et">Movimenti dall'ultima conta</span><span class="val num">${ultima ? dopoUltima : '–'}</span><span class="nota">${ultima ? `registrati dopo il ${dataIt(ultima.data)}` : 'nessuna conta registrata'}</span></div>
-      </div>
-      <div class="carta" style="padding:4px 0">
-        <div class="ca-testa"><h2>Conte fatte</h2></div>
-        ${conte.length ? conte.map(c => {
-          const contato = Number(c.contato), atteso = Number(c.atteso), d = r2(contato - atteso), e = esito(d);
-          return `<button type="button" class="sp-riga" data-conta="${esc(c.id)}">
-            <span class="dt num">${dataIt(c.data)}</span>
-            <span class="sp-cosa"><b>Contati ${euro(contato)}</b><small>Nel gestionale ${euro(atteso)}${c.tagli ? ' · per tagli' : ''}${movimentoVivo(db, c) ? ' · differenza registrata' : ''}${c.nota ? ' · ' + esc(String(c.nota).slice(0, 80)) : ''}</small></span>
-            <span class="sp-doc"><span class="pillola ${PILLOLA[e.classe]}">${e.testo}</span></span>
-            <span class="num ${e.col}">${zero(d) ? '' : conSegno(d)}</span>
-          </button>`;
-        }).join('') : `<div class="vuoto">Nessuna conta della ${esc(cassa.nome)} per ora.</div>`}
-      </div>
-      <div class="carta" style="padding:4px 0">
-        <div class="ca-testa"><h2>${titoloAiuto}</h2><p class="muto">${testoAiuto}</p></div>
-        ${elenco.length ? elenco.map(rigaMov).join('') + `
-          <div class="ca-tot"><span>Effetto totale sulla cassa</span><b class="num ${tot > 0 ? 'e' : tot < 0 ? 'u' : ''}">${conSegno(tot)}</b></div>
-          <p class="muto ca-conti">${base ? `Alla conta del ${dataIt(da)}` : `Saldo al ${dataIt(da)}`}: ${euro(partenza)} · movimenti: ${conSegno(tot)} · nel gestionale al ${dataIt(a)}: <b>${euro(arrivo)}</b>${daCercare ? ` · contati: <b>${euro(Number(ultima.contato))}</b>` : ''}</p>`
-        : `<div class="vuoto">${ultima && !daCercare ? 'Nessun movimento della cassa dopo l\'ultima conta.' : 'Nessun movimento della cassa in questo periodo.'}</div>`}
-      </div>
-      ${spostati.length ? `<div class="carta" style="padding:4px 0">
-        <div class="ca-testa"><h2>Contanti spostati nel ${anno}</h2></div>
-        ${spostati.map(rigaSposta).join('')}
-      </div>` : ''}
-    </div>`;
+    const carta = c => {
+      const conte = conteDi(db, c.id), u = conte[0], oggi = r2(veri[c.id] || 0);
+      const mov = !u ? [] : tutti.filter(x => x.m.data > u.data && x.m.data <= oggiIso)
+        .map(x => ({ ...x, v: x.arrivo ? (x.arrivo.conto === c.id ? r2(x.arrivo.c / 100) : 0) : r2(effetto(x.m, c.id)) })).filter(x => x.v)
+        .sort((p, q) => q.m.data.localeCompare(p.m.data) || String(q.m.id).localeCompare(String(p.m.id)));
+      const entrati = r2(mov.filter(x => x.v > 0).reduce((t, x) => t + x.v, 0)), usciti = r2(mov.filter(x => x.v < 0).reduce((t, x) => t + x.v, 0));
+      return `<section class="carta ca-cassa">
+        <h2>${esc(c.nome)}</h2>
+        ${u ? `<dl class="ca-somma">
+          <div><dt>Contati il ${corto(u.data)}</dt><dd class="num">${euro(Number(u.contato))}</dd></div>
+          <div><dt>Entrati dopo</dt><dd class="num ${entrati ? 'e' : 'muto'}">${conSegno(entrati)}</dd></div>
+          <div><dt>Usciti dopo</dt><dd class="num ${usciti ? 'u' : 'muto'}">${conSegno(usciti)}</dd></div>
+          <div class="ca-oggi"><dt>Oggi devono esserci</dt><dd class="num ${oggi < 0 ? 'u' : ''}">${euro(oggi)}</dd></div>
+        </dl>` : '<p class="muto">Mai contata. Conta i soldi e scrivi quanti sono: da lì in poi il conto va avanti da solo.</p>'}
+        <button type="button" class="b b-pri" data-nuova="${esc(c.id)}">Nuova conta</button>
+        ${u ? `<h3>Dopo la conta</h3>${mov.length ? `<ul class="ca-lista">${mov.slice(0, 8).map(riga).join('')}</ul>${mov.length > 8 ? `<details class="ca-altri"><summary>Altri ${mov.length - 8}</summary><ul class="ca-lista">${mov.slice(8).map(riga).join('')}</ul></details>` : ''}` : '<p class="muto">Niente di nuovo.</p>'}
+        <details class="ca-altri"><summary>Conte fatte (${conte.length})</summary><ul class="ca-lista">${conte.map(x => { const e = esito(r2(Number(x.contato) - Number(x.atteso))); return `<li><button type="button" class="ca-r" data-conta="${esc(x.id)}"><span class="num ca-g">${corto(x.data)}</span><span class="ca-c">${euro(Number(x.contato))}</span><span class="pillola ${PILLOLA[e.classe]}">${e.testo}</span></button></li>`; }).join('')}</ul></details>` : ''}
+      </section>`;
+    };
 
-    el.querySelectorAll('[data-cassa]').forEach(b => b.onclick = () => { scelta = b.dataset.cassa; ctx.ridisegna(); });
-    el.querySelectorAll('[data-conta]').forEach(b => b.onclick = () => dettaglio(ctx, conte.find(c => c.id === b.dataset.conta)));
+    el.innerHTML = `<div class="ca-casse">${casse.map(carta).join('')}</div>`;
+    el.querySelectorAll('[data-nuova]').forEach(b => b.onclick = () => nuova(ctx, casse.find(c => c.id === b.dataset.nuova)));
+    el.querySelectorAll('[data-conta]').forEach(b => b.onclick = () => dettaglio(ctx, db.conte.find(c => c.id === b.dataset.conta)));
     el.querySelectorAll('[data-sposta]').forEach(b => b.onclick = () => { const m = db.movimenti.find(x => x.id === b.dataset.sposta); if (m) sposta(ctx, m); });
     if (daAprire) sposta(ctx, daAprire);
   }
+};
+
+const differenza = (db, c, cassa, d, chi) => {
+  const id = `cnt-${c.id}`;
+  salva('movimenti', { id, data: c.data, descrizione: `Differenza di cassa del ${dataIt(c.data)}`, importo: Math.abs(d), tipo: d > 0 ? 'E' : 'U', categoria: '',
+    conto: c.conto, contoDest: '', documento: 'Conta di cassa', nota: `${cassa.nome}: contati ${euro(Number(c.contato))}.`,
+    inseritoDa: chi, inseritoIl: new Date().toISOString(), eliminato: false }, chi, `Differenza di cassa ${cassa.nome} del ${dataIt(c.data)}: ${conSegno(d)}`);
+  return id;
 };
 
 function gruppo(titolo, valori) {
@@ -181,6 +118,7 @@ function gruppo(titolo, valori) {
 function nuova(ctx, cassa) {
   const { db } = ctx;
   let modo = 'tagli';
+  const attesi = new Map();
   const oggiIso = giorno();
   ctx.apriFinestra(`
     <form class="modulo ca-mod" id="caMod" novalidate>
@@ -192,12 +130,11 @@ function nuova(ctx, cassa) {
       <div class="ca-tagli" id="caTagli">${gruppo('Banconote', BANCONOTE)}${gruppo('Monete', MONETE)}</div>
       <label class="campo" id="caTotL">Totale contato in euro<input type="text" inputmode="decimal" id="caTot" placeholder="0,00"></label>
       <div class="ca-confronto">
-        <div><small>Nel gestionale</small><b class="num" id="caAtt">–</b></div>
-        <div><small>Contato</small><b class="num" id="caCont">–</b></div>
+        <div><small>Dovevano esserci</small><b class="num" id="caAtt">–</b></div>
+        <div><small>Contati</small><b class="num" id="caCont">–</b></div>
         <div><small>Differenza</small><b class="num" id="caDiff">–</b></div>
       </div>
       <div class="ca-esito" id="caEsito" aria-live="polite"></div>
-      ${palestra(cassa) ? '<div class="voce-info">Prima di contare, controlla in Palestra che i pagamenti siano registrati fino a oggi: altrimenti l\'atteso sarà più basso del contato.</div>' : ''}
       <label class="campo">Nota<textarea id="caNota" rows="2" maxlength="500" placeholder="Es. contata con Mario prima della serata"></textarea></label>
       <div class="err" id="caErr" role="alert"></div>
       <div class="riga-bottoni"><span></span><span class="riga-bottoni"><button type="button" class="b" id="caAnnulla">Annulla</button><button type="submit" class="b b-pri">Salva la conta</button></span></div>
@@ -229,7 +166,7 @@ function nuova(ctx, cassa) {
         fin.querySelector(`[data-sub="${i.dataset.taglio}"]`).textContent = i.value && Number.isInteger(n) && n > 0 ? euro(n * Number(i.dataset.taglio) / 100) : '';
       });
       const data = $('#caData').value;
-      const att = data ? attesoAl(db, data, cassa.id) : NaN;
+      const att = data ? attesi.get(data) ?? attesi.set(data, attesoAl(db, data, cassa.id)).get(data) : NaN;
       const cont = contato();
       $('#caAtt').textContent = Number.isFinite(att) ? euro(att) : '–';
       $('#caCont').textContent = Number.isFinite(cont) ? euro(cont) : '–';
@@ -264,13 +201,14 @@ function nuova(ctx, cassa) {
       const chi = ctx.utente.nome, atteso = attesoAl(db, data, cassa.id), tot = r2(cont);
       const rec = { id: nuovoId('ct'), data, conto: cassa.id, contato: tot, atteso, tagli: modo === 'tagli' ? JSON.stringify(lt.q) : '', nota: $('#caNota').value.trim(),
         movimento: '', inseritoDa: chi, inseritoIl: new Date().toISOString(), eliminato: false };
-      salva('conte', rec, chi, `Conta ${cassa.nome} del ${dataIt(data)}: contati ${euro(tot)}, nel gestionale ${euro(atteso)}`);
+      const libri = r2(tot - (saldiScritti(db, data)[cassa.id] || 0));
+      const dopo = ultimaConta(db, cassa.id);
+      if (!zero(libri) && !(dopo && dopo.data > data)) rec.movimento = differenza(db, rec, cassa, libri, chi);
+      salva('conte', rec, chi, `Conta ${cassa.nome} del ${dataIt(data)}: contati ${euro(tot)}, dovevano esserci ${euro(atteso)}`);
       ctx.chiudiFinestra();
       ctx.ridisegna();
-      const d = r2(tot - atteso);
-      if (zero(d)) { ctx.avviso('Conta salvata: la cassa torna!'); return; }
-      ctx.avviso(`Conta salvata: ${esito(d).testo.toLowerCase()}.`);
-      dettaglio(ctx, rec);
+      ctx.disegnaAnni?.();
+      ctx.avviso(`Conta salvata. ${esito(r2(tot - atteso)).frase}`);
     };
   });
 }
@@ -280,37 +218,31 @@ function dettaglio(ctx, c) {
   const { db } = ctx;
   const cassa = db.conti.find(x => x.id === c.conto) || { id: c.conto, nome: c.conto };
   const contato = Number(c.contato), atteso = Number(c.atteso);
-  const d = r2(contato - atteso), ora = attesoAl(db, c.data, c.conto), dOra = r2(contato - ora);
+  const d = r2(contato - atteso);
   const vivo = movimentoVivo(db, c);
   let q = {};
   try { q = c.tagli ? JSON.parse(c.tagli) || {} : {}; } catch (er) { q = {}; }
   const righe = TAGLI.filter(t => Number(q[chiave(t)]) > 0);
   const e = esito(d);
-  const cambiato = !zero(ora - atteso) && !(vivo && zero(dOra));
-  const puoRegistrare = !zero(dOra) && !vivo;
-  const verso = dOra > 0 ? 'entrata' : 'uscita';
 
   ctx.apriFinestra(`
     <div class="modulo ca-mod">
       <h2>Conta del ${dataIt(c.data)} · ${esc(cassa.nome)}</h2>
       <div class="ca-confronto">
-        <div><small>Nel gestionale</small><b class="num">${euro(atteso)}</b></div>
-        <div><small>Contato</small><b class="num">${euro(contato)}</b></div>
+        <div><small>Dovevano esserci</small><b class="num">${euro(atteso)}</b></div>
+        <div><small>Contati</small><b class="num">${euro(contato)}</b></div>
         <div><small>Differenza</small><b class="num ${e.col}">${conSegno(d)}</b></div>
       </div>
       <div class="ca-esito ${e.classe}">${e.frase}</div>
-      ${cambiato ? `<div class="voce-info">Dopo la conta sono cambiati dei movimenti fino al ${dataIt(c.data)}: oggi il gestionale per quel giorno dice <b>${euro(ora)}</b>, quindi ${zero(dOra) ? '<b>ora la cassa torna</b>.' : `la differenza ora è <b>${conSegno(dOra)}</b>.`}</div>` : ''}
       <div class="campo">Banconote e monete contate
         ${righe.length ? `<ul class="elenco ca-elenco">${righe.map(t => `<li><span>${Number(q[chiave(t)])} × ${nomeTaglio(t)}</span><b class="num">${euro(Number(q[chiave(t)]) * t / 100)}</b></li>`).join('')}</ul>`
           : '<div class="voce-info">Totale scritto a mano, senza il dettaglio dei tagli.</div>'}
       </div>
       ${c.nota ? `<div class="campo">Nota<div class="voce-info ca-nota">${esc(c.nota)}</div></div>` : ''}
-      ${vivo ? `<div class="voce-info">La differenza è stata registrata come ${vivo.tipo === 'E' ? 'entrata' : 'uscita'} di <b>${euro(Number(vivo.importo))}</b> (${esc(vivo.descrizione)}). La trovi in ${vivo.tipo === 'E' ? 'Movimenti' : 'Spese'}${vivo.categoria ? '' : ', ancora senza categoria: sceglila tu'}.</div>` : ''}
-      ${puoRegistrare ? `<div class="spiega warn">Prima cerca l'errore: uno scontrino non registrato, un incasso dimenticato, un importo o una data sbagliati. Se proprio non lo trovi, puoi registrare la differenza: il gestionale crea un'${verso} di <b>${euro(Math.abs(dOra))}</b> senza categoria, così i conti tornano con i contanti veri. Non corregge l'errore: lo rende solo visibile nel bilancio.</div>` : ''}
       <div class="meta">Inserita da ${esc(c.inseritoDa || '?')}${c.inseritoIl ? ` il ${dataIt(String(c.inseritoIl).slice(0, 10))}` : ''}</div>
       <div class="riga-bottoni">
         <span><button type="button" class="b b-peri" id="caElimina">Elimina</button></span>
-        <span class="riga-bottoni">${puoRegistrare ? '<button type="button" class="b" id="caRegistra">Registra la differenza</button>' : ''}<button type="button" class="b b-pri" id="caChiudi">Chiudi</button></span>
+        <span class="riga-bottoni"><button type="button" class="b b-pri" id="caChiudi">Chiudi</button></span>
       </div>
     </div>`, fin => {
     const $ = s => fin.querySelector(s);
@@ -324,27 +256,13 @@ function dettaglio(ctx, c) {
       ctx.avviso(vivo ? 'Conta eliminata, insieme al movimento della differenza.' : 'Conta eliminata (resta nel registro modifiche).');
       ctx.ridisegna();
     };
-    const reg = $('#caRegistra');
-    if (reg) reg.onclick = () => {
-      if (reg.dataset.conferma !== '1') { reg.dataset.conferma = '1'; reg.classList.add('b-pri'); reg.textContent = `Conferma: registra ${verso} di ${euro(Math.abs(dOra))}`; return; }
-      const chi = ctx.utente.nome, adesso = new Date().toISOString(), id = `cnt-${c.id}`;
-      salva('movimenti', { id, data: c.data, descrizione: `Differenza di cassa del ${dataIt(c.data)}`, importo: Math.abs(dOra), tipo: dOra > 0 ? 'E' : 'U', categoria: '',
-        conto: c.conto, contoDest: '', documento: 'Conta di cassa',
-        nota: `${cassa.nome}: contati ${euro(contato)}, nel gestionale ${euro(ora)}. ${dOra > 0 ? 'Contanti in più' : 'Contanti mancanti'} registrati per far tornare la cassa con la realtà.`,
-        inseritoDa: chi, inseritoIl: adesso, eliminato: false }, chi, `Differenza di cassa ${cassa.nome} del ${dataIt(c.data)}: ${conSegno(dOra)}`);
-      salva('conte', { ...c, movimento: id }, chi, `Conta ${cassa.nome} del ${dataIt(c.data)}: differenza registrata`);
-      ctx.chiudiFinestra();
-      ctx.avviso(`Differenza registrata come ${verso}: la trovi in ${dOra > 0 ? 'Movimenti' : 'Spese'}, senza categoria.${String(c.data).startsWith(String(ctx.anno)) ? '' : ` È nell'esercizio ${String(c.data).slice(0, 4)}.`}`);
-      ctx.disegnaAnni?.();
-      ctx.ridisegna();
-    };
   });
 }
 
 function sposta(ctx, m, daId) {
   const { db } = ctx;
   const nuovo = !m;
-  const casse = db.conti.filter(c => c.tipo === 'cassa');
+  const casse = casseVere(db);
   const nome = id => nomeDi(db, id);
   const oggiIso = giorno();
   const base = nuovo ? db : { ...db, movimenti: db.movimenti.filter(x => x.id !== m.id) };
@@ -381,10 +299,7 @@ function sposta(ctx, m, daId) {
       $('#caSpDisp').innerHTML = Number.isFinite(disp) ? `In ${esc(nome(v.da))} al ${dataIt(v.data)}: <b class="num">${euro(disp)}</b>` : '';
       $('#caSpDisp').hidden = !Number.isFinite(disp);
       if (Number.isFinite(disp) && v.imp > 0 && v.imp > disp + 0.005) righe.push(`L'importo supera i contanti di ${esc(nome(v.da))}.`);
-      if (v.data && v.imp > 0 && v.da !== v.a) {
-        const dopo = { ...base, movimenti: [...base.movimenti, { tipo: 'G', data: v.data, importo: v.imp, conto: v.da, contoDest: v.a, eliminato: false }] };
-        righe.push(...conteToccate(db, dopo, [v.da, v.a, ...(nuovo ? [] : [m.conto, m.contoDest])]));
-      }
+      if (v.data && v.da !== v.a) righe.push(...primaDellaConta(db, v.data, [v.da, v.a]));
       mostraAvvisi(righe);
     };
     const scambia = chi => {
@@ -402,7 +317,7 @@ function sposta(ctx, m, daId) {
 
     const del = $('#caSpElimina');
     if (del) del.onclick = () => {
-      if (del.dataset.conferma !== '1') { del.dataset.conferma = '1'; del.textContent = 'Conferma eliminazione'; mostraAvvisi(conteToccate(db, base, [m.conto, m.contoDest])); return; }
+      if (del.dataset.conferma !== '1') { del.dataset.conferma = '1'; del.textContent = 'Conferma eliminazione'; return; }
       elimina('movimenti', m.id, ctx.utente.nome, `Spostamento di contanti del ${dataIt(m.data)}: ${euro(Number(m.importo))} da ${nome(m.conto)} a ${nome(m.contoDest)}`);
       ctx.chiudiFinestra();
       ctx.avviso('Spostamento eliminato (resta nel registro modifiche).');

@@ -9,7 +9,7 @@ export default {
     const annoInCorso = anno === new Date().getFullYear();
     const finoA = annoInCorso ? oggi() : `${anno}-12-31`;
     const s = saldiVeri(db, finoA), scritti = saldi(db, finoA);
-    const daSistemare = id => { const d = Math.round((s[id] || 0) * 100) - Math.round((scritti[id] || 0) * 100); return d ? `<br><small class="muto">senza le righe da sistemare in Banca: ${euro(scritti[id] || 0)}</small>` : ''; };
+    const daSistemare = id => { if ((db.conti.find(c => c.id === id) || {}).tipo === 'cassa') return ''; const d = Math.round((s[id] || 0) * 100) - Math.round((scritti[id] || 0) * 100); return d ? `<br><small class="muto">senza le righe da sistemare in Banca: ${euro(scritti[id] || 0)}</small>` : ''; };
     const futuri = annoInCorso ? attivi(db).filter(m => m.data > finoA).length : 0;
     const totaleLiquidita = db.conti.reduce((t, c) => t + (s[c.id] || 0), 0);
     const delAnno = contabili(db).filter(m => m.data.startsWith(String(anno)));

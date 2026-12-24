@@ -1005,9 +1005,25 @@ export function inArrivo(db) {
   return out;
 }
 
-export function saldiVeri(db, finoA) {
+function saldiCon(db, finoA, arrivi) {
   const s = saldi(db, finoA);
-  for (const x of inArrivo(db)) if (!finoA || x.data <= finoA) s[x.conto] = Math.round((s[x.conto] || 0) * 100 + x.c) / 100;
+  for (const x of arrivi) if (!finoA || x.data <= finoA) s[x.conto] = Math.round((s[x.conto] || 0) * 100 + x.c) / 100;
+  return s;
+}
+
+export const saldiScritti = (db, finoA) => saldiCon(db, finoA, inArrivo(db));
+
+export const casseVere = db => db.conti.filter(c => c.tipo === 'cassa' && c.id !== POS_TRANSITO);
+
+export const conteDi = (db, id) => (db.conte || []).filter(c => !c.eliminato && c.conto === id)
+  .sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.inseritoIl).localeCompare(String(a.inseritoIl)));
+
+export function saldiVeri(db, finoA) {
+  const arrivi = inArrivo(db), s = saldiCon(db, finoA, arrivi);
+  for (const c of casseVere(db)) {
+    const u = conteDi(db, c.id).find(x => !finoA || x.data <= finoA);
+    if (u) s[c.id] = Math.round((Number(u.contato) + (s[c.id] || 0) - (saldiCon(db, u.data, arrivi)[c.id] || 0)) * 100) / 100;
+  }
   return s;
 }
 
