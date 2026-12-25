@@ -1219,7 +1219,7 @@ function disegna(el, ctx, azioni) {
     ${!banca ? '<div class="spiega warn">Manca un conto di tipo "Banca": crealo in Amministrazione › Conti e casse.</div>' : ''}
     ${tondo({
       grande: true,
-      sx: ['Soldi', [['Entrati', euro(entrate)], ['Usciti', euro(uscite)]]],
+      sx: ['Soldi', [['Entrati', euro(entrate), '', 'pf-e'], ['Usciti', euro(uscite), '', 'pf-u']]],
       tot: ['Righe', tutte.length],
       dx: ['A che punto sono', [['Sistemate', tutte.length - daFare.length], ['Con proposta pronta', pronte], ['Da fare a mano', daFare.length - pronte]]],
       sotto: [[scegliere ? `${scegliere} da scegliere` : '', differenze ? `${differenze} a metà` : ''].filter(Boolean).join(' · ')]

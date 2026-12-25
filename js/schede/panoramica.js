@@ -38,7 +38,7 @@ export default {
       ${tondo({
         sx: ['Dove sono i soldi', db.conti.map(c => [breve(c), euro(s[c.id] || 0), `data-conto="${esc(c.id)}"`])],
         tot: [annoInCorso ? 'Soldi oggi' : 'Soldi', euro(totaleLiquidita), annoInCorso ? '' : `al 31/12/${anno}`],
-        dx: ["Com'è andato l'anno", [['Entrate', euro(ent)], ['Uscite', euro(usc)], [ent - usc >= 0 ? 'Avanzo' : 'Disavanzo', euro(ent - usc)]]],
+        dx: ["Com'è andato l'anno", [['Entrate', euro(ent), '', 'pf-e'], ['Uscite', euro(usc), '', 'pf-u'], [ent - usc >= 0 ? 'Avanzo' : 'Disavanzo', euro(ent - usc), '', 'pf-a']]],
         sotto: [diversi.length ? `Senza le righe da sistemare in Banca: ${diversi.map(c => `${esc(breve(c))} ${euro(scritti[c.id] || 0)}`).join(' · ')}` : '', futuri ? `${futuri === 1 ? 'Escluso 1 movimento' : `Esclusi ${futuri} movimenti`} con data futura` : '']
       })}
 
@@ -50,7 +50,7 @@ export default {
               <div class="coppia"><div class="bar e" style="height:${Math.max(0, x.e) / max * 100}%"></div><div class="bar u" style="height:${Math.max(0, x.u) / max * 100}%"></div></div>
               <small>${MESI[i]}</small></div>`).join('')}
           </div>
-          <div class="legenda"><span><i style="background:var(--in)"></i>Entrate</span><span><i style="background:var(--out-bar)"></i>Uscite</span></div>
+          <div class="legenda"><span><i style="background:var(--in-bar)"></i>Entrate</span><span><i style="background:var(--out-bar)"></i>Uscite</span></div>
         </div>
 
         <div class="carta">

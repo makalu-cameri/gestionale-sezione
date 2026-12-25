@@ -535,11 +535,11 @@ export function statoSimulazione() {
   };
 }
 
-const quadro = (classe, [nome, val, attr]) => { const t = attr ? 'button' : 'div'; return `<${t}${attr ? ` type="button" ${attr}` : ''} class="pf-voce ${classe}"><span title="${esc(nome)}">${esc(nome)}</span><b class="num">${val}</b></${t}>`; };
+const quadro = (classe, [nome, val, attr, tinta]) => { const t = attr ? 'button' : 'div'; return `<${t}${attr ? ` type="button" ${attr}` : ''} class="pf-voce ${classe}${tinta ? ` ${tinta}` : ''}"><span title="${esc(nome)}">${esc(nome)}</span><b class="num">${val}</b></${t}>`; };
 export function tondo({ sx, tot, dx, sotto = [], grande }) {
   const colonna = ([nome, v]) => `<div class="pf-col"><h3>${nome}</h3><div class="pf-quadri">${v.map((x, i) => quadro('pf-' + (i + 1), x)).join('')}</div></div>`;
-  return `<div class="carta"><div class="pf pf-quattro${grande ? ' pf-grande' : ''}">${colonna(sx)}<div class="pf-tot"><span>${tot[0]}</span><b class="num">${tot[1]}</b>${tot[2] ? `<small>${tot[2]}</small>` : ''}</div>${colonna(dx)}</div>${sotto.filter(Boolean).map(t => `<p class="pf-sotto">${t}</p>`).join('')}</div>`;
+  return `<div class="carta"><div class="pf${grande ? ' pf-grande' : ''}">${colonna(sx)}<div class="pf-tot"><span>${tot[0]}</span><b class="num">${tot[1]}</b>${tot[2] ? `<small>${tot[2]}</small>` : ''}</div>${colonna(dx)}</div>${sotto.filter(Boolean).map(t => `<p class="pf-sotto">${t}</p>`).join('')}</div>`;
 }
 export function fila(v) {
-  return `<div class="pf-fila">${v.map((x, i) => quadro(x[3] || ['pf-0', 'pf-1', 'pf-2', 'pf-3'][i] || 'pf-3', x)).join('')}</div>`;
+  return `<div class="pf-fila">${v.map((x, i) => quadro(`pf-${Math.min(i, 3)}`, x)).join('')}</div>`;
 }

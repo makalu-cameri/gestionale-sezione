@@ -185,7 +185,7 @@ function disegnaTotali(el, db) {
     else if (m.tipo === 'G' && f.conto && m.conto !== m.contoDest) { nG++; g += m.contoDest === f.conto ? m.importo : -m.importo; }
   }
   el.querySelector('#totali').innerHTML =
-    `${fila([[righe.length === 1 ? 'Movimento' : 'Movimenti', righe.length], ['Entrate', euro(e)], ['Uscite', euro(u)], ['Differenza', euro(e - u)]])}
+    `${fila([[righe.length === 1 ? 'Movimento' : 'Movimenti', righe.length], ['Entrate', euro(e), '', 'pf-e'], ['Uscite', euro(u), '', 'pf-u'], ['Differenza', euro(e - u), '', 'pf-a']])}
      ${nG ? `<p class="pf-sotto" title="Entrate meno uscite, più i giroconti da e verso questo conto">Giroconti <b class="num">${euro(g)}</b> · Variazione del conto <b class="num">${euro(e - u + g)}</b></p>` : ''}`;
 }
 

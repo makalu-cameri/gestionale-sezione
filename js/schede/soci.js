@@ -237,7 +237,7 @@ function disegna(el, ctx) {
     const chi = CATEGORIE_SOCIO.map(c => [c.plurale[0].toUpperCase() + c.plurale.slice(1), b.perCat[c.id]]);
     const soldi = [...(es ? [['Incassati', euro(Math.round(incasso[b.anno] * 100) / 100)]] : []), ['Alla Sede centrale', euro(b.dovuto)], ['Bollini da dare', b.daDare('bollino')], ['Tessere da dare', b.daDare('tessera')]];
     return `<div class="carta"><h2>Soci ${b.titolo} <span class="muto">${b.nota}</span>${corso(b.anno)}</h2>
-      ${b.n ? `<div class="pf pf-quattro pf-grande">${colonna('Chi sono', chi)}<div class="pf-tot"><span>Soci</span><b class="num">${b.n}</b><small>${pl(b.nuovi, 'nuovo', 'nuovi')}</small></div>${colonna('Soldi e consegne', soldi)}</div>
+      ${b.n ? `<div class="pf pf-grande">${colonna('Chi sono', chi)}<div class="pf-tot"><span>Soci</span><b class="num">${b.n}</b><small>${pl(b.nuovi, 'nuovo', 'nuovi')}</small></div>${colonna('Soldi e consegne', soldi)}</div>
       ${senza ? `<p class="pf-sotto"><b class="warn-testo">${pl(senza, 'socio', 'soci')} con la categoria da indicare</b></p>` : ''}
       ${b.prima ? `<p class="pf-sotto">${b.prima} ${b.prima === 1 ? 'pagato' : 'pagati'} nel ${N - 1}</p>` : ''}
       ${b.senzaQuota ? `<p class="pf-sotto warn-testo">Alla Sede centrale: ${pl(b.senzaQuota, 'voce', 'voci')} senza quota in Amministrazione › Quote e listino</p>` : ''}` : `<p class="muto" style="margin:0">${b.vuoto}</p>`}
