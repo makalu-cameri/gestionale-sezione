@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi, fila } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -236,11 +236,7 @@ function disegna(el, ctx) {
       </div>
     </div>
     ${fuori ? `<div class="spiega">Prima dell'inizio dei conti (dal ${dataIt(inizioConti(db))}): vale solo per i soci, non entra in cassa né nel bilancio.</div>` : ''}
-    <div class="griglia g4 sede-cifre">
-      <div class="carta cifra"><span class="et">Incassato nella serata</span><span class="val num e">${euro(totale)}</span><span class="nota">${visite.length ? `${visite.length} ${visite.length === 1 ? 'registrazione' : 'registrazioni'}` : 'ancora nessuno'}</span></div>
-      ${METODI_SEDE.map(m => `<div class="carta cifra"><span class="et">${m}</span><span class="val num">${euro(perMet[m])}</span><span class="nota">${fuori ? 'fuori dai conti' : m === 'POS' ? 'da ritrovare nell\'estratto conto' : m === 'Contanti' ? 'in cassa sede' : 'da controllare in banca'}</span></div>`).join('')}
-      ${altriMet.map(m => `<div class="carta cifra"><span class="et">${esc(m || 'Metodo non indicato')}</span><span class="val num">${euro(perMet[m])}</span><span class="nota">metodo fuori elenco: correggi la registrazione</span></div>`).join('')}
-    </div>
+    ${fila([['Incassati', euro(totale)], ...METODI_SEDE.map(m => [m, euro(perMet[m])]), ...altriMet.map(m => [`${m || 'Metodo non indicato'}: da correggere`, euro(perMet[m]), '', 'pf-guaio'])])}
     <div class="sede-corpo">
       <form class="carta modulo" id="fSede" autocomplete="off">
         <h2>${bozza.visita ? 'Modifica registrazione' : 'Chi è passato'}</h2>

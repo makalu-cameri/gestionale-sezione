@@ -147,7 +147,7 @@ const BREVE = { [SERATE]: 'serate', [GIOVANI]: 'giovani', Contanti: 'contanti', 
 const voci = o => Object.entries(o).filter(([, v]) => v).map(([k, v], i, t) => `<span style="white-space:nowrap">${esc(BREVE[k] || k)} ${euro(v)}${i < t.length - 1 ? ' ·' : ''}</span>`).join(' ');
 
 function carteIncassi(I, anno, sotto, tasto = '') {
-  const colonna = (nome, v) => `<div class="pf-col"><h3>${nome}</h3>${v.map(([t, x], i) => `<div class="pf-voce pf-${i + 1}"><span>${t}</span><b class="num">${euro(x)}</b></div>`).join('')}</div>`;
+  const colonna = (nome, v) => `<div class="pf-col"><h3>${nome}</h3><div class="pf-quadri">${v.map(([t, x], i) => `<div class="pf-voce pf-${i + 1}"><span>${t}</span><b class="num">${euro(x)}</b></div>`).join('')}</div></div>`;
   const da = [['Attività giovani', I.att[GIOVANI] || 0], ['Serate', I.att[SERATE] || 0]], come = [['POS', I.met.POS || 0], ['Bonifici', I.met.Bonifico || 0], ['Contanti', I.met.Contanti || 0]];
   const altre = Object.entries(I.att).filter(([a]) => ![GIOVANI, SERATE].includes(a)).reduce((t, [, x]) => t + x, 0);
   if (altre > 0.004) da.push([DIVIDERE, altre]);

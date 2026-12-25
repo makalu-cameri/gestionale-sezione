@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { contabili, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore, tipoContributo, latoDi } from '../modello.js';
+import { contabili, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore, tipoContributo, latoDi, fila } from '../modello.js';
 import { origine } from '../origine.js';
 
 const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '', origine: '' };
@@ -86,7 +86,7 @@ export default {
         <span id="fOrigine"></span>
         <button type="button" class="link" id="azzera">Azzera filtri</button>
       </div>
-      <div class="totali" id="totali"></div>
+      <div id="totali"></div>
       <div class="tabella">
         <div class="colonne" role="row">
           <button type="button" data-ord="data">Data</button>
@@ -185,9 +185,8 @@ function disegnaTotali(el, db) {
     else if (m.tipo === 'G' && f.conto && m.conto !== m.contoDest) { nG++; g += m.contoDest === f.conto ? m.importo : -m.importo; }
   }
   el.querySelector('#totali').innerHTML =
-    `<span><b>${righe.length}</b> ${righe.length === 1 ? 'movimento' : 'movimenti'}</span><span>Entrate <b class="num e">${euro(e)}</b></span>
-     <span>Uscite <b class="num u">${euro(u)}</b></span><span>Differenza <b class="num">${euro(e - u)}</b></span>
-     ${nG ? `<span title="Entrate meno uscite, più i giroconti da e verso questo conto">Giroconti <b class="num">${euro(g)}</b> · Variazione del conto <b class="num">${euro(e - u + g)}</b></span>` : ''}`;
+    `${fila([[righe.length === 1 ? 'Movimento' : 'Movimenti', righe.length], ['Entrate', euro(e)], ['Uscite', euro(u)], ['Differenza', euro(e - u)]])}
+     ${nG ? `<p class="pf-sotto" title="Entrate meno uscite, più i giroconti da e verso questo conto">Giroconti <b class="num">${euro(g)}</b> · Variazione del conto <b class="num">${euro(e - u + g)}</b></p>` : ''}`;
 }
 
 function disegnaRighe(el, ctx, daCapo) {

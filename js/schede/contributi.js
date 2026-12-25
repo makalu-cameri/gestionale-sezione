@@ -1,7 +1,7 @@
 import { salva, elimina, salvaImpostazioni, caricaDocumento, linkDocumento } from '../dati.js';
 import { origine } from '../origine.js';
 import { apriStampa } from '../visore.js';
-import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto } from '../modello.js';
+import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto, tondo } from '../modello.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const SOGLIA = 10000;
@@ -76,12 +76,11 @@ export default {
     };
 
     el.innerHTML = `<div class="griglia" style="gap:16px">
-      <div class="griglia g4">
-        <div class="carta cifra"><span class="et">Donazioni ${anno}</span><span class="val num e">${euro(somma('donazione'))}</span><span class="nota">${donazioni.length} ${donazioni.length === 1 ? 'donazione' : 'donazioni'}${senzaRic ? ` · <b class="u">${senzaRic} senza ricevuta</b>` : ''}</span></div>
-        <div class="carta cifra"><span class="et">5 per mille ${anno}</span><span class="val num e">${euro(somma('cinque'))}</span><span class="nota">da rendicontare entro 12 mesi</span></div>
-        <div class="carta cifra"><span class="et">Contributi pubblici ${anno}</span><span class="val num e">${euro(pubblici)}</span><span class="nota">${pubblici >= SOGLIA ? '<b class="u">da pubblicare sul sito</b>' : `sotto la soglia di ${euro(SOGLIA)} per la pubblicazione`}</span></div>
-        <div class="carta cifra"><span class="et">Da rendicontare</span><span class="val num ${aperti.length ? 'u' : ''}">${aperti.length}</span><span class="nota">${aperti.length ? `prossima scadenza ${dataIt(aperti[0].c.scadenza)}` : 'nessuna scadenza aperta'}</span></div>
-      </div>
+      ${tondo({
+        sx: ['Da chi', [['Privati e CAI', euro(somma('privati'))], ['5 per mille', euro(somma('cinque'))], ['Enti pubblici', euro(pubblici)], ['Donazioni', euro(somma('donazione'))]]],
+        tot: ['Ricevuti', euro(anno_.reduce((t, x) => t + x.m.importo, 0))],
+        dx: ['Da sistemare', [['Senza ricevuta', senzaRic], ['Da rendicontare', aperti.length]]]
+      })}
       ${pubblici >= SOGLIA ? `<div class="spiega warn">Nel ${anno} la Sezione ha ricevuto ${euro(pubblici)} da enti pubblici: la legge chiede di pubblicarli sul sito della Sezione entro il 30/06/${anno + 1} (ente, importo, data e motivo). <button type="button" class="link" id="ctTrasp">Prepara l'elenco da pubblicare</button><br><small>Se hai dubbi su quali contributi contano (per esempio quelli della Sede centrale CAI, che è un ente pubblico), chiedi al commercialista.</small></div>` : ''}
       ${aperti.length ? `<div class="carta">
         <h2>Da rendicontare</h2>

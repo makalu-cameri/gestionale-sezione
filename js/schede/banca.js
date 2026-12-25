@@ -2,7 +2,7 @@ import { salva, salvaMolti, salvaImpostazioni, elimina, leggiPonteTutto, caricaD
 import {
   euro, esc, dataIt, oggi, sedeAttive, nuovoId, leggiImporto, MESI, listinoSede, vociSedeTutte, gratis, annoTessera, vociDavanti, GRUPPI_SEDE, gruppoSede, CONSEGNA, consegnaDi,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, incassiDi, effettoSuBanca, statoBanca, regolaPer, regoleBanca, movimentoBanca, dataPos, POS_TRANSITO,
-  categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto
+  categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto, tondo
 } from '../modello.js';
 import { apriRegistrazione, registraVisita } from './sede.js';
 import { donazioneQui } from './contributi.js';
@@ -1214,15 +1214,16 @@ function disegna(el, ctx, azioni) {
     : s.stato === 'diff' ? `<span class="pillola no">${s.scarto < 0 ? 'mancano' : 'restano'} ${euro(Math.abs(s.scarto) / 100)}</span>`
     : s.stato === 'resto' ? `<span class="pillola no">restano ${euro(Math.abs(s.st.residuo))}</span>`
     : '<span class="pillola warn">da sistemare</span>';
-  const notaDaFare = [pronte ? `di cui ${pronte} con proposta pronta` : '', scegliere ? `${scegliere} da scegliere` : '', differenze ? `${differenze} a metà` : ''].filter(Boolean).join(' · ');
 
   el.innerHTML = `<div class="griglia" style="gap:16px">
     ${!banca ? '<div class="spiega warn">Manca un conto di tipo "Banca": crealo in Amministrazione › Conti e casse.</div>' : ''}
-    <div class="griglia g4">
-      <div class="carta cifra"><span class="et">Righe dell'estratto ${anno}</span><span class="val num">${tutte.length}</span><span class="nota"><span class="e">+${euro(entrate)}</span> · <span class="u">−${euro(uscite)}</span></span></div>
-      <div class="carta cifra"><span class="et">Da sistemare</span><span class="val num ${daFare.length ? 'u' : 'e'}">${daFare.length}</span><span class="nota">${notaDaFare || (daFare.length ? 'da ripartire a mano' : 'tutto a posto')}</span></div>
-      <div class="carta cifra"><span class="et">Sistemate</span><span class="val num">${tutte.length - daFare.length}</span><span class="nota">su ${tutte.length}</span></div>
-    </div>
+    ${tondo({
+      grande: true,
+      sx: ['Soldi', [['Entrati', euro(entrate)], ['Usciti', euro(uscite)]]],
+      tot: ['Righe', tutte.length],
+      dx: ['A che punto sono', [['Sistemate', tutte.length - daFare.length], ['Con proposta pronta', pronte], ['Da fare a mano', daFare.length - pronte]]],
+      sotto: [[scegliere ? `${scegliere} da scegliere` : '', differenze ? `${differenze} a metà` : ''].filter(Boolean).join(' · ')]
+    })}
     ${tutte.length || db.banca.some(r => !r.eliminato) ? `
     <div class="filtri" style="margin:0">
       <div class="seg" role="group" aria-label="Stato">

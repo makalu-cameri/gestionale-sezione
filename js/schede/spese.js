@@ -1,5 +1,5 @@
 import { salva, elimina, caricaDocumento, linkDocumento } from '../dati.js';
-import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId } from '../modello.js';
+import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId, tondo } from '../modello.js';
 import { origine } from '../origine.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
@@ -39,7 +39,14 @@ export default {
     const uscite = contabili(db).filter(m => m.tipo === 'U' && !entrateCat.has(m.categoria) && !/\[reso di [^\]]+\]/.test(m.nota || '') && m.data.startsWith(String(anno))).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
     const resi = {}; attivi(db).forEach(m => { const k = (/\[torna da ([^\]]+)\]/.exec(m.nota || '') || [])[1]; if (k) (resi[k] = resi[k] || []).push(m); });
     const speseCat = new Set(db.categorie.filter(c => c.tipo === 'U').map(c => c.id));
-    const totale = uscite.reduce((t, m) => t + m.importo, 0) - contabili(db).filter(m => m.tipo === 'E' && speseCat.has(m.categoria) && m.data.startsWith(String(anno))).reduce((t, m) => t + m.importo, 0);
+    const tornati = contabili(db).filter(m => m.tipo === 'E' && speseCat.has(m.categoria) && m.data.startsWith(String(anno)));
+    const totale = uscite.reduce((t, m) => t + m.importo, 0) - tornati.reduce((t, m) => t + m.importo, 0);
+    const perCat = {};
+    uscite.forEach(m => { const k = cat[m.categoria] ? m.categoria : ''; perCat[k] = (perCat[k] || 0) + m.importo; });
+    tornati.forEach(m => { perCat[m.categoria] = (perCat[m.categoria] || 0) - m.importo; });
+    const nomeBreve = id => { const n = (cat[id] || 'Senza categoria').replace(/^Quote da versare alla /, 'Quote ').replace(/^Spese /, ''); return n[0].toUpperCase() + n.slice(1); };
+    const ordine = Object.entries(perCat).sort((a, b) => b[1] - a[1]), prime = ordine.slice(0, ordine.length > 4 ? 3 : 4), resto = ordine.slice(prime.length).reduce((t, [, v]) => t + v, 0);
+    const perCosa = [...prime.map(([id, v]) => [nomeBreve(id), euro(v), `data-cat="${esc(id || '-')}"`]), ...(ordine.length > prime.length ? [['Tutto il resto', euro(resto)]] : [])];
     const mancano = uscite.filter(m => senzaDocumento(m)).length;
     const aperti = anticipiAperti(db).sort((a, b) => a.data.localeCompare(b.data));
     const perSocio = {};
@@ -52,11 +59,11 @@ export default {
     visibili.forEach(m => { const k = Number(m.data.slice(5, 7)) - 1; let g = mesi.find(x => x.k === k); if (!g) mesi.push(g = { k, righe: [], tot: 0 }); g.righe.push(m); g.tot += m.importo; });
 
     el.innerHTML = `<div class="griglia" style="gap:16px">
-      <div class="griglia g3">
-        <div class="carta cifra"><span class="et">Uscite ${anno}</span><span class="val num u">${euro(totale)}</span><span class="nota">${uscite.length === 1 ? '1 spesa registrata' : `${uscite.length} spese registrate`}</span></div>
-        <button type="button" class="carta cifra sp-carta" data-senzadoc><span class="et">Senza documento</span><span class="val num ${mancano ? 'u' : 'e'}">${mancano}</span><span class="nota">${mancano ? 'manca scontrino o fattura' : 'tutte con documento'}</span></button>
-        <div class="carta cifra"><span class="et">Da rimborsare ai soci</span><span class="val num ${aperti.length ? 'u' : ''}">${euro(daRimb)}</span><span class="nota">${aperti.length ? `${Object.keys(perSocio).length} ${Object.keys(perSocio).length === 1 ? 'socio' : 'soci'} · ${aperti.length === 1 ? '1 spesa anticipata' : `${aperti.length} spese anticipate`}` : 'nessuna spesa anticipata'}</span></div>
-      </div>
+      ${tondo({
+        sx: ['Per cosa', perCosa.length ? perCosa : [['Nessuna spesa', euro(0)]]],
+        tot: ['Spesi', euro(totale), uscite.length === 1 ? '1 spesa' : `${uscite.length} spese`],
+        dx: ['Da sistemare', [['Senza documento', mancano, 'data-senzadoc'], ['Da rimborsare ai soci', euro(daRimb)]]]
+      })}
       ${aperti.length ? `<div class="carta sp-rimb">
         <h2>Da rimborsare</h2>
         <p class="muto" style="margin:0 0 10px">Spese anticipate di tasca propria: entrano nel bilancio quando la Sezione rimborsa.</p>
@@ -89,6 +96,7 @@ export default {
     const campo = el.querySelector('#spQ');
     campo.oninput = () => { q = campo.value; const p = campo.selectionStart; ctx.ridisegna(); const c = el.querySelector('#spQ'); c.focus(); c.setSelectionRange(p, p); };
     el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { senzaDoc = b.dataset.f === 'doc'; ctx.ridisegna(); });
+    el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => ctx.vai('prima-nota', b.dataset.cat === '-' ? { tipo: 'U', senzaCat: true } : { categoria: b.dataset.cat }));
     el.querySelector('[data-senzadoc]').onclick = () => { senzaDoc = true; ctx.ridisegna(); };
     el.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => apri(ctx, db.movimenti.find(m => m.id === b.dataset.mov), null));
     el.querySelectorAll('[data-anticipo]').forEach(b => b.onclick = () => apri(ctx, null, db.anticipi.find(a => a.id === b.dataset.anticipo)));
