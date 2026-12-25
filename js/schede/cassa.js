@@ -98,15 +98,16 @@ function rispettoA(db, id, data, c) {
   return { prima, inizio, righe, ora: r2(inizio + righe.reduce((t, x) => t + x.tot, 0)) };
 }
 
+const attesoOra = (db, c) => rispettoA(db, c.conto, c.data, c).ora;
+
 function perche(db, id, data, contato, atteso, c) {
-  const R = rispettoA(db, id, data, c), d = r2(contato - atteso), cambio = r2(atteso - R.ora);
+  const R = rispettoA(db, id, data, c), d = r2(contato - atteso);
   const voce = x => `<details class="ca-voce"><summary><span>${x.nome}</span><b class="num ${x.tot > 0 ? 'e' : x.tot < 0 ? 'u' : ''}">${conSegno(x.tot)}</b></summary><ul class="ca-lista">${x.mov.map(y => `<li><div class="ca-r"><span class="num ca-g">${corto(y.m.data)}</span><span class="ca-c">${esc(titoloMov(y.m))}${y.arrivo ? '<small>da confermare in Banca</small>' : ''}</span><b class="num ${y.v > 0 ? 'e' : 'u'}">${conSegno(y.v)}</b></div></li>`).join('')}</ul></details>`;
   const fissa = (nome, v, classe = '') => `<div class="ca-voce ${classe}"><span>${nome}</span><b class="num">${v}</b></div>`;
   return `<div class="ca-perche">
     <h3>Rispetto a cosa</h3>
     ${R.prima ? fissa(`Contati il ${corto(R.prima.data)}`, euro(R.inizio)) : `<p class="muto">Prima conta: si parte da tutti i contanti registrati fino al ${corto(data)}.</p>${R.inizio ? fissa('All\'inizio', euro(R.inizio)) : ''}`}
     ${R.righe.map(voce).join('')}
-    ${zero(cambio) ? '' : fissa('Tolti o cambiati dopo la conta', conSegno(cambio))}
     ${fissa('Dovevano esserci', euro(atteso), 'ca-voce-tot')}
     ${fissa('Contati', euro(contato))}
     ${zero(d) ? '' : `<h3>Cosa può essere successo</h3><ul class="ca-forse">${POSSIBILI[d < 0 ? 'meno' : 'piu'].map(t => `<li>${t}</li>`).join('')}</ul>`}
@@ -165,7 +166,7 @@ export default {
         <p class="ca-contati">${A.conta ? `Contati ${euro(Number(A.conta.contato))} il ${dataIt(A.conta.data).slice(0, 5)}${zero(dopo) ? '' : `, poi ${conSegno(dopo)}`}` : 'Mai contati quest\'anno'}</p>
         ${mai && A.conta ? `<div class="ca-avviso"><span><b>${euro(A.mai)}</b> da registrare</span><button type="button" class="b" data-scrivi="${esc(c.id)}">Registra</button></div>`
           : troppi && A.conta ? `<div class="ca-avviso"><span>Mancano <b>${euro(-A.mai)}</b></span><button type="button" class="b" data-conta="${esc(A.conta.id)}">Perché?</button></div>` : ''}
-        ${conte.length ? `<details class="ca-altri"><summary>Conte fatte (${conte.length})</summary><ul class="ca-lista">${conte.map(x => { const e = esito(r2(Number(x.contato) - Number(x.atteso))); return `<li><button type="button" class="ca-r" data-conta="${esc(x.id)}"><span class="num ca-g">${corto(x.data)}</span><span class="ca-c">${euro(Number(x.contato))}</span><span class="pillola ${PILLOLA[e.classe]}">${e.testo}</span><span class="ca-i" aria-hidden="true">i</span></button></li>`; }).join('')}</ul></details>` : ''}
+        ${conte.length ? `<details class="ca-altri"><summary>Conte fatte (${conte.length})</summary><ul class="ca-lista">${conte.map(x => { const e = esito(r2(Number(x.contato) - attesoOra(db, x))); return `<li><button type="button" class="ca-r" data-conta="${esc(x.id)}"><span class="num ca-g">${corto(x.data)}</span><span class="ca-c">${euro(Number(x.contato))}</span><span class="pillola ${PILLOLA[e.classe]}">${e.testo}</span><span class="ca-i" aria-hidden="true">i</span></button></li>`; }).join('')}</ul></details>` : ''}
       </section>`;
     };
 
@@ -357,7 +358,7 @@ function dettaglio(ctx, c) {
   if (!c) return;
   const { db } = ctx;
   const cassa = db.conti.find(x => x.id === c.conto) || { id: c.conto, nome: c.conto };
-  const contato = Number(c.contato), atteso = Number(c.atteso);
+  const contato = Number(c.contato), atteso = attesoOra(db, c);
   const d = r2(contato - atteso);
   const vivo = movimentoVivo(db, c);
   let q = {};
