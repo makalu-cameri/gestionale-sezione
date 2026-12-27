@@ -79,12 +79,17 @@ function annoDi(db, id, anno) {
 function allineaConte(ctx, cassa, da, importo) {
   const { db } = ctx, chi = ctx.utente.nome, prima = conteDi(db, cassa.id).filter(x => x.data >= da).pop();
   if (prima) salva('conte', { ...prima, atteso: r2(Number(prima.atteso) + importo) }, chi, `Conta ${cassa.nome} del ${dataIt(prima.data)}: registrati dopo ${euro(importo)}`);
+  riallinea(ctx, cassa, da);
+}
+
+function riallinea(ctx, cassa, da) {
+  const { db } = ctx, chi = ctx.utente.nome;
   for (const c of conteDi(db, cassa.id).filter(x => x.data >= da).reverse()) {
     const vivo = movimentoVivo(db, c);
     const d = r2(Number(c.contato) - (saldiScritti(db, c.data)[cassa.id] || 0) + (vivo ? effetto(vivo, cassa.id) : 0));
     if (vivo && zero(d - effetto(vivo, cassa.id))) continue;
     if (zero(d)) { if (vivo) elimina('movimenti', vivo.id, chi, `Differenza di cassa ${cassa.nome} del ${dataIt(c.data)}: ora torna`); continue; }
-    if (vivo) salva('movimenti', { ...vivo, importo: Math.abs(d), tipo: d > 0 ? 'E' : 'U', modificatoDa: chi, modificatoIl: new Date().toISOString() }, chi, `Differenza di cassa ${cassa.nome} del ${dataIt(c.data)}: ora ${conSegno(d)}`);
+    if (vivo) salva('movimenti', { ...vivo, importo: Math.abs(d), tipo: d > 0 ? 'E' : 'U', categoria: (d > 0 ? 'E' : 'U') === vivo.tipo ? vivo.categoria : '', modificatoDa: chi, modificatoIl: new Date().toISOString() }, chi, `Differenza di cassa ${cassa.nome} del ${dataIt(c.data)}: ora ${conSegno(d)}`);
     else salva('conte', { ...c, movimento: differenza(db, c, cassa, d, chi) }, chi, `Conta ${cassa.nome} del ${dataIt(c.data)}: differenza ${conSegno(d)}`);
   }
 }
@@ -250,20 +255,26 @@ function gruppo(titolo, valori) {
   </label>`).join('')}</div>`;
 }
 
-function nuova(ctx, cassa) {
+function leggiSalvati(c) {
+  try { return (c.tagli && JSON.parse(c.tagli)) || {}; } catch (er) { return {}; }
+}
+
+function nuova(ctx, cassa, c) {
   const { db } = ctx;
-  let modo = 'tagli';
+  const base = c ? { ...db, conte: db.conte.filter(x => x.id !== c.id), movimenti: db.movimenti.filter(m => m.id !== `cnt-${c.id}`) } : db;
+  const salvati = c ? leggiSalvati(c) : {};
+  let modo = c && !Object.keys(salvati).length ? 'totale' : 'tagli';
   const attesi = new Map();
   const oggiIso = giorno();
   ctx.apriFinestra(`
     <form class="modulo ca-mod" id="caMod" novalidate>
-      <h2>Nuova conta · ${esc(cassa.nome)}</h2>
+      <h2>${c ? 'Modifica' : 'Nuova'} conta · ${esc(cassa.nome)}</h2>
       <div class="due">
-        <label class="campo">Giorno della conta<input type="date" id="caData" value="${oggiIso}" max="${oggiIso}" required></label>
+        <label class="campo">Giorno della conta<input type="date" id="caData" value="${esc(c ? c.data : oggiIso)}" max="${oggiIso}" required></label>
         <div class="campo">Come vuoi contare<div class="seg" role="group" aria-label="Come vuoi contare"><button type="button" data-modo="tagli">Per tagli</button><button type="button" data-modo="totale">Totale</button></div></div>
       </div>
       <div class="ca-tagli" id="caTagli">${gruppo('Banconote', BANCONOTE)}${gruppo('Monete', MONETE)}</div>
-      <label class="campo" id="caTotL">Totale contato in euro<input type="text" inputmode="decimal" id="caTot" placeholder="0,00"></label>
+      <label class="campo" id="caTotL">Totale contato in euro<input type="text" inputmode="decimal" id="caTot" placeholder="0,00" value="${c ? Number(c.contato).toFixed(2).replace('.', ',') : ''}"></label>
       <div class="ca-confronto">
         <div><small>Dovevano esserci</small><b class="num" id="caAtt">–</b></div>
         <div><small>Contati</small><b class="num" id="caCont">–</b></div>
@@ -271,9 +282,9 @@ function nuova(ctx, cassa) {
       </div>
       <div class="ca-esito" id="caEsito" aria-live="polite"></div>
       <details class="ca-altri" id="caPerche" hidden><summary>Perché?</summary><div></div></details>
-      <label class="campo">Nota<textarea id="caNota" rows="2" maxlength="500" placeholder="Es. contata con Mario prima della serata"></textarea></label>
+      <label class="campo">Nota<textarea id="caNota" rows="2" maxlength="500" placeholder="Es. contata con Mario prima della serata">${c ? esc(c.nota || '') : ''}</textarea></label>
       <div class="err" id="caErr" role="alert"></div>
-      <div class="riga-bottoni"><span></span><span class="riga-bottoni"><button type="button" class="b" id="caAnnulla">Annulla</button><button type="submit" class="b b-pri">Salva la conta</button></span></div>
+      <div class="riga-bottoni"><span></span><span class="riga-bottoni"><button type="button" class="b" id="caAnnulla">Annulla</button><button type="submit" class="b b-pri">${c ? 'Salva' : 'Salva la conta'}</button></span></div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
     const leggiTagli = () => {
@@ -293,7 +304,7 @@ function nuova(ctx, cassa) {
       const t = $('#caTot').value.trim();
       return t ? leggiImporto(t) : NaN;
     };
-    const spiegaOra = () => { const data = $('#caData').value, cont = contato(); if (data && Number.isFinite(cont)) $('#caPerche div').innerHTML = perche(db, cassa.id, data, r2(cont), attesi.get(data), null); };
+    const spiegaOra = () => { const data = $('#caData').value, cont = contato(); if (data && Number.isFinite(cont)) $('#caPerche div').innerHTML = perche(base, cassa.id, data, r2(cont), attesi.get(data), null); };
     $('#caPerche').ontoggle = () => { if ($('#caPerche').open) spiegaOra(); };
     const aggiorna = () => {
       fin.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
@@ -304,7 +315,7 @@ function nuova(ctx, cassa) {
         fin.querySelector(`[data-sub="${i.dataset.taglio}"]`).textContent = i.value && Number.isInteger(n) && n > 0 ? euro(n * Number(i.dataset.taglio) / 100) : '';
       });
       const data = $('#caData').value;
-      const att = data ? attesi.get(data) ?? attesi.set(data, attesoAl(db, data, cassa.id)).get(data) : NaN;
+      const att = data ? attesi.get(data) ?? attesi.set(data, attesoAl(base, data, cassa.id)).get(data) : NaN;
       const cont = contato();
       $('#caAtt').textContent = Number.isFinite(att) ? euro(att) : '–';
       $('#caCont').textContent = Number.isFinite(cont) ? euro(cont) : '–';
@@ -327,8 +338,10 @@ function nuova(ctx, cassa) {
     fin.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; aggiorna(); (modo === 'tagli' ? $('[data-taglio]') : $('#caTot')).focus(); });
     fin.querySelectorAll('input').forEach(i => i.oninput = aggiorna);
     $('#caAnnulla').onclick = ctx.chiudiFinestra;
+    fin.querySelectorAll('[data-taglio]').forEach(i => { i.value = salvati[chiave(Number(i.dataset.taglio))] || ''; });
     aggiorna();
-    setTimeout(() => $('[data-taglio]').focus(), 30);
+    if (!c) setTimeout(() => $('[data-taglio]').focus(), 30);
+    fin.scrollTop = 0;
 
     $('#caMod').onsubmit = e => {
       e.preventDefault();
@@ -339,7 +352,8 @@ function nuova(ctx, cassa) {
         : modo === 'tagli' && lt.vuoto ? 'Scrivi quante banconote e monete hai contato, oppure scegli Totale.'
         : modo === 'totale' && (!t || !Number.isFinite(cont) || cont < 0) ? 'Scrivi il totale contato (es. 245,50). Se la cassa è vuota scrivi 0.' : '';
       if (err) { $('#caErr').textContent = err; return; }
-      const chi = ctx.utente.nome, atteso = attesoAl(db, data, cassa.id), tot = r2(cont);
+      const chi = ctx.utente.nome, atteso = attesoAl(base, data, cassa.id), tot = r2(cont);
+      if (c) { correggi(ctx, cassa, c, { data, contato: tot, atteso, tagli: modo === 'tagli' ? JSON.stringify(lt.q) : '', nota: $('#caNota').value.trim() }); return; }
       const rec = { id: nuovoId('ct'), data, conto: cassa.id, contato: tot, atteso, tagli: modo === 'tagli' ? JSON.stringify(lt.q) : '', nota: $('#caNota').value.trim(),
         movimento: '', inseritoDa: chi, inseritoIl: new Date().toISOString(), eliminato: false };
       const libri = r2(tot - (saldiScritti(db, data)[cassa.id] || 0));
@@ -354,6 +368,21 @@ function nuova(ctx, cassa) {
   });
 }
 
+function correggi(ctx, cassa, c, nuovi) {
+  const { db } = ctx, chi = ctx.utente.nome, ora = new Date().toISOString();
+  const cambiata = nuovi.data !== c.data || !zero(nuovi.contato - Number(c.contato));
+  salva('conte', { ...c, ...nuovi, modificatoDa: chi, modificatoIl: ora }, chi, `Conta ${cassa.nome} del ${dataIt(c.data)} corretta: ${euro(Number(c.contato))} → ${euro(nuovi.contato)}${nuovi.data !== c.data ? `, data ${dataIt(nuovi.data)}` : ''}`);
+  if (cambiata) {
+    const vivo = movimentoVivo(db, c);
+    if (vivo) salva('movimenti', { ...vivo, data: nuovi.data, descrizione: `Differenza di cassa del ${dataIt(nuovi.data)}`, nota: `${cassa.nome}: contati ${euro(nuovi.contato)}.`, modificatoDa: chi, modificatoIl: ora }, chi, `Differenza di cassa ${cassa.nome}: conta corretta`);
+    riallinea(ctx, cassa, nuovi.data < c.data ? nuovi.data : c.data);
+  }
+  ctx.chiudiFinestra();
+  ctx.ridisegna();
+  ctx.disegnaAnni?.();
+  ctx.avviso(`Conta corretta. ${esito(r2(nuovi.contato - nuovi.atteso)).frase}`);
+}
+
 function dettaglio(ctx, c) {
   if (!c) return;
   const { db } = ctx;
@@ -361,8 +390,7 @@ function dettaglio(ctx, c) {
   const contato = Number(c.contato), atteso = attesoOra(db, c);
   const d = r2(contato - atteso);
   const vivo = movimentoVivo(db, c);
-  let q = {};
-  try { q = c.tagli ? JSON.parse(c.tagli) || {} : {}; } catch (er) { q = {}; }
+  const q = leggiSalvati(c);
   const righe = TAGLI.filter(t => Number(q[chiave(t)]) > 0);
   const e = esito(d);
 
@@ -381,14 +409,15 @@ function dettaglio(ctx, c) {
           : '<div class="voce-info">Totale scritto a mano, senza il dettaglio dei tagli.</div>'}
       </div>
       ${c.nota ? `<div class="campo">Nota<div class="voce-info ca-nota">${esc(c.nota)}</div></div>` : ''}
-      <div class="meta">Inserita da ${esc(c.inseritoDa || '?')}${c.inseritoIl ? ` il ${dataIt(String(c.inseritoIl).slice(0, 10))}` : ''}</div>
+      <div class="meta">Inserita da ${esc(c.inseritoDa || '?')}${c.inseritoIl ? ` il ${dataIt(String(c.inseritoIl).slice(0, 10))}` : ''}${c.modificatoDa ? ` · ultima modifica di ${esc(c.modificatoDa)}` : ''}</div>
       <div class="riga-bottoni">
         <span><button type="button" class="b b-peri" id="caElimina">Elimina</button></span>
-        <span class="riga-bottoni"><button type="button" class="b b-pri" id="caChiudi">Chiudi</button></span>
+        <span class="riga-bottoni"><button type="button" class="b" id="caModifica">Modifica</button><button type="button" class="b b-pri" id="caChiudi">Chiudi</button></span>
       </div>
     </div>`, fin => {
     const $ = s => fin.querySelector(s);
     $('#caChiudi').onclick = ctx.chiudiFinestra;
+    $('#caModifica').onclick = () => nuova(ctx, cassa, c);
     const del = $('#caElimina');
     del.onclick = () => {
       if (del.dataset.conferma !== '1') { del.dataset.conferma = '1'; del.textContent = 'Conferma eliminazione'; return; }
