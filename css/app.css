@@ -774,3 +774,9 @@ button.ca-blocco[aria-expanded=true]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c
 #scaduta .sc-errore:not(:empty){margin-top:10px}
 #scaduta div{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
 #scaduta .b{justify-content:center}
+.so-casi{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px}
+.so-casi button{border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);padding:5px 13px;font-size:13.5px;font-weight:500}
+.so-casi button b{color:var(--muted);margin-left:3px}
+.so-casi button[aria-pressed="true"]{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+.so-casi button[aria-pressed="true"] b{color:inherit}
+@media(max-width:560px){.so-riga{grid-template-columns:minmax(0,1fr);row-gap:6px}.so-riga.con-pt{grid-template-columns:22px minmax(0,1fr)}.so-riga .so-stato{grid-column:-2/-1;justify-content:flex-start}}

@@ -5,6 +5,7 @@ import { leggiFoglio } from '../foglio.js';
 let vista = { esercizio: 0, tipo: 'es' };
 let q = '';
 let filtro = '';
+let sotto = '';
 let aperto = '';
 let inProva = null;
 
@@ -111,6 +112,8 @@ function disegna(el, ctx) {
       s.b = b;
       s.id = `${d.anno}|${s.chiave}`;
       const trovati = abbina(s);
+      s.manca = [!s.categoria && 'la categoria', !s.cognome && 'il cognome', s.righe.some(r => !r.metodo && Number(r.importo)) && 'come ha pagato'].filter(Boolean);
+      s.incompleto = s.manca.length > 0 || Object.values(s.consegna).includes('');
       s.pt = trovati[0] || null;
       s.problemi = [];
       if (trovati.length > 1) s.problemi.push(`${trovati.length} soci con lo stesso nome in piattaforma`);
@@ -161,7 +164,10 @@ function disegna(el, ctx) {
   const incasso = { [N]: 0, [N + 1]: 0 };
   if (es) sedeAttive(db).forEach(r => { if (r.categoria === 'quote' && String(r.data).slice(0, 4) === String(N)) incasso[annoTessera(r.data)] += Number(r.importo) || 0; });
   const incassato = Math.round((incasso[N] + incasso[N + 1]) * 100) / 100;
-  if (filtro === 'pt' && !conPt) filtro = '';
+  const casi = [['', 'Tutti'], ['manca', 'Dati mancanti', s => s.incompleto], ...(conPt ? [['solopt', 'Solo in piattaforma', () => false], ['sologest', 'Solo nel gestionale', s => s.b.conPt && !s.pt], ['diversi', 'Dati diversi', s => s.problemi.length > 0]] : [])];
+  const daControllare = s => casi.some(c => c[2] && c[2](s));
+  if (!casi.some(c => c[0] === sotto)) sotto = '';
+  const quanti = c => (c[2] ? soci.filter(c[2]).length : soci.filter(daControllare).length) + (c[0] === '' || c[0] === 'solopt' ? soloPt.length : 0);
   const bello = t => String(t || '').toLowerCase().replace(/(^|[\s'-])\p{L}/gu, x => x.toUpperCase());
   const chiPt = r => esc(bello(`${r.cognome} ${r.nome}`));
   const famiglia = r => {
@@ -199,8 +205,8 @@ function disegna(el, ctx) {
   const lista = () => {
     const testo = q.trim().toLowerCase();
     const cerca = s => !testo || nomeCompleto(s).toLowerCase().includes(testo) || `${s.cognome} ${s.nome}`.toLowerCase().includes(testo);
-    const visibili = soci.filter(s => cerca(s) && (!filtro || (filtro === 'cons' ? Object.values(s.consegna).includes('no') : (s.b.conPt && !s.pt) || s.problemi.length)));
-    const arancioni = !filtro || filtro === 'pt' ? soloPt.filter(cerca) : [];
+    const visibili = soci.filter(s => cerca(s) && (!filtro || (filtro === 'cons' ? Object.values(s.consegna).includes('no') : sotto ? casi.find(c => c[0] === sotto)[2](s) : daControllare(s))));
+    const arancioni = !filtro || (filtro === 'pt' && (!sotto || sotto === 'solopt')) ? soloPt.filter(cerca) : [];
     const tutti = [...visibili, ...(filtro ? [] : primaConti.filter(cerca))].sort((a, b) => ordine(a).localeCompare(ordine(b)) || a.b.anno - b.b.anno);
     const rigaPc = r => `<div class="so-blocco${'pc:' + r.id === aperto ? ' aperto' : ''}">
         <button type="button" class="so-riga con-pt" data-apri="${esc('pc:' + r.id)}" aria-expanded="${'pc:' + r.id === aperto}">
@@ -212,7 +218,7 @@ function disegna(el, ctx) {
     return tutti.length || arancioni.length ? `<div class="so-elenco">${tutti.map(s => s.pc ? rigaPc(s) : `<div class="so-blocco${s.id === aperto ? ' aperto' : ''}">
         <button type="button" class="so-riga${conPt ? ' con-pt' : ''}" data-apri="${esc(s.id)}" aria-expanded="${s.id === aperto}">
           ${segno(s)}<span class="so-chi"><b>${esc(s.cognome ? `${s.cognome} ${s.nome}` : s.nome)}${tag(s.b)}</b><small><span class="cat-${s.categoria || 'nessuna'}">${nomeCat(s.categoria)}</span> · ${s.nuovo ? 'nuova iscrizione' : 'rinnovo'} del ${dataIt(s.data)}</small></span>
-          <span class="so-stato">${s.problemi.length ? '<span class="pillola warn">da controllare</span>' : ''}${s.omonimi ? '<span class="pillola warn">possibili omonimi</span>' : ''}${Object.keys(s.consegna).map(k => pill(s, k)).join('')}</span>
+          <span class="so-stato">${s.manca.map(m => `<span class="pillola warn">manca ${m}</span>`).join('')}${s.problemi.length ? '<span class="pillola warn">da controllare</span>' : ''}${s.omonimi ? '<span class="pillola warn">possibili omonimi</span>' : ''}${Object.keys(s.consegna).map(k => pill(s, k)).join('')}</span>
         </button>
         ${s.id === aperto ? dettaglio(s) : ''}
       </div>`).join('')}${arancioni.map(r => `<div class="so-blocco arancio${'pt:' + r.id === aperto ? ' aperto' : ''}">
@@ -259,8 +265,9 @@ function disegna(el, ctx) {
     ${es ? `<p class="pf-sotto" style="margin:0">Incassati in tutto nel ${N} <b class="num">${euro(incassato)}</b></p>` : ''}
     <div class="filtri" style="margin:0">
       <input type="search" id="soQ" placeholder="Cerca nome o cognome…" value="${esc(q)}" aria-label="Cerca socio">
-      <div class="seg" role="group" aria-label="Filtro"><button type="button" data-filtro="" aria-pressed="${!filtro}">Tutti</button><button type="button" data-filtro="cons" aria-pressed="${filtro === 'cons'}">Da consegnare</button>${conPt ? `<button type="button" data-filtro="pt" aria-pressed="${filtro === 'pt'}">Da controllare</button>` : ''}</div>
+      <div class="seg" role="group" aria-label="Filtro"><button type="button" data-filtro="" aria-pressed="${!filtro}">Tutti</button><button type="button" data-filtro="cons" aria-pressed="${filtro === 'cons'}">Da consegnare</button><button type="button" data-filtro="pt" aria-pressed="${filtro === 'pt'}">Da controllare</button></div>
       <label class="b b-pri so-carica">Carica file della piattaforma<input type="file" id="soFile" accept=".xls,.xlsx,.csv,.txt,.htm,.html" hidden></label>
+      ${filtro === 'pt' && conPt ? `<div class="so-casi" role="group" aria-label="Cosa controllare">${casi.map(c => `<button type="button" data-caso="${c[0]}" aria-pressed="${sotto === c[0]}">${c[1]} <b class="num">${quanti(c)}</b></button>`).join('')}</div>` : ''}
     </div>
     ${inProva ? `<div class="spiega warn"><b>Sei in simulazione: carica solo il file di simulazione, non quello vero (i nomi resterebbero in questo browser).</b>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="b b-pri" id="soProvaSi">Carica comunque «${esc(inProva.name)}»</button><button type="button" class="b" id="soProvaNo">Annulla</button></div></div>` : ''}
@@ -315,7 +322,8 @@ function disegna(el, ctx) {
 
   el.querySelectorAll('[data-vista]').forEach(b => b.onclick = () => { if (b.dataset.vista === vista.tipo) return; vista = { esercizio: N, tipo: b.dataset.vista }; aperto = ''; disegna(el, ctx); });
   el.querySelector('#soQ').oninput = e => { q = e.target.value; scatola.innerHTML = lista(); collega(); };
-  el.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { filtro = b.dataset.filtro; disegna(el, ctx); });
+  el.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { filtro = b.dataset.filtro; sotto = ''; disegna(el, ctx); });
+  el.querySelectorAll('[data-caso]').forEach(b => b.onclick = () => { sotto = b.dataset.caso; disegna(el, ctx); });
   el.querySelector('#soFile').onchange = e => {
     const f = e.target.files[0];
     if (!f) return;
