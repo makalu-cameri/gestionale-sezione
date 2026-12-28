@@ -1,5 +1,6 @@
 import { saldiVeri } from './banca.js';
-import { saldi, attivi, contabili, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento } from '../modello.js';
+import { salva } from '../dati.js';
+import { saldi, attivi, contabili, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento, f24Aperti } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -35,6 +36,7 @@ export default {
 
     el.innerHTML = `
     <div class="griglia" style="gap:16px">
+      ${avvisi(db)}
       ${tondo({
         sx: ['Dove sono i soldi', db.conti.map(c => [breve(c), euro(s[c.id] || 0), `data-conto="${esc(c.id)}"`])],
         tot: [annoInCorso ? 'Soldi oggi' : 'Soldi', euro(totaleLiquidita), annoInCorso ? '' : `al 31/12/${anno}`],
@@ -72,6 +74,14 @@ export default {
     el.onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
+      if (b.dataset.f24Apri) { ctx.vai('spese', { apri: b.dataset.f24Apri }); return; }
+      if (b.dataset.f24Banca) { ctx.vai('banca'); return; }
+      if (b.dataset.f24) {
+        if (b.dataset.conferma !== '1') { b.dataset.conferma = '1'; b.textContent = 'Conferma'; return; }
+        const m = db.movimenti.find(x => x.id === b.dataset.f24 && !x.eliminato), chi = ctx.utente.nome;
+        if (m) salva('movimenti', { ...m, f24: oggi(), modificatoDa: chi, modificatoIl: new Date().toISOString() }, chi, `F24 pagato: ${m.descrizione}`);
+        ctx.avviso('F24 segnato come pagato.'); ctx.ridisegna(); return;
+      }
       if (b.dataset.contoDi) { daDove(ctx, delAnno, cat, b.dataset.contoDi); return; }
       if (b.dataset.vai === 'rimborsi') ctx.vai('spese');
       else if (b.dataset.vai === 'senzaDoc') ctx.vai('spese', { senzaDoc: true });
@@ -80,6 +90,22 @@ export default {
     };
   }
 };
+
+const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+function avvisi(db) {
+  const elenco = f24Aperti(db);
+  if (!elenco.length) return '<div class="av av-vuoto">Non ci sono avvisi</div>';
+  const manca = d => Math.round((Date.parse(d) - Date.parse(oggi())) / 864e5);
+  return `<section class="av" aria-label="Avvisi">${elenco.map(({ m, importo, pagata, entro }) => {
+    const g = entro ? manca(entro) : null;
+    return `<div class="av-r ${g === null ? '' : g < 0 ? 'av-tardi' : g <= 14 ? 'av-presto' : ''}">
+      <span class="av-g">${entro ? `<b class="num">${Number(entro.slice(8))}</b><small>${MESI[Number(entro.slice(5, 7)) - 1]}</small>` : '<b>?</b>'}</span>
+      <span class="av-t"><b>${entro ? `F24 di ${euro(importo)} da pagare entro ${GIORNI[new Date(entro + 'T12:00').getDay()]} ${dataIt(entro)}` : `F24 di ${euro(importo)}: associa la spesa in Banca per sapere la scadenza`}</b>
+        <small>${pagata ? `Pagata il ${dataIt(pagata)} · ` : ''}<button type="button" class="link" data-f24-apri="${esc(m.id)}">${esc(titoloMovimento(m))}</button></small></span>
+      ${entro ? `<span class="av-q">${g < 0 ? `scaduto da ${-g} ${g === -1 ? 'giorno' : 'giorni'}` : g === 0 ? 'oggi' : g === 1 ? 'domani' : `tra ${g} giorni`}</span><button type="button" class="b" data-f24="${esc(m.id)}">Pagato</button>` : '<button type="button" class="b" data-f24-banca="1">Apri Banca</button>'}
+    </div>`;
+  }).join('')}</section>`;
+}
 
 const tondi = v => Math.round(v * 100) / 100;
 

@@ -1,5 +1,5 @@
 import { salva, elimina, caricaDocumento, linkDocumento } from '../dati.js';
-import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId, tondo } from '../modello.js';
+import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId, tondo, scadenzaF24, pagataIl } from '../modello.js';
 import { origine } from '../origine.js';
 import { togliSpesa } from './banca.js';
 import { aggiornaDifferenze } from './cassa.js';
@@ -119,6 +119,7 @@ function apri(ctx, m, ant, da, max, qui) {
   let pagata = da ? da.conto : (m ? m.conto : (db.conti.find(c => c.tipo === 'cassa') || db.conti[0] || {}).id);
   let tipoDoc = r.tipoDoc || '';
   let allegato = r.allegato || '';
+  let rit = !m ? '' : Number(m.ritenuta) > 0 ? 'si' : m.ritenuta === 'no' ? 'no' : '', f24 = m ? m.f24 || '' : '';
   const autoPrima = !!r.documento && !r.allegato && r.documento === numAuto(r.tipoDoc, r.data);
   const soci = [...new Set([...sedeAttive(db).map(nomeCompleto), ...(db.anticipi || []).map(a => a.socio)].filter(Boolean))].sort();
   const categorie = db.categorie.filter(c => (c.tipo === 'U' && c.attiva !== false) || c.id === r.categoria).sort((a, b) => a.nome.localeCompare(b.nome));
@@ -145,9 +146,10 @@ function apri(ctx, m, ant, da, max, qui) {
         : o && !(qui && o.pagina === 'banca') ? `<div class="voce-info">${o.testo}${o.pagina !== 'spese' && !qui ? ` <button type="button" class="link" id="spVai">Apri ${esc(o.nome)}</button>` : ''}</div>` : ''}
       ${movAnt ? `<div class="voce-info">Già rimborsata il ${dataIt(movAnt.data)}: data e importo sono bloccati. Per correggerla annulla prima il rimborso.</div>` : ''}
       <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([id, n]) => `<button type="button" data-doc="${id}">${n}</button>`).join('')}</div>${sola ? '' : '<small class="muto">Ripremi il tipo scelto per toglierlo.</small>'}</div>
+      <div class="campo sp-rit" id="spRitL" hidden>C'è la ritenuta d'acconto?<div><div class="seg" role="group" aria-label="Ritenuta d'acconto"><button type="button" data-rit="no">No</button><button type="button" data-rit="si">Sì</button></div><label id="spRitQ" hidden>di € <input type="text" inputmode="decimal" id="spRit" placeholder="0,00" value="${m && Number(m.ritenuta) > 0 ? String(m.ritenuta).replace('.', ',') : ''}"></label></div><small id="spRitN" hidden></small></div>
       <div class="due">
         <label class="campo">Data del documento<input type="date" id="spData" value="${esc(r.data)}" required ${blocco}></label>
-        <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="spImp" value="${r.importo === '' ? '' : String(r.importo).replace('.', ',')}" placeholder="0,00" required ${max ? '' : blocco}></label>
+        <label class="campo"><span id="spImpT">Importo in euro</span><input type="text" inputmode="decimal" id="spImp" value="${r.importo === '' ? '' : String(r.importo).replace('.', ',')}" placeholder="0,00" required ${max ? '' : blocco}></label>
       </div>
       <label class="campo">Cosa e a chi<input type="text" id="spDes" value="${esc(r.descrizione)}" placeholder="Es. Corde palestra – Negozio Rossi" maxlength="200" required></label>
       <label class="campo">Categoria<select id="spCat"><option value="">– scegli –</option>${categorie.map(c => `<option value="${esc(c.id)}" ${c.id === r.categoria ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
@@ -168,7 +170,19 @@ function apri(ctx, m, ant, da, max, qui) {
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
     let file = null;
+    const conRit = () => tipoDoc === 'fattura' && !socioPaga && !ant;
+    const segnaRit = () => {
+      const si = conRit() && rit === 'si', contanti = (db.conti.find(c => c.id === pagata) || {}).tipo === 'cassa' && pagata !== 'pos_transito';
+      const giorno = contanti ? $('#spData').value : da ? da.data : m ? pagataIl(db, m) : '';
+      $('#spRitL').hidden = !conRit();
+      $('#spRitQ').hidden = $('#spRitN').hidden = !si;
+      $('#spImpT').textContent = si ? 'Importo pagato, senza ritenuta' : 'Importo in euro';
+      fin.querySelectorAll('[data-rit]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rit === rit)));
+      $('#spRitN').innerHTML = f24 ? `F24 pagato.${sola ? '' : ' <button type="button" class="link" id="spF24">Non è pagato</button>'}` : giorno ? `F24 da pagare entro il <b>${dataIt(scadenzaF24(giorno))}</b>` : 'La scadenza dell\'F24 esce quando associ la spesa in Banca.';
+      if ($('#spF24')) $('#spF24').onclick = () => { f24 = ''; segnaRit(); };
+    };
     const segna = () => {
+      segnaRit();
       fin.querySelectorAll('[data-doc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.doc === tipoDoc)));
       fin.querySelectorAll('[data-pag]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pag === pagata)));
       fin.querySelectorAll('[data-chi]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.chi === 'socio') === socioPaga)));
@@ -188,6 +202,7 @@ function apri(ctx, m, ant, da, max, qui) {
     };
     fin.querySelectorAll('[data-doc]').forEach(b => b.onclick = () => { tipoDoc = tipoDoc === b.dataset.doc ? '' : b.dataset.doc; segna(); });
     $('#spData').oninput = segna;
+    fin.querySelectorAll('[data-rit]').forEach(b => b.onclick = () => { rit = b.dataset.rit; $('#spErr').textContent = ''; segna(); if (rit === 'si') $('#spRit').focus(); });
     fin.querySelectorAll('[data-pag]').forEach(b => b.onclick = () => { pagata = b.dataset.pag; segna(); });
     fin.querySelectorAll('[data-rim]').forEach(b => b.onclick = () => { rimborso = b.dataset.rim; segna(); });
     fin.querySelectorAll('[data-chi]').forEach(b => b.onclick = () => { socioPaga = b.dataset.chi === 'socio'; $('#spErr').textContent = ''; segna(); if (socioPaga) $('#spSocio').focus(); });
@@ -198,7 +213,7 @@ function apri(ctx, m, ant, da, max, qui) {
     if (qui && nuovo) $('#spRimData').disabled = true;
     if (sola || fissi || (qui && nuovo)) fin.querySelectorAll('[data-pag], [data-rim]').forEach(b => b.disabled = true);
     if (sola || (antDi && !antQui)) fin.querySelectorAll('[data-chi]').forEach(b => b.disabled = true);
-    if (sola) fin.querySelectorAll('#spMod input, #spMod select, #spMod textarea, [data-doc]').forEach(x => x.disabled = true);
+    if (sola) fin.querySelectorAll('#spMod input, #spMod select, #spMod textarea, [data-doc], [data-rit]').forEach(x => x.disabled = true);
     segna(); disegnaAll();
     if (qui) $('#spDes').focus({ preventScroll: true }); else if (nuovo) setTimeout(() => $('#spImp').focus(), 30);
 
@@ -234,7 +249,8 @@ function apri(ctx, m, ant, da, max, qui) {
       const fonte = m || ant;
       const importo = bloccati && !max ? Number(fonte.importo) : leggiImporto($('#spImp').value), data = bloccati ? fonte.data : $('#spData').value, descr = $('#spDes').value.trim(), categoria = $('#spCat').value;
       const socio = $('#spSocio') ? $('#spSocio').value.trim() : '';
-      const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 25,50).' 
+      const ritenuta = conRit() && rit === 'si' ? leggiImporto($('#spRit').value) : 0;
+      const err = conRit() && !rit && (nuovo || r.tipoDoc !== 'fattura') ? 'Scegli se nella fattura c\'è la ritenuta.' : conRit() && rit === 'si' && !(ritenuta > 0) ? 'Scrivi di quanto è la ritenuta.' : !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 25,50).' 
         : max && importo > max + 0.004 ? `Al massimo ${euro(max)}: è quanto ${nuovo ? 'resta da associare' : 'è uscito dalla banca'}.` : !descr ? 'Scrivi cosa è stato comprato e da chi.'
         : !categoria ? 'Scegli la categoria: serve per il bilancio.' : !ant && socioPaga && !socio ? 'Scrivi quale socio ha pagato.' : nuovo && socioPaga && rimborso && !$('#spRimData').value ? 'Inserisci la data del rimborso.' : '';
       if (err) { $('#spErr').textContent = err; return; }
@@ -254,7 +270,7 @@ function apri(ctx, m, ant, da, max, qui) {
       if (!ant && !aperta) {
         const id = m ? m.id : nuovoId('m');
         if (nuovo) scritta = id;
-        salva('movimenti', { ...(m || { contoDest: '' }), ...comune, id, data: uscita, tipo: 'U', conto: fissi ? m.conto : socioPaga ? rimborso : pagata, ...firma }, chi, `${descr} ${euro(importo)}`);
+        salva('movimenti', { ...(m || { contoDest: '' }), ...comune, id, ritenuta: ritenuta > 0 ? ritenuta : conRit() && rit === 'no' ? 'no' : '', f24: ritenuta > 0 ? f24 : '', data: uscita, tipo: 'U', conto: fissi ? m.conto : socioPaga ? rimborso : pagata, ...firma }, chi, `${descr} ${euro(importo)}`);
         if (socioPaga && !antDi) salva('anticipi', { ...comune, id: `rsp-${id}`, socio, movimento: id, inseritoDa: chi, inseritoIl: ora }, chi, `Rimborso a ${socio}: ${descr} ${euro(importo)}`);
         else if (socioPaga && (antDi.socio !== socio || Number(antDi.importo) !== importo)) salva('anticipi', { ...antDi, socio, importo, modificatoDa: chi, modificatoIl: ora }, chi, `Rimborso a ${socio}: ${descr} ${euro(importo)}`);
         else if (!socioPaga && antQui) elimina('anticipi', antDi.id, chi, `Non è un rimborso a ${antDi.socio}: ${descr}`);

@@ -549,3 +549,18 @@ export function tondo({ sx, tot, dx, sotto = [], grande }) {
 export function fila(v) {
   return `<div class="pf-fila">${v.map((x, i) => quadro(`pf-${Math.min(i, 3)}`, x)).join('')}</div>`;
 }
+
+export const scadenzaF24 = pagata => {
+  const [a, m] = pagata.split('-').map(Number), d = new Date(Date.UTC(m === 12 ? a + 1 : a, m % 12, 16)), g = d.getUTCDay();
+  if (g === 6 || g === 0) d.setUTCDate(g === 6 ? 18 : 17);
+  return d.toISOString().slice(0, 10);
+};
+export function pagataIl(db, m) {
+  const c = db.conti.find(x => x.id === m.conto);
+  if (c && c.tipo === 'cassa' && c.id !== POS_TRANSITO) return m.data;
+  return (db.banca || []).filter(r => !r.eliminato && collegatiDi(r).includes(m.id)).map(r => r.data).sort()[0] || '';
+}
+export const f24Aperti = db => attivi(db).filter(m => m.tipo === 'U' && Number(m.ritenuta) > 0 && !m.f24).map(m => {
+  const pagata = pagataIl(db, m);
+  return { m, importo: Number(m.ritenuta), pagata, entro: pagata ? scadenzaF24(pagata) : '' };
+}).sort((a, b) => (a.entro || '9').localeCompare(b.entro || '9'));
