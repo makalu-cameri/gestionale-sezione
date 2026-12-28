@@ -61,8 +61,14 @@ export default {
       </div>
     </div>`;
 
-    accendiTorte(el);
-    accendiMesi(el, mesi);
+    accendiTorte(el, id => {
+      const { gruppi, di } = gruppiPanoramica(db), solo = lato => { const righe = vociAnno(delAnno, cat, lato).righe.filter(x => (di[x.id] || '') === id); return { righe, tot: tondi(righe.reduce((t, x) => t + x.tot, 0)) }; };
+      apriVoci(ctx, `${(gruppi.find(g => g.id === id) || { nome: 'Senza gruppo' }).nome} ${anno}`, solo('E'), solo('U'));
+    });
+    accendiMesi(el, mesi, i => {
+      const delMese = delAnno.filter(m => Number(m.data.slice(5, 7)) === i + 1);
+      apriVoci(ctx, `${NOMI_MESI[i]} ${anno}`, vociAnno(delMese, cat, 'E'), vociAnno(delMese, cat, 'U'));
+    });
     el.onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -143,12 +149,14 @@ function torta(db, titolo, { righe, tot }) {
     <h2>${titolo} per gruppo</h2>
     <div class="to">
       <div class="to-g"><svg viewBox="0 0 220 220" aria-hidden="true"><defs>${tinte}</defs><circle cx="110" cy="110" r="${R}"/>${fette}</svg><span class="to-c"><small>${titolo}</small><b class="num ${titolo === 'Entrate' ? 'e' : 'u'}">${euro(tot)}</b></span></div>
-      <ul class="to-l">${parti.map(p => `<li data-fetta="${esc(p.id)}" style="--c:${p.colore}"><i style="background:${p.colore}"></i><span>${esc(p.nome)}</span><b class="num">${euro(p.tot)}</b><small class="num">${scritta(p)}</small></li>`).join('') || '<li class="muto">Ancora niente quest\'anno.</li>'}</ul>
+      <ul class="to-l">${parti.map(p => `<li data-fetta="${esc(p.id)}" role="button" tabindex="0" style="--c:${p.colore}"><i style="background:${p.colore}"></i><span>${esc(p.nome)}</span><b class="num">${euro(p.tot)}</b><small class="num">${scritta(p)}</small></li>`).join('') || '<li class="muto">Ancora niente quest\'anno.</li>'}</ul>
     </div>
   </div>`;
 }
 
-function accendiTorte(el) {
+const tocca = (x, fai) => { x.onclick = fai; x.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fai(); } }; };
+
+function accendiTorte(el, apri) {
   const carte = [...el.querySelectorAll('.to-carta')].map(carta => {
     const nome = carta.querySelector('.to-c small'), cifra = carta.querySelector('.to-c b');
     return { carta, nome, cifra, prima: [nome.textContent, cifra.textContent], pezzi: [...carta.querySelectorAll('[data-fetta]')] };
@@ -166,7 +174,7 @@ function accendiTorte(el) {
       x.nome.textContent = riga.querySelector('span').textContent; x.cifra.textContent = riga.querySelector('b').textContent;
     });
   };
-  carte.forEach(x => x.pezzi.forEach(y => { y.onmouseenter = y.onclick = () => accendi(y.dataset.fetta); y.onmouseleave = spegni; }));
+  carte.forEach(x => x.pezzi.forEach(y => { y.onmouseenter = () => accendi(y.dataset.fetta); y.onmouseleave = spegni; tocca(y, () => { spegni(); apri(y.dataset.fetta); }); }));
 }
 
 const NOMI_MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
@@ -178,7 +186,7 @@ function graficoMesi(mesi, ent, usc) {
   const su = Math.max(maxE, max * .25), giu = Math.max(maxU, max * .25);
   const alto = (v, tot) => v > 0 ? `height:max(5px,${(v / tot * 100).toFixed(1)}%)` : 'height:0';
   const dice = (x, i) => `data-mese="${i}" aria-label="${NOMI_MESI[i]}: entrate ${euro(x.e)}, uscite ${euro(x.u)}"`;
-  const colonne = `<div class="mm-g" style="grid-template-rows:${su / max}fr 24px ${giu / max}fr">${mesi.map((x, i) => `<div class="mm-m" role="img" ${dice(x, i)} style="--i:${i}"><span class="mm-su"><i style="${alto(x.e, su)}"></i></span><small>${MESI[i]}</small><span class="mm-giu"><i style="${alto(x.u, giu)}"></i></span></div>`).join('')}</div>`;
+  const colonne = `<div class="mm-g" style="grid-template-rows:${su / max}fr 24px ${giu / max}fr">${mesi.map((x, i) => `<div class="mm-m" ${tondi(x.e) || tondi(x.u) ? 'role="button" tabindex="0"' : 'role="img"'} ${dice(x, i)} style="--i:${i}"><span class="mm-su"><i style="${alto(x.e, su)}"></i></span><small>${MESI[i]}</small><span class="mm-giu"><i style="${alto(x.u, giu)}"></i></span></div>`).join('')}</div>`;
   return `<div class="carta mm">
           <h2>Entrate e uscite per mese</h2>
           <div class="mm-t">${testaMesi("Tutto l'anno", ent, usc)}</div>
@@ -186,29 +194,45 @@ function graficoMesi(mesi, ent, usc) {
         </div>`;
 }
 
-function accendiMesi(el, mesi) {
+function accendiMesi(el, mesi, apri) {
   const carta = el.querySelector('.mm'), testa = carta.querySelector('.mm-t'), prima = testa.innerHTML;
   const spegni = () => { carta.classList.remove('mm-acceso'); carta.querySelectorAll('.mm-qui').forEach(x => x.classList.remove('mm-qui')); testa.innerHTML = prima; };
   carta.querySelectorAll('[data-mese]').forEach(x => {
     const i = Number(x.dataset.mese);
-    x.onmouseenter = x.onclick = () => {
+    x.onmouseenter = () => {
       spegni(); carta.classList.add('mm-acceso'); x.classList.add('mm-qui');
       testa.innerHTML = testaMesi(NOMI_MESI[i], tondi(mesi[i].e), tondi(mesi[i].u));
     };
     x.onmouseleave = spegni;
+    if (x.tabIndex === 0) tocca(x, () => { spegni(); apri(i); });
   });
+}
+
+const segno = (v, primo) => v < 0 ? '− ' : primo ? '' : '+ ';
+const rigaVoce = (x, i) => `<details class="ca-voce"><summary><span>${esc(x.nome)}</span><b class="num">${segno(x.tot, !i)}${euro(Math.abs(x.tot))}</b></summary><ul class="ca-lista">${[...x.mov].sort((a, b) => b.m.data.localeCompare(a.m.data)).map(({ m, v }) => `<li><div class="ca-r"><span class="num ca-g">${dataIt(m.data).slice(0, 5)}</span><span class="ca-c">${esc(titoloMovimento(m))}</span><b class="num">${v < 0 ? '− ' : ''}${euro(Math.abs(v))}</b></div></li>`).join('')}</ul></details>`;
+
+function apriVoci(ctx, titolo, E, U) {
+  const lato = (nome, V, col) => V.righe.length ? `<div class="pd-lato pd-${col}"><span>${nome}</span><b class="num">${euro(V.tot)}</b></div>${V.righe.map(x => rigaVoce(x, 0)).join('')}` : '';
+  const avanzo = tondi(E.tot - U.tot);
+  ctx.apriFinestra(`<div class="modulo">
+    <h2>${esc(titolo)}</h2>
+    <div class="ca-perche">
+      <p class="muto">Tocca una voce per vedere i movimenti.</p>
+      ${lato('Entrate', E, 'e')}${lato('Uscite', U, 'u')}
+      ${E.righe.length && U.righe.length ? `<div class="ca-voce ca-voce-tot"><span>${avanzo >= 0 ? 'Avanzo' : 'Disavanzo'}</span><b class="num pd-a">= ${euro(avanzo)}</b></div>` : ''}
+    </div>
+    <div class="riga-bottoni"><span></span><button type="button" class="b" id="pdChiudi">Chiudi</button></div>
+  </div>`, fin => { fin.querySelector('#pdChiudi').onclick = ctx.chiudiFinestra; });
 }
 
 function daDove(ctx, delAnno, cat, quale) {
   const { anno } = ctx, E = vociAnno(delAnno, cat, 'E'), U = vociAnno(delAnno, cat, 'U'), avanzo = tondi(E.tot - U.tot);
   const nome = quale === 'E' ? 'Entrate' : quale === 'U' ? 'Uscite' : avanzo >= 0 ? 'Avanzo' : 'Disavanzo', col = quale === 'E' ? 'e' : quale === 'U' ? 'u' : 'pd-a';
-  const segno = (v, primo) => v < 0 ? '− ' : primo ? '' : '+ ';
-  const riga = (x, i) => `<details class="ca-voce"><summary><span>${esc(x.nome)}</span><b class="num">${segno(x.tot, !i)}${euro(Math.abs(x.tot))}</b></summary><ul class="ca-lista">${[...x.mov].sort((a, b) => b.m.data.localeCompare(a.m.data)).map(({ m, v }) => `<li><div class="ca-r"><span class="num ca-g">${dataIt(m.data).slice(0, 5)}</span><span class="ca-c">${esc(titoloMovimento(m))}</span><b class="num">${v < 0 ? '− ' : ''}${euro(Math.abs(v))}</b></div></li>`).join('')}</ul></details>`;
   const fuori = delAnno.filter(m => m.tipo !== 'G' && !cat[m.categoria]?.voce).length;
   const corpo = quale === 'A'
     ? `<button type="button" class="ca-voce pd-vai" data-di="E"><span>Entrate</span><b class="num e">${euro(E.tot)}</b></button>
        <button type="button" class="ca-voce pd-vai" data-di="U"><span>Uscite</span><b class="num u">− ${euro(U.tot)}</b></button>`
-    : (quale === 'E' ? E : U).righe.map(riga).join('') || '<p class="muto">Ancora niente quest\'anno.</p>';
+    : (quale === 'E' ? E : U).righe.map(rigaVoce).join('') || '<p class="muto">Ancora niente quest\'anno.</p>';
   ctx.apriFinestra(`<div class="modulo">
     <h2>${nome} ${anno}</h2>
     <div class="ca-perche">

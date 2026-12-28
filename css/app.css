@@ -869,3 +869,7 @@ button.pf-tot:hover{filter:brightness(1.08)}
 .so-scelta{display:inline-flex;white-space:nowrap;align-items:center;gap:8px;border:0;border-radius:999px;background:var(--p-tondo);color:#fff;padding:7px 14px;font-size:14px;font-weight:600}
 .so-scelta span{opacity:.8}
 .filtri:has(#soQ){scroll-margin-top:14px}
+.pd-lato{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:8px -10px 0;padding:7px 10px;border-radius:8px;font-size:14px;font-weight:700}
+.pd-lato.pd-e{background:var(--in-soft);color:var(--in)}
+.pd-lato.pd-u{background:var(--out-soft);color:var(--out)}
+[data-fetta],.mm-m[tabindex]{cursor:pointer}
