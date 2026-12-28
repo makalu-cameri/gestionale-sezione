@@ -27,7 +27,6 @@ export default {
       if (lato === 'U') { usc += v; mesi[i].u += v; }
     }
     ent = Math.round(ent * 100) / 100; usc = Math.round(usc * 100) / 100;
-    const max = Math.max(1, ...mesi.map(x => Math.max(x.e, x.u)));
     const senzaDoc = delAnno.filter(m => senzaDocumento(m, cat)).length;
     const aperti = anticipiAperti(db), daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
     const fuori = rendiconto(db, anno).senzaVoce.length;
@@ -48,15 +47,7 @@ export default {
       </div>
 
       <div class="griglia g2">
-        <div class="carta">
-          <h2>Entrate e uscite per mese</h2>
-          <div class="barre">${mesi.map((x, i) => `
-            <div class="mese" title="${MESI[i]}: entrate ${euro(x.e)}, uscite ${euro(x.u)}">
-              <div class="coppia"><div class="bar e" style="height:${Math.max(0, x.e) / max * 100}%"></div><div class="bar u" style="height:${Math.max(0, x.u) / max * 100}%"></div></div>
-              <small>${MESI[i]}</small></div>`).join('')}
-          </div>
-          <div class="legenda"><span><i style="background:var(--in-bar)"></i>Entrate</span><span><i style="background:var(--out-bar)"></i>Uscite</span></div>
-        </div>
+        ${graficoMesi(mesi, ent, usc)}
 
         <div class="carta">
           <h2>Da sistemare</h2>
@@ -70,6 +61,7 @@ export default {
     </div>`;
 
     accendiTorte(el);
+    accendiMesi(el, mesi);
     el.onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -173,6 +165,36 @@ function accendiTorte(el) {
     });
   };
   carte.forEach(x => x.pezzi.forEach(y => { y.onmouseenter = y.onclick = () => accendi(y.dataset.fetta); y.onmouseleave = spegni; }));
+}
+
+const NOMI_MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+
+const testaMesi = (nome, e, u) => `<b class="mm-n">${nome}</b><span class="mm-e"><small>Entrate</small><b class="num">${euro(e)}</b></span><span class="mm-u"><small>Uscite</small><b class="num">${euro(u)}</b></span><span class="mm-a"><small>${tondi(e - u) >= 0 ? 'Avanzo' : 'Disavanzo'}</small><b class="num">${euro(tondi(e - u))}</b></span>`;
+
+function graficoMesi(mesi, ent, usc) {
+  const maxE = Math.max(0, ...mesi.map(x => x.e)), maxU = Math.max(0, ...mesi.map(x => x.u)), max = Math.max(1, maxE, maxU);
+  const su = Math.max(maxE, max * .25), giu = Math.max(maxU, max * .25);
+  const alto = (v, tot) => v > 0 ? `height:max(5px,${(v / tot * 100).toFixed(1)}%)` : 'height:0';
+  const dice = (x, i) => `data-mese="${i}" aria-label="${NOMI_MESI[i]}: entrate ${euro(x.e)}, uscite ${euro(x.u)}"`;
+  const colonne = `<div class="mm-g" style="grid-template-rows:${su / max}fr 24px ${giu / max}fr">${mesi.map((x, i) => `<div class="mm-m" role="img" ${dice(x, i)} style="--i:${i}"><span class="mm-su"><i style="${alto(x.e, su)}"></i></span><small>${MESI[i]}</small><span class="mm-giu"><i style="${alto(x.u, giu)}"></i></span></div>`).join('')}</div>`;
+  return `<div class="carta mm">
+          <h2>Entrate e uscite per mese</h2>
+          <div class="mm-t">${testaMesi("Tutto l'anno", ent, usc)}</div>
+          ${colonne}
+        </div>`;
+}
+
+function accendiMesi(el, mesi) {
+  const carta = el.querySelector('.mm'), testa = carta.querySelector('.mm-t'), prima = testa.innerHTML;
+  const spegni = () => { carta.classList.remove('mm-acceso'); carta.querySelectorAll('.mm-qui').forEach(x => x.classList.remove('mm-qui')); testa.innerHTML = prima; };
+  carta.querySelectorAll('[data-mese]').forEach(x => {
+    const i = Number(x.dataset.mese);
+    x.onmouseenter = x.onclick = () => {
+      spegni(); carta.classList.add('mm-acceso'); x.classList.add('mm-qui');
+      testa.innerHTML = testaMesi(NOMI_MESI[i], tondi(mesi[i].e), tondi(mesi[i].u));
+    };
+    x.onmouseleave = spegni;
+  });
 }
 
 function daDove(ctx, delAnno, cat, quale) {
