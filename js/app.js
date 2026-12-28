@@ -254,7 +254,8 @@ async function entra(m) {
   $('#accesso').hidden = true;
   $('#modalita').hidden = m !== 'prova';
   $('#modalita').textContent = 'Simulazione: dati finti, salvati solo in questo browser';
-  $('#cambiaModalita').textContent = m === 'prova' ? 'Torna ai dati veri' : 'Apri la simulazione';
+  $('#cambiaModalita').hidden = m !== 'prova';
+  $('#cambiaModalita').textContent = 'Torna ai dati veri';
   $('#chi').textContent = ctx.utente.nome;
   if (Number(sessionStorage.getItem('annoSceltoNel')) !== new Date().getFullYear()) sessionStorage.removeItem('anno');
   ctx.anno = Number(sessionStorage.getItem('anno')) || Number(db.impostazioni.annoCorrente) || new Date().getFullYear();
