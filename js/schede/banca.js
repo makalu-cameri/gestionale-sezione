@@ -1251,7 +1251,7 @@ function disegna(el, ctx, azioni) {
     ${tutte.length || db.banca.some(r => !r.eliminato) ? `
     <div class="filtri" style="margin:0">
       <div class="seg" role="group" aria-label="Stato">
-        <button type="button" data-stato="da" aria-pressed="${f.stato === 'da'}">Da sistemare</button><button type="button" data-stato="fatti" aria-pressed="${f.stato === 'fatti'}">Sistemate</button><button type="button" data-stato="" aria-pressed="${!f.stato}">Tutte</button>
+        <button type="button" data-stato="" aria-pressed="${!f.stato}">Tutte</button><button type="button" data-stato="da" aria-pressed="${f.stato === 'da'}">Da sistemare</button><button type="button" data-stato="fatti" aria-pressed="${f.stato === 'fatti'}">Sistemate</button>
       </div>
       <select id="fMese" aria-label="Mese"><option value="">Tutto l'anno</option>${MESI.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}"${f.mese === String(i + 1).padStart(2, '0') ? ' selected' : ''}>${m}</option>`).join('')}</select>
       <input type="search" id="fQ" placeholder="Cerca descrizione, nome, causale, importo…" value="${esc(f.q)}" aria-label="Cerca">

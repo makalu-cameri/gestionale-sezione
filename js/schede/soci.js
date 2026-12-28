@@ -232,11 +232,14 @@ function disegna(el, ctx) {
     const sp = b.soloPt.length, guai = [b.mancanti ? `${b.mancanti} non ancora` : '', sp ? `${sp} solo in piattaforma` : '', b.discordi ? `${b.discordi} con dati diversi` : ''].filter(Boolean);
     return `<p class="pf-sotto">In piattaforma ${b.n - b.mancanti} su ${b.n}${guai.length ? ` · <b class="warn-testo">${guai.join(', ')}</b>` : ''} · file del ${dataIt(b.caricato.slice(0, 10))}</p>`;
   };
+  const anno12 = ['G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'], mesi = es ? anno12 : ['N', 'D', ...anno12.slice(0, 10)];
   const carta = b => {
     const senza = b.n - CATEGORIE_SOCIO.reduce((t, c) => t + b.perCat[c.id], 0);
     const chi = CATEGORIE_SOCIO.map(c => [c.plurale[0].toUpperCase() + c.plurale.slice(1), b.perCat[c.id]]);
     const soldi = [...(es ? [['Incassati', euro(Math.round(incasso[b.anno] * 100) / 100)]] : []), ['Alla Sede centrale', euro(b.dovuto)], ['Bollini da dare', b.daDare('bollino')], ['Tessere da dare', b.daDare('tessera')]];
-    return `<div class="carta"><h2>Soci ${b.titolo} <span class="muto">${b.nota}</span>${corso(b.anno)}</h2>
+    const acceso = i => !es || (b.b2 ? i > 9 : i < 10);
+    return `<div class="carta so-p${b.b2 ? ' so-p2' : ''}"><h2><span class="so-anno">Soci ${b.titolo}</span> <span class="muto">${es ? 'pagati nei mesi colorati' : b.nota}</span>${corso(b.anno)}</h2>
+      <div class="so-mesi" role="img" aria-label="${b.nota}">${mesi.map((m, i) => `<span${acceso(i) ? ' class="si"' : ''}>${m}</span>`).join('')}</div>
       ${b.n ? `<div class="pf pf-grande">${colonna('Chi sono', chi)}<div class="pf-tot"><span>Soci</span><b class="num">${b.n}</b><small>${pl(b.nuovi, 'nuovo', 'nuovi')}</small></div>${colonna('Soldi e consegne', soldi)}</div>
       ${senza ? `<p class="pf-sotto"><b class="warn-testo">${pl(senza, 'socio', 'soci')} con la categoria da indicare</b></p>` : ''}
       ${b.prima ? `<p class="pf-sotto">${b.prima} ${b.prima === 1 ? 'pagato' : 'pagati'} nel ${N - 1}</p>` : ''}
@@ -245,16 +248,12 @@ function disegna(el, ctx) {
     </div>`;
   };
   const conFile = blocchi.filter(b => b.conPt);
-  const mesi = ['N', 'D', 'G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'];
-  const colore = i => es ? (i < 2 ? '' : i < 12 ? ' so-t1' : ' so-t2') : (i < 12 ? ' so-t1' : '');
   const finito = oggi() >= `${N}-11-01`;
 
   el.innerHTML = `<div class="qc griglia" style="gap:16px">
     <div>
       <div class="seg" role="group" aria-label="Periodo"><button type="button" data-vista="es" aria-pressed="${es}">Esercizio ${N}</button><button type="button" data-vista="tess" aria-pressed="${!es}">Tesseramento ${N}</button></div>
       <p class="muto" style="margin:10px 0 0">${es ? `gen – dic ${N} · come il Bilancio ETS` : `nov ${N - 1} – ott ${N}${finito ? '' : ' · in corso'}`}</p>
-      <div class="so-mesi" aria-hidden="true">${mesi.map((m, i) => `<span class="so-m${colore(i)}">${m}</span>`).join('')}</div>
-      <div class="so-anni" aria-hidden="true" style="margin-bottom:0"><span style="grid-column:1/3">${N - 1}</span><span style="grid-column:3/15">${N}</span></div>
     </div>
     <div class="filtri" style="margin:0">
       <input type="search" id="soQ" placeholder="Cerca nome o cognome…" value="${esc(q)}" aria-label="Cerca socio">
