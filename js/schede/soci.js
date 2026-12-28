@@ -255,6 +255,8 @@ function disegna(el, ctx) {
       <div class="seg" role="group" aria-label="Periodo"><button type="button" data-vista="es" aria-pressed="${es}">Esercizio ${N}</button><button type="button" data-vista="tess" aria-pressed="${!es}">Tesseramento ${N}</button></div>
       <p class="muto" style="margin:10px 0 0">${es ? `gen – dic ${N} · come il Bilancio ETS` : `nov ${N - 1} – ott ${N}${finito ? '' : ' · in corso'}`}</p>
     </div>
+    ${blocchi.map(carta).join('')}
+    ${es ? `<p class="pf-sotto" style="margin:0">Incassati in tutto nel ${N} <b class="num">${euro(incassato)}</b></p>` : ''}
     <div class="filtri" style="margin:0">
       <input type="search" id="soQ" placeholder="Cerca nome o cognome…" value="${esc(q)}" aria-label="Cerca socio">
       <div class="seg" role="group" aria-label="Filtro"><button type="button" data-filtro="" aria-pressed="${!filtro}">Tutti</button><button type="button" data-filtro="cons" aria-pressed="${filtro === 'cons'}">Da consegnare</button>${conPt ? `<button type="button" data-filtro="pt" aria-pressed="${filtro === 'pt'}">Da controllare</button>` : ''}</div>
@@ -263,8 +265,6 @@ function disegna(el, ctx) {
     ${inProva ? `<div class="spiega warn"><b>Sei in simulazione: carica solo il file di simulazione, non quello vero (i nomi resterebbero in questo browser).</b>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="b b-pri" id="soProvaSi">Carica comunque «${esc(inProva.name)}»</button><button type="button" class="b" id="soProvaNo">Annulla</button></div></div>` : ''}
     ${conFile.length ? '' : `<div class="spiega">Carica il file scaricato dalla piattaforma CAI per controllare chi è già stato inserito. ${ctx.modalita === 'google' ? 'Nomi, ID CAI, categoria e date del file vengono salvati nel foglio della Sezione, che vede solo l\'account della Sezione. Codice fiscale, data di nascita e genere non vengono salvati.' : 'Nella simulazione i dati del file restano salvati in questo browser.'}</div>`}
-    ${blocchi.map(carta).join('')}
-    ${es ? `<p class="pf-sotto" style="margin:0">Incassati in tutto nel ${N} <b class="num">${euro(incassato)}</b></p>` : ''}
     <div class="carta" style="padding:4px 0" id="soLista">${lista()}</div>
   </div>`;
 
