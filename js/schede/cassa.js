@@ -70,8 +70,9 @@ const VOCI_POS = [['entrati', 'Pagati con POS o bonifico'], ['spesi', 'Usciti'],
 
 export function passaggi(db, conto, prima, fine) {
   const id = conto.id, inizio = r2(saldiVeri(db, prima)[id] || 0), finale = r2(saldiVeri(db, fine)[id] || 0), dentro = m => m.data > prima && m.data <= fine;
+  const casse = new Set(casseVere(db).map(c => c.id)), cassa = casse.has(id);
   let voci;
-  if (casseVere(db).some(c => c.id === id)) {
+  if (cassa) {
     const g = gruppiDi(db, id, m => dentro(m) && !differenzaConta(m));
     voci = VOCI_CONTO.map(([k, nome]) => ({ nome: k === 'entrati' ? 'Incassati' : nome, ...g[k] }));
   } else {
@@ -79,19 +80,19 @@ export function passaggi(db, conto, prima, fine) {
     for (const x of tuttiMov(db)) {
       const v = dentro(x.m) ? valoreIn(x, id) : 0;
       if (!v) continue;
-      const altro = tipo[v > 0 ? x.m.conto : x.m.contoDest];
-      const k = x.arrivo ? 'arrivo' : x.m.tipo === 'E' ? 'entrati' : x.m.tipo === 'U' ? 'spesi' : conto.tipo !== 'banca' ? 'altri' : altro === 'cassa' ? (v > 0 ? 'versati' : 'prelevati') : v > 0 && altro !== 'banca' ? 'pos' : 'altri';
+      const altro = v > 0 ? x.m.conto : x.m.contoDest;
+      const k = x.arrivo ? 'arrivo' : x.m.tipo === 'E' ? 'entrati' : x.m.tipo === 'U' ? 'spesi' : conto.tipo !== 'banca' ? 'altri' : casse.has(altro) ? (v > 0 ? 'versati' : 'prelevati') : tipo[altro] !== 'banca' ? 'pos' : 'altri';
       (g[k] = g[k] || []).push({ ...x, v });
     }
     voci = (conto.tipo === 'banca' ? VOCI_BANCA : VOCI_POS).map(([k, nome]) => ({ nome, tot: r2((g[k] || []).reduce((t, x) => t + x.v, 0)), mov: (g[k] || []).sort((p, q) => q.m.data.localeCompare(p.m.data)) }));
   }
   voci = voci.filter(x => x.mov.length);
-  return { inizio, finale, voci, resto: r2(finale - inizio - voci.reduce((t, x) => t + x.tot, 0)) };
+  return { cassa, inizio, finale, voci, resto: r2(finale - inizio - voci.reduce((t, x) => t + x.tot, 0)) };
 }
 
 export function finestraConto(ctx, conto, nome, anno, fine, scrittaFine) {
   const P = passaggi(ctx.db, conto, `${anno - 1}-12-31`, fine), colore = v => v > 0 ? 'e' : v < 0 ? 'u' : '';
-  const riga = x => `<details class="ca-voce"><summary><span>${x.nome}</span><b class="num ${colore(x.tot)}">${conSegno(x.tot)}</b></summary><ul class="ca-lista">${x.mov.map(({ m, v, arrivo }) => `<li><div class="ca-r"><span class="num ca-g">${dataIt(m.data).slice(0, 5)}</span><span class="ca-c">${arrivo && conto.tipo !== 'cassa' ? 'Riga della banca' : esc(titoloMov(m).replace(/ · passaggio in banca$/, ''))}</span><b class="num ${colore(v)}">${conSegno(v)}</b></div></li>`).join('')}</ul></details>`;
+  const riga = x => `<details class="ca-voce"><summary><span>${x.nome}</span><b class="num ${colore(x.tot)}">${conSegno(x.tot)}</b></summary><ul class="ca-lista">${x.mov.map(({ m, v, arrivo }) => `<li><div class="ca-r"><span class="num ca-g">${dataIt(m.data).slice(0, 5)}</span><span class="ca-c">${arrivo && !P.cassa ? 'Riga della banca' : esc(titoloMov(m).replace(/ · passaggio in banca$/, ''))}</span><b class="num ${colore(v)}">${conSegno(v)}</b></div></li>`).join('')}</ul></details>`;
   const fissa = (t, v, classe = '', col = '') => `<div class="ca-voce ${classe}"><span>${t}</span><b class="num ${col}">${v}</b></div>`;
   ctx.apriFinestra(`<div class="modulo">
     <h2>${esc(nome)} ${anno}</h2>
