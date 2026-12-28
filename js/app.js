@@ -1,8 +1,9 @@
 import { CONFIG } from './config.js';
-import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFoglio, impostaChi } from './dati.js';
+import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFoglio, impostaChi, puntoAnnulla, passiFatti, annullaPassi } from './dati.js';
 import { accedi, clientId, foglioId, ricordaClientId, ricordaFoglio, sessioneValida, emailCollegata } from './google.js';
 import { esc, rendiconto } from './modello.js';
 import { icona } from './icone.js';
+import { apriCerca } from './cerca.js';
 import './visore.js';
 import { avviaSalita, fineSalita, fermaSalita } from './salita.js';
 import panoramica from './schede/panoramica.js';
@@ -53,14 +54,27 @@ const ctx = {
 };
 
 let timerAvviso;
-function avviso(testo) {
-  const a = $('#avviso');
-  a.textContent = testo; a.classList.add('on');
-  clearTimeout(timerAvviso);
-  timerAvviso = setTimeout(() => a.classList.remove('on'), 2600);
+function avviso(testo, fisso) {
+  const fatti = passiFatti();
+  offri(testo, fisso ? [] : fatti);
 }
+function offri(testo, lista) {
+  const a = $('#avviso');
+  a.textContent = testo; a.classList.add('on'); a.classList.toggle('con-annulla', lista.length > 0);
+  clearTimeout(timerAvviso);
+  timerAvviso = setTimeout(viaAvviso, lista.length ? 8000 : 2600);
+  if (!lista.length) return;
+  a.insertAdjacentHTML('beforeend', '<button type="button">Annulla</button><i aria-hidden="true"></i>');
+  a.querySelector('button').onclick = () => {
+    const fatto = annullaPassi(lista, ctx.utente.nome, testo);
+    if ($('#finestra').open) chiudiFinestra();
+    disegnaAnni(); ctx.ridisegna();
+    avviso(fatto ? 'Annullato: è tutto come prima.' : 'Non si può più annullare: nel frattempo è cambiato qualcosa.', true);
+  };
+}
+function viaAvviso() { $('#avviso').classList.remove('on'); }
 
-let statoFinestra = '', toccata = false;
+let statoFinestra = '', toccata = false, daBanca = null;
 const X_FINESTRA = '<div class="x-zona"><button type="button" class="x-chiudi" aria-label="Chiudi" title="Chiudi">×</button></div>';
 function fotoFinestra(f) {
   return [...f.querySelectorAll('input,select,textarea,button')].filter(x => !x.closest('.x-zona,.salva-chiedi')).map(x =>
@@ -70,6 +84,8 @@ function fotoFinestra(f) {
 }
 function apriFinestra(html, quandoAperta) {
   const f = $('#finestra');
+  if ($('#avviso').classList.contains('con-annulla')) viaAvviso();
+  daBanca = html.includes('bk-finestra') ? puntoAnnulla() : null;
   f.innerHTML = X_FINESTRA + html;
   if (typeof f.showModal === 'function') f.showModal(); else f.setAttribute('open', '');
   if (quandoAperta) quandoAperta(f);
@@ -80,6 +96,12 @@ function chiudiFinestra() {
   const f = $('#finestra');
   statoFinestra = ''; toccata = false;
   if (f.open && typeof f.close === 'function') f.close(); else f.removeAttribute('open');
+  if (daBanca !== null && puntoAnnulla() > daBanca) { const da = daBanca; daBanca = null; chiusaBanca(da); }
+  daBanca = null;
+}
+function chiusaBanca(da) {
+  const lista = passiFatti(da);
+  if (lista.length) offri('Riga della banca modificata.', lista);
 }
 function bottoneSalva(f) {
   const ok = b => b && !b.disabled && b.offsetParent !== null;
@@ -163,6 +185,8 @@ function disegnaAnni() {
   const elenco = [...anni].sort((a, b) => b - a);
   $('#anno').innerHTML = elenco.map(a => `<option value="${a}" ${a === ctx.anno ? 'selected' : ''}>${a}</option>`).join('');
 }
+function cambiaAnno(a) { ctx.anno = a; sessionStorage.setItem('anno', a); sessionStorage.setItem('annoSceltoNel', new Date().getFullYear()); disegnaAnni(); avviso(`Ora sei nell'esercizio ${a}.`, true); }
+$('#apriCerca').onclick = () => apriCerca(ctx, cambiaAnno);
 $('#anno').onchange = e => { ctx.anno = Number(e.target.value); sessionStorage.setItem('anno', ctx.anno); sessionStorage.setItem('annoSceltoNel', new Date().getFullYear()); ctx.ridisegna(); };
 
 let rimandata = -1;
@@ -297,7 +321,7 @@ async function entra(m) {
   if (Number(sessionStorage.getItem('annoSceltoNel')) !== new Date().getFullYear()) sessionStorage.removeItem('anno');
   ctx.anno = Number(sessionStorage.getItem('anno')) || Number(db.impostazioni.annoCorrente) || new Date().getFullYear();
   disegnaAnni();
-  $('#annoScelta').hidden = false;
+  $('#annoScelta').hidden = false; $('#apriCerca').hidden = false;
   ctx.disegnaAnni = disegnaAnni;
   disegnaStato({ inCorso: 0, ultimoErrore: '' });
   mostra(location.hash.replace('#/', '') || 'panoramica');

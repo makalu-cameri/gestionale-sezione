@@ -16,6 +16,7 @@
   <div class="banner">
     <img src="img/simbolo.png" alt="" width="56" height="56">
     <div aria-hidden="true"><b>Sezione CAI Cameri</b><span>Gestionale</span></div>
+    <button type="button" class="cerca-b" id="apriCerca" aria-label="Cerca ovunque" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><span>Cerca ovunque</span></button>
     <label class="anno" id="annoScelta" hidden>Esercizio
       <select id="anno" aria-label="Anno di esercizio"></select>
     </label>
@@ -94,6 +95,7 @@
 </div>
 
 <dialog id="finestra"></dialog>
+<dialog id="cerca" aria-label="Cerca ovunque"></dialog>
 <dialog id="scaduta" aria-labelledby="scT">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>
   <h2 id="scT">Sei scollegato da Google</h2>

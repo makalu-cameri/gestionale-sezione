@@ -520,27 +520,55 @@ export async function carica(m) {
 let chiAttuale = '?';
 export function impostaChi(nome) { chiAttuale = nome || '?'; }
 
+const ANNULLABILI = new Set(['movimenti', 'sede', 'banca', 'anticipi', 'contributi', 'conte']);
+const senzaFirma = r => { if (!r || r.eliminato) return ''; const { modificatoDa, modificatoIl, ...x } = r; return JSON.stringify(x); };
+let passi = [], giro = 0, giroAperto = false;
+function ricorda(tabella, id, prima, dopo) {
+  if (!ANNULLABILI.has(tabella)) return;
+  if (!giroAperto) { giroAperto = true; giro++; setTimeout(() => { giroAperto = false; }); }
+  passi.push({ giro, tabella, id, prima: prima ? { ...prima } : null, rotto: !!prima && prima === dopo });
+  if (passi.length > 3000) passi = passi.filter(p => p.giro > giro - 40);
+}
+export const puntoAnnulla = () => giro;
+export const dimenticaPassi = () => { passi = []; };
+export function passiFatti(da) {
+  const miei = da === undefined ? (giroAperto ? passi.filter(p => p.giro === giro) : []) : passi.filter(p => p.giro > da);
+  const uno = new Map();
+  for (const p of miei) if (!uno.has(p.tabella + ' ' + p.id)) uno.set(p.tabella + ' ' + p.id, p);
+  passi = passi.filter(p => !miei.includes(p));
+  if (miei.some(p => p.rotto)) return [];
+  return [...uno.values()].map(p => ({ ...p, dopo: db[p.tabella].find(r => r.id === p.id) })).filter(p => senzaFirma(p.prima) !== senzaFirma(p.dopo)).map(p => ({ ...p, dopo: JSON.stringify(p.dopo) }));
+}
+export function annullaPassi(lista, chi, testo) {
+  if (lista.some(p => JSON.stringify(db[p.tabella].find(r => r.id === p.id)) !== p.dopo)) return false;
+  for (const t of new Set(lista.map(p => p.tabella))) salvaMolti(t, lista.filter(p => p.tabella === t).map(p => p.prima || { ...JSON.parse(p.dopo), eliminato: true }), chi, `Annullato: ${testo}`, 'annullamento');
+  dimenticaPassi();
+  return true;
+}
+
 export function salva(tabella, record, chi, descrizione) {
   const elenco = db[tabella];
   if (!record.id) record.id = nuovoId(tabella[0]);
   const i = elenco.findIndex(r => r.id === record.id);
+  ricorda(tabella, record.id, elenco[i], record);
   if (i >= 0) elenco[i] = record; else elenco.push(record);
   accoda({ tipo: 'salva', tabella, record: { ...record } });
   annota(chi, i >= 0 ? 'modifica' : 'inserimento', tabella, record.id, descrizione || '');
   return Promise.resolve();
 }
 
-export function salvaMolti(tabella, record, chi, descrizione) {
+export function salvaMolti(tabella, record, chi, descrizione, azione = 'importazione') {
   if (!record.length) return Promise.resolve();
   const elenco = db[tabella];
   const pos = new Map(elenco.map((r, i) => [r.id, i]));
   for (const r of record) {
     if (!r.id) r.id = nuovoId(tabella[0]);
     const i = pos.get(r.id);
+    ricorda(tabella, r.id, elenco[i], r);
     if (i === undefined) { pos.set(r.id, elenco.length); elenco.push(r); } else elenco[i] = r;
   }
   accoda({ tipo: 'molti', tabella, record: record.map(r => ({ ...r })) });
-  annota(chi, 'importazione', tabella, '', descrizione || '');
+  annota(chi, azione, tabella, '', descrizione || '');
   return Promise.resolve();
 }
 
@@ -554,6 +582,7 @@ export function salvaImpostazioni(valori, chi) {
 export function elimina(tabella, id, chi, descrizione) {
   const r = db[tabella].find(x => x.id === id);
   if (!r) return Promise.resolve();
+  ricorda(tabella, id, r);
   r.eliminato = true;
   accoda({ tipo: 'salva', tabella, record: { ...r } });
   annota(chi, 'eliminazione', tabella, id, descrizione || '');

@@ -85,6 +85,7 @@ function disegna(el, ctx) {
   const tutte = Object.fromEntries(vociSedeTutte(db).map(v => [v.id, v]));
   const N = Number(ctx.anno), inCorso = annoTessera(oggi());
   if (vista.esercizio !== N) { vista = { esercizio: N, tipo: 'es' }; scelta = ''; }
+  if (ctx.filtro) { vista = { esercizio: N, tipo: 'tess' }; q = ctx.filtro.q || ''; filtro = ''; sotto = ''; scelta = ''; aperto = ''; ctx.filtro = null; }
   const es = vista.tipo === 'es';
   const corso = a => a === inCorso ? ' <span class="qc-corso">in corso</span>' : '';
   const defs = es

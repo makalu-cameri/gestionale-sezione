@@ -423,6 +423,44 @@ dialog .modulo > h2:first-child,dialog .modulo > *:first-child h2{padding-right:
 .prossima{max-width:720px;display:flex;flex-direction:column;gap:14px}
 .prossima ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 
+.cerca-b{flex:none;margin-left:auto;display:flex;align-items:center;gap:9px;min-width:230px;height:52px;padding:0 16px;border:1px solid rgba(255,255,255,.34);border-radius:12px;background:rgba(20,35,58,.78);color:#fff}
+.cerca-b:hover{background:rgba(20,35,58,.92)}
+.cerca-b:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.cerca-b .ic,#cerca .ic{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.banner .cerca-b span{font-size:14px;font-weight:500;letter-spacing:0;text-transform:none;opacity:.9}
+.cerca-b+.anno{margin-left:-6px}
+#cerca{width:min(680px,calc(100% - 24px));margin:min(9vh,80px) auto auto;max-height:calc(100% - min(9vh,80px) - 20px);overflow:hidden}
+#cerca[open]{display:flex;flex-direction:column}
+.ce-campo{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 18px;color:var(--muted)}
+.ce-campo input{flex:1;min-width:0;border:0;outline:0;background:none;padding:12px 0;font-size:18px;color:var(--ink);box-shadow:none}
+.ce-campo input::-webkit-search-cancel-button{display:none}
+.ce-x{flex:none;width:40px;height:40px;border:0;border-radius:8px;background:none;font-size:24px;line-height:1;color:var(--muted)}
+.ce-x:hover{background:var(--bg)}
+.ce-esiti{overflow:auto;overscroll-behavior:contain}
+.ce-esiti:not(:empty){border-top:1px solid var(--line);padding:4px 8px 12px}
+.ce-gruppo h3{display:flex;align-items:center;gap:8px;padding:12px 10px 5px;font-size:13px;font-weight:600;letter-spacing:0;color:var(--muted)}
+.ce-gruppo h3 .ic{width:16px;height:16px}
+.ce-gruppo h3 i{font-style:normal;font-weight:500}
+.ce-voce{display:grid;grid-template-columns:84px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:none;text-align:left}
+.ce-voce:hover{background:var(--bg)}
+.ce-voce[aria-selected="true"]{background:var(--brand-soft)}
+.ce-data{font-size:13px;color:var(--muted)}
+.ce-cosa{display:flex;flex-direction:column;min-width:0}
+.ce-cosa b,.ce-cosa small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ce-cosa b{font-weight:600}
+.ce-cosa small{font-size:13px;color:var(--muted)}
+.ce-voce mark{background:#ffe7a3;color:inherit;border-radius:3px}
+.ce-altri{border:0;background:none;padding:6px 10px;color:var(--brand);font-size:14px;font-weight:500}
+.ce-altri:hover{text-decoration:underline}
+.ce-niente{margin:0;padding:22px 10px;text-align:center;color:var(--muted)}
+.avviso.con-annulla{display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;overflow:hidden}
+.avviso.con-annulla.on{pointer-events:auto}
+.avviso button{flex:none;border:0;border-radius:7px;background:rgba(255,255,255,.16);color:#fff;font-weight:600;padding:8px 14px}
+.avviso button:hover{background:rgba(255,255,255,.28)}
+.avviso button:focus-visible{outline:2px solid #fff}
+.avviso i{position:absolute;left:0;bottom:0;height:3px;width:100%;background:#7fb0ee;transform-origin:left;animation:avviso-via 8s linear forwards}
+@keyframes avviso-via{to{transform:scaleX(0)}}
+
 @media (max-width:820px){
   :root{--rh:62px}
   .app{grid-template:"banner" 96px "area" minmax(0,1fr)/1fr}
@@ -470,6 +508,13 @@ dialog .modulo > h2:first-child,dialog .modulo > *:first-child h2{padding-right:
   .banner span{font-size:12px}
   .anno{flex-direction:column;gap:3px;padding:6px 7px 7px;font-size:12px}
   .anno select{padding:5px 6px}
+  .ce-voce{grid-template-columns:minmax(0,1fr) auto;gap:0 12px}
+  .ce-data{grid-column:1/-1;font-size:12px}
+  .avviso.con-annulla{width:calc(100% - 28px);justify-content:space-between}
+}
+@media (max-width:820px){
+  .cerca-b{min-width:0;width:44px;height:44px;padding:0;justify-content:center}
+  .banner .cerca-b span{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 

@@ -138,7 +138,7 @@ function regoleNuove(ctx) {
   const righe = db.banca.filter(r => !r.eliminato && ![...tolte].some(id => id.startsWith(`bnk-${r.id}-`)));
   const n = applicaRegole(ctx, righe);
   salvaImpostazioni({ bancaRegoleFatte: ora }, ctx.utente.nome);
-  if (n) ctx.avviso(`${n} ${n === 1 ? 'riga sistemata' : 'righe sistemate'} con le regole.`);
+  if (n) ctx.avviso(`${n} ${n === 1 ? 'riga sistemata' : 'righe sistemate'} con le regole.`, true);
 }
 
 function propostaPos(db, r, resto, usati, banca, dp) {
@@ -1300,7 +1300,7 @@ function disegna(el, ctx, azioni) {
           </button>
           <button type="button" class="bk-cestino" data-cestino="${esc(r.id)}" title="Elimina la riga" aria-label="Elimina la riga">${CESTINO}</button>
         </div>`; }).join('')}</div>` : `<div class="vuoto">${f.stato === 'da' ? `Nessuna riga da sistemare${f.mese || f.q.trim() ? ' con questi filtri' : ` nel ${anno}`}.` : f.stato || f.mese || f.q.trim() ? 'Nessuna riga con questi filtri.' : `Nessuna riga dell'estratto nel ${anno}.`}</div>`}`;
-    const an = w.querySelector('#annullaEl'); if (an) an.onclick = () => { annullaElimina(ctx); ctx.avviso('Riga rimessa.'); ctx.ridisegna(); };
+    const an = w.querySelector('#annullaEl'); if (an) an.onclick = () => { annullaElimina(ctx); ctx.avviso('Riga rimessa.', true); ctx.ridisegna(); };
     w.querySelectorAll('[data-apri]').forEach(b => b.onclick = () => apriRiga(ctx, b.dataset.apri));
     w.querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { if (c.checked) scelte.add(c.dataset.sel); else scelte.delete(c.dataset.sel); elenco(); });
     const st = w.querySelector('#selTutte');
@@ -1312,7 +1312,7 @@ function disegna(el, ctx, azioni) {
       if (es.dataset.conferma !== '1') { es.dataset.conferma = '1'; es.textContent = `Conferma: elimina ${ids.length} ${ids.length === 1 ? 'riga' : 'righe'}${mv ? ` e ${mv} ${mv === 1 ? 'movimento creato' : 'movimenti creati'}` : ''}`; return; }
       const n = eliminaRighe(ctx, ids);
       if (n === null) { ctx.ridisegna(); return; }
-      ctx.avviso(`${ids.length === 1 ? 'Eliminata 1 riga' : `Eliminate ${ids.length} righe`}${n ? ` e ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (restano nel registro modifiche).`);
+      ctx.avviso(`${ids.length === 1 ? 'Eliminata 1 riga' : `Eliminate ${ids.length} righe`}${n ? ` e ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (restano nel registro modifiche).`, true);
       ctx.ridisegna();
     };
     w.querySelectorAll('[data-cestino]').forEach(b => b.onclick = () => {
@@ -1323,7 +1323,7 @@ function disegna(el, ctx, azioni) {
       }
       const n = eliminaRighe(ctx, [id]);
       if (n === null) { ctx.ridisegna(); return; }
-      ctx.avviso(`Riga eliminata${n ? ` con ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (resta nel registro modifiche).`);
+      ctx.avviso(`Riga eliminata${n ? ` con ${n} ${n === 1 ? 'movimento' : 'movimenti'}` : ''} (resta nel registro modifiche).`, true);
       ctx.ridisegna();
     });
   };
@@ -2424,7 +2424,7 @@ function apriRiga(ctx, idRiga) {
       if (tr) tr.onclick = () => {
         if (tr.dataset.conferma !== '1') { tr.dataset.conferma = '1'; tr.textContent = 'Conferma: elimina la riga'; return; }
         if (eliminaRighe(ctx, [r.id]) === null) { tr.dataset.conferma = ''; tr.textContent = 'Elimina la riga'; return; }
-        ctx.chiudiFinestra(); ctx.avviso('Riga dell\'estratto eliminata.');
+        ctx.chiudiFinestra(); ctx.avviso('Riga dell\'estratto eliminata.', true);
       };
       aggiornaPonte = () => {
         aggPal();

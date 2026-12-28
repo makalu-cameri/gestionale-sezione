@@ -1,5 +1,5 @@
 import { euro, esc, MESI, oggi, dataIt, versamentiPalestra, collegatiDi, SERATE, GIOVANI, attivitaPalestra, movimentoTransazione } from '../modello.js';
-import { chiediPalestra, creaPonte, condividiPonte, leggiPonteTutto, accessiFoglio, salvaImpostazioni, salvaMolti, ponteSimulazione, caricaPonteSimulazione } from '../dati.js';
+import { chiediPalestra, creaPonte, condividiPonte, leggiPonteTutto, accessiFoglio, salvaImpostazioni, salvaMolti, ponteSimulazione, caricaPonteSimulazione, dimenticaPassi } from '../dati.js';
 import { saldiVeri, metodoMov, metodoRiga } from './banca.js';
 
 const ATTIVITA = [SERATE, GIOVANI];
@@ -196,6 +196,7 @@ function registra(ctx, st, nome) {
   ];
   const parti = [st.nuovi.length && `${st.nuovi.length} ${st.nuovi.length === 1 ? 'nuovo' : 'nuovi'}`, st.aggiornati.length && `${st.aggiornati.length} ${st.aggiornati.length === 1 ? 'aggiornato' : 'aggiornati'}`, st.obsoleti.length && `${st.obsoleti.length} ${st.obsoleti.length === 1 ? 'tolto' : 'tolti'}`].filter(Boolean);
   salvaMolti('movimenti', record, chi, `Palestra ${nome}: ${parti.join(', ')}`);
+  dimenticaPassi();
   return st.daFare;
 }
 

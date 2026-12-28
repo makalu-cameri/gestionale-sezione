@@ -62,6 +62,16 @@ export function apriRegistrazione(ctx, visita, data, metodo, riga) {
   return true;
 }
 
+export function mostraVisita(ctx, visita) {
+  const r = sedeAttive(ctx.db).find(x => x.visita === visita);
+  if (!r) { ctx.avviso('Questa registrazione non c\'è più.'); return; }
+  seguiOggi();
+  annoVisto = ctx.anno;
+  giorno = r.data; trovata = visita;
+  window.addEventListener('hashchange', () => setTimeout(() => { trovata = ''; }), { once: true });
+  ctx.vai('sede');
+}
+
 function lungo(d) {
   const x = new Date(d + 'T12:00');
   return `${GIORNI[x.getDay()]} ${x.getDate()} ${MESI_L[x.getMonth()]} ${x.getFullYear()}`;
