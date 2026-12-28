@@ -862,3 +862,10 @@ button.ca-blocco[aria-expanded=true]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c
 .mm-acceso .mm-g .mm-qui i{width:min(62%,22px)}
 @container (max-width:430px){.mm-t{grid-template-columns:repeat(3,1fr);gap:4px 8px}.mm-n{grid-column:1/-1}.mm-t span{align-items:flex-start}.mm-t span b{min-width:0;text-align:left}}
 @media (prefers-reduced-motion:reduce){.mm-g i{animation:none}}
+button.pf-tot{border:0;font-family:inherit;cursor:pointer}
+button.pf-tot:hover{filter:brightness(1.08)}
+.so-p .pf-voce[aria-pressed="true"]{background:var(--p-tondo);color:#fff;box-shadow:0 4px 12px color-mix(in srgb,var(--p-tondo) 45%,transparent)}
+.so-p .pf-tot[aria-pressed="true"]{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--p-tondo),0 6px 16px color-mix(in srgb,var(--p-tondo) 50%,transparent)}
+.so-scelta{display:inline-flex;white-space:nowrap;align-items:center;gap:8px;border:0;border-radius:999px;background:var(--p-tondo);color:#fff;padding:7px 14px;font-size:14px;font-weight:600}
+.so-scelta span{opacity:.8}
+.filtri:has(#soQ){scroll-margin-top:14px}

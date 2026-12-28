@@ -6,6 +6,7 @@ let vista = { esercizio: 0, tipo: 'es' };
 let q = '';
 let filtro = '';
 let sotto = '';
+let scelta = '';
 let aperto = '';
 let inProva = null;
 
@@ -83,7 +84,7 @@ function disegna(el, ctx) {
   const { db } = ctx;
   const tutte = Object.fromEntries(vociSedeTutte(db).map(v => [v.id, v]));
   const N = Number(ctx.anno), inCorso = annoTessera(oggi());
-  if (vista.esercizio !== N) vista = { esercizio: N, tipo: 'es' };
+  if (vista.esercizio !== N) { vista = { esercizio: N, tipo: 'es' }; scelta = ''; }
   const es = vista.tipo === 'es';
   const corso = a => a === inCorso ? ' <span class="qc-corso">in corso</span>' : '';
   const defs = es
@@ -202,12 +203,21 @@ function disegna(el, ctx) {
       </div>`).join('')}</div>
     </div>`;
 
+  const caselle = new Map(blocchi.flatMap(b => {
+    const cat = x => x.pc ? categoriaTesto(x.categoria) : x.categoria, di = x => x.b.anno === b.anno;
+    return [['tutti', 'Soci', di], ...CATEGORIE_SOCIO.map(c => [c.id, c.plurale[0].toUpperCase() + c.plurale.slice(1), x => di(x) && cat(x) === c.id]),
+      ['bollino', 'Bollini da dare', x => di(x) && !x.pc && x.consegna.bollino === 'no'], ['tessera', 'Tessere da dare', x => di(x) && !x.pc && x.consegna.tessera === 'no']]
+      .map(([k, nome, tiene]) => [`${b.anno}|${k}`, { nome: `${nome} ${b.anno}`, tiene, b, n: [...soci, ...primaConti].filter(tiene).length }]);
+  }));
+  if (scelta && !(caselle.get(scelta) || {}).n) scelta = '';
+  const presa = caselle.get(scelta);
+
   const lista = () => {
     const testo = q.trim().toLowerCase();
     const cerca = s => !testo || nomeCompleto(s).toLowerCase().includes(testo) || `${s.cognome} ${s.nome}`.toLowerCase().includes(testo);
-    const visibili = soci.filter(s => cerca(s) && (!filtro || (filtro === 'cons' ? Object.values(s.consegna).includes('no') : sotto ? casi.find(c => c[0] === sotto)[2](s) : daControllare(s))));
-    const arancioni = !filtro || (filtro === 'pt' && (!sotto || sotto === 'solopt')) ? soloPt.filter(cerca) : [];
-    const tutti = [...visibili, ...(filtro ? [] : primaConti.filter(cerca))].sort((a, b) => ordine(a).localeCompare(ordine(b)) || a.b.anno - b.b.anno);
+    const visibili = soci.filter(s => cerca(s) && (presa ? presa.tiene(s) : !filtro || (filtro === 'cons' ? Object.values(s.consegna).includes('no') : sotto ? casi.find(c => c[0] === sotto)[2](s) : daControllare(s))));
+    const arancioni = presa ? [] : !filtro || (filtro === 'pt' && (!sotto || sotto === 'solopt')) ? soloPt.filter(cerca) : [];
+    const tutti = [...visibili, ...(presa ? primaConti.filter(r => cerca(r) && presa.tiene(r)) : filtro ? [] : primaConti.filter(cerca))].sort((a, b) => ordine(a).localeCompare(ordine(b)) || a.b.anno - b.b.anno);
     const rigaPc = r => `<div class="so-blocco${'pc:' + r.id === aperto ? ' aperto' : ''}">
         <button type="button" class="so-riga con-pt" data-apri="${esc('pc:' + r.id)}" aria-expanded="${'pc:' + r.id === aperto}">
           <span class="so-pt si" title="In piattaforma">✓</span><span class="so-chi"><b>${chiPt(r)}${tag(r.b)}</b><small><span class="cat-${categoriaTesto(r.categoria) || 'nessuna'}">${esc(bello(r.categoria) || 'Categoria non indicata')}</span> · pagato il ${dataIt(pagatoIl(r))}</small></span>
@@ -232,7 +242,8 @@ function disegna(el, ctx) {
       : `<div class="vuoto">${soci.length || soloPt.length || primaConti.length ? 'Nessun socio con questi filtri.' : es ? `Nessun socio registrato in Serata in sede nel ${N}.` : `Nessun socio registrato per il tesseramento ${N}.`}</div>`;
   };
 
-  const blocco = ([nome, val], i) => `<div class="pf-voce pf-${i + 1}"><span>${nome}</span><b class="num">${val}</b></div>`;
+  const tasto = (b, k) => (caselle.get(`${b.anno}|${k}`) || {}).n ? `type="button" data-chi="${b.anno}|${k}" aria-pressed="${scelta === `${b.anno}|${k}`}"` : '';
+  const blocco = ([nome, val, attr], i) => { const t = attr ? 'button' : 'div'; return `<${t} ${attr || ''} class="pf-voce pf-${i + 1}"><span>${nome}</span><b class="num">${val}</b></${t}>`; };
   const colonna = (nome, v) => `<div class="pf-col"><h3>${nome}</h3><div class="pf-quadri">${v.map(blocco).join('')}</div></div>`;
   const rigaPt = b => {
     const sp = b.soloPt.length, guai = [b.mancanti ? `${b.mancanti} non ancora` : '', sp ? `${sp} solo in piattaforma` : '', b.discordi ? `${b.discordi} con dati diversi` : ''].filter(Boolean);
@@ -241,12 +252,12 @@ function disegna(el, ctx) {
   const anno12 = ['G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'], mesi = es ? anno12 : ['N', 'D', ...anno12.slice(0, 10)];
   const carta = b => {
     const senza = b.n - CATEGORIE_SOCIO.reduce((t, c) => t + b.perCat[c.id], 0);
-    const chi = CATEGORIE_SOCIO.map(c => [c.plurale[0].toUpperCase() + c.plurale.slice(1), b.perCat[c.id]]);
-    const soldi = [...(es ? [['Incassati', euro(Math.round(incasso[b.anno] * 100) / 100)]] : []), ['Alla Sede centrale', euro(b.dovuto)], ['Bollini da dare', b.daDare('bollino')], ['Tessere da dare', b.daDare('tessera')]];
+    const chi = CATEGORIE_SOCIO.map(c => [c.plurale[0].toUpperCase() + c.plurale.slice(1), b.perCat[c.id], tasto(b, c.id)]);
+    const soldi = [...(es ? [['Incassati', euro(Math.round(incasso[b.anno] * 100) / 100)]] : []), ['Alla Sede centrale', euro(b.dovuto)], ['Bollini da dare', b.daDare('bollino'), tasto(b, 'bollino')], ['Tessere da dare', b.daDare('tessera'), tasto(b, 'tessera')]];
     const acceso = i => !es || (b.b2 ? i > 9 : i < 10);
     return `<div class="carta so-p${b.b2 ? ' so-p2' : ''}"><h2><span class="so-anno">Soci ${b.titolo}</span> <span class="muto">${es ? 'pagati nei mesi colorati' : b.nota}</span>${corso(b.anno)}</h2>
       <div class="so-mesi" role="img" aria-label="${b.nota}">${mesi.map((m, i) => `<span${acceso(i) ? ' class="si"' : ''}>${m}</span>`).join('')}</div>
-      ${b.n ? `<div class="pf pf-grande">${colonna('Chi sono', chi)}<div class="pf-tot"><span>Soci</span><b class="num">${b.n}</b><small>${pl(b.nuovi, 'nuovo', 'nuovi')}</small></div>${colonna('Soldi e consegne', soldi)}</div>
+      ${b.n ? `<div class="pf pf-grande">${colonna('Chi sono', chi)}<button ${tasto(b, 'tutti')} class="pf-tot"><span>Soci</span><b class="num">${b.n}</b><small>${pl(b.nuovi, 'nuovo', 'nuovi')}</small></button>${colonna('Soldi e consegne', soldi)}</div>
       ${senza ? `<p class="pf-sotto"><b class="warn-testo">${pl(senza, 'socio', 'soci')} con la categoria da indicare</b></p>` : ''}
       ${b.prima ? `<p class="pf-sotto">${b.prima} ${b.prima === 1 ? 'pagato' : 'pagati'} nel ${N - 1}</p>` : ''}
       ${b.senzaQuota ? `<p class="pf-sotto warn-testo">Alla Sede centrale: ${pl(b.senzaQuota, 'voce', 'voci')} senza quota in Amministrazione › Quote e listino</p>` : ''}` : `<p class="muto" style="margin:0">${b.vuoto}</p>`}
@@ -265,7 +276,8 @@ function disegna(el, ctx) {
     ${es ? `<p class="pf-sotto" style="margin:0">Incassati in tutto nel ${N} <b class="num">${euro(incassato)}</b></p>` : ''}
     <div class="filtri" style="margin:0">
       <input type="search" id="soQ" placeholder="Cerca nome o cognome…" value="${esc(q)}" aria-label="Cerca socio">
-      <div class="seg" role="group" aria-label="Filtro"><button type="button" data-filtro="" aria-pressed="${!filtro}">Tutti</button><button type="button" data-filtro="cons" aria-pressed="${filtro === 'cons'}">Da consegnare</button><button type="button" data-filtro="pt" aria-pressed="${filtro === 'pt'}">Da controllare</button></div>
+      <div class="seg" role="group" aria-label="Filtro"><button type="button" data-filtro="" aria-pressed="${!filtro && !presa}">Tutti</button><button type="button" data-filtro="cons" aria-pressed="${filtro === 'cons'}">Da consegnare</button><button type="button" data-filtro="pt" aria-pressed="${filtro === 'pt'}">Da controllare</button></div>
+      ${presa ? `<button type="button" class="so-scelta${presa.b.b2 ? ' so-p2' : ''} so-p" id="soVia" aria-label="Togli il filtro ${esc(presa.nome)}">${esc(presa.nome)} <b class="num">${presa.n}</b><span aria-hidden="true">✕</span></button>` : ''}
       <label class="b b-pri so-carica">Carica file della piattaforma<input type="file" id="soFile" accept=".xls,.xlsx,.csv,.txt,.htm,.html" hidden></label>
       ${filtro === 'pt' && conPt ? `<div class="so-casi" role="group" aria-label="Cosa controllare">${casi.map(c => `<button type="button" data-caso="${c[0]}" aria-pressed="${sotto === c[0]}">${c[1]} <b class="num">${quanti(c)}</b></button>`).join('')}</div>` : ''}
     </div>
@@ -311,7 +323,7 @@ function disegna(el, ctx) {
       const nf = anniFile.map(Number).filter(Boolean).sort((a, b) => a - b);
       const visti = blocchi.map(b => b.anno);
       const fuori = nf.filter(a => !visti.includes(a));
-      filtro = ''; aperto = '';
+      filtro = ''; aperto = ''; scelta = '';
       const dove = fuori.map(a => a === N + 1 ? `Per il ${a} passa a «Esercizio ${N}» o scegli l'esercizio ${a}.` : `Per il ${a} scegli in alto l'esercizio ${a}.`).join(' ');
       ctx.avviso(`${esito}${dove ? ' ' + dove : ''}`);
       disegna(el, ctx);
@@ -320,9 +332,16 @@ function disegna(el, ctx) {
     }
   };
 
-  el.querySelectorAll('[data-vista]').forEach(b => b.onclick = () => { if (b.dataset.vista === vista.tipo) return; vista = { esercizio: N, tipo: b.dataset.vista }; aperto = ''; disegna(el, ctx); });
+  el.querySelectorAll('[data-vista]').forEach(b => b.onclick = () => { if (b.dataset.vista === vista.tipo) return; vista = { esercizio: N, tipo: b.dataset.vista }; aperto = ''; scelta = ''; disegna(el, ctx); });
   el.querySelector('#soQ').oninput = e => { q = e.target.value; scatola.innerHTML = lista(); collega(); };
-  el.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { filtro = b.dataset.filtro; sotto = ''; disegna(el, ctx); });
+  el.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { filtro = b.dataset.filtro; sotto = ''; scelta = ''; disegna(el, ctx); });
+  el.querySelectorAll('[data-chi]').forEach(b => b.onclick = () => {
+    scelta = scelta === b.dataset.chi ? '' : b.dataset.chi; filtro = ''; sotto = ''; aperto = '';
+    disegna(el, ctx);
+    if (scelta) el.querySelector('.filtri').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  const via = el.querySelector('#soVia');
+  if (via) via.onclick = () => { scelta = ''; aperto = ''; disegna(el, ctx); };
   el.querySelectorAll('[data-caso]').forEach(b => b.onclick = () => { sotto = b.dataset.caso; disegna(el, ctx); });
   el.querySelector('#soFile').onchange = e => {
     const f = e.target.files[0];
