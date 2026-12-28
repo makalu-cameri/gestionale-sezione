@@ -1,3 +1,4 @@
+import { scaricaExcel } from '../brogliaccio.js';
 import { saldiVeri } from './banca.js';
 import { finestraConto } from './cassa.js';
 import { salva } from '../dati.js';
@@ -6,8 +7,10 @@ import { saldi, attivi, contabili, euro, esc, dataIt, MESI, senzaDocumento, anti
 export default {
   id: 'panoramica',
   titolo: 'Panoramica',
-  disegna(el, ctx) {
+  disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
+    azioni.innerHTML = '<button class="b" id="paExcel" type="button">Scarica Excel</button>';
+    azioni.querySelector('#paExcel').onclick = () => { scaricaExcel(db, anno); ctx.avviso(`Scaricato: CAI Cameri ${anno}.xlsx`); };
     const annoInCorso = anno === new Date().getFullYear();
     const finoA = annoInCorso ? oggi() : `${anno}-12-31`;
     const s = saldiVeri(db, finoA), scritti = saldi(db, finoA);

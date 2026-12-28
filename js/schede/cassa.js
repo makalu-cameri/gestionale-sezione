@@ -28,7 +28,7 @@ function primaDellaConta(db, data, ids) {
   }).filter(Boolean);
 }
 
-function effetto(m, id) {
+export function effetto(m, id) {
   const imp = Number(m.importo) || 0;
   if (m.tipo === 'E' && m.conto === id) return imp;
   if (m.tipo === 'U' && m.conto === id) return -imp;

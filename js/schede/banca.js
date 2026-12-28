@@ -1203,6 +1203,18 @@ export default {
   disegna(el, ctx, azioni) { regoleNuove(ctx); disegna(el, ctx, azioni); if (ctx.filtro && ctx.filtro.riga) { const x = ctx.filtro.riga; ctx.filtro = null; ritorno = null; if (ctx.db.banca.some(r => r.id === x && !r.eliminato)) apriRiga(ctx, x); } if (ritorno) { const x = ritorno; ritorno = null; if (Date.now() - x.quando < 18e5 && ctx.db.banca.some(r => r.id === x.id && !r.eliminato)) apriRiga(ctx, x.id); } }
 };
 
+export function righeConNomi(db, prima, fine) {
+  const ix = indice(db), nomeCat = id => (db.categorie.find(c => c.id === id) || {}).nome || '';
+  const deiSoci = v => (db.sede || []).filter(x => !x.eliminato && x.metodo !== 'Contanti' && String(x.visita || x.id) === v.id).map(x => nomeCat(x.categoria));
+  return db.banca.filter(r => !r.eliminato && r.data > prima && r.data <= fine).map(r => {
+    const a = analizza(ix, r), voci = (a.mie || a.voci).filter(v => !v.morta && v.c);
+    const nomi = voci.map(v => `${titoloVoce(v)} ${soldiC(v.c)}`), dir = a.diretti.map(m => m.tipo === 'G' ? nomeDiretto(db, m, ix.banca) : titoloMovimento(m)).filter(t => t !== r.descrizione);
+    const testo = a.prop ? `Da confermare: ${testoRiga(ix, a).testo.replace(/^.*?Proposta: /, '')}` : [...new Set([...nomi, ...dir])].join(', ') || (a.stato === 'ok' ? a.giri.map(m => nomeDiretto(db, m, ix.banca)).join(', ') : '');
+    const categorie = [...new Set([...voci.flatMap(v => v.tipo === 'sede' ? deiSoci(v) : v.m ? [nomeCat(v.m.categoria)] : []), ...a.diretti.map(m => m.tipo === 'G' ? 'Spostamento' : nomeCat(m.categoria))].filter(Boolean))];
+    return { r, testo, categorie, ok: a.stato === 'ok', movimenti: a.diretti };
+  });
+}
+
 export function righeDaSistemare(db, anno) {
   const ix = indice(db);
   return db.banca.filter(r => !r.eliminato && String(r.data || '').startsWith(String(anno)) && analizza(ix, r).stato !== 'ok').length;
