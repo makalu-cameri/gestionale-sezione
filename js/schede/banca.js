@@ -1020,6 +1020,19 @@ export const casseVere = db => db.conti.filter(c => c.tipo === 'cassa' && c.id !
 export const conteDi = (db, id) => (db.conte || []).filter(c => !c.eliminato && c.conto === id)
   .sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.inseritoIl).localeCompare(String(a.inseritoIl)));
 
+export function daAssociare(db) {
+  const ix = indice(db), out = new Map(), piu = (id, c) => { if (c > 0) out.set(id, (out.get(id) || 0) + c); };
+  for (const m of db.movimenti) if (!m.eliminato && (m.conto === ix.banca || m.contoDest === ix.banca) && !ix.collegati.has(m.id)) piu(m.id, cent(m.importo));
+  for (const x of ix.voci) if (x.tipo !== 'sede' && !ix.usati.has(x.k)) piu(x.m.id, Math.abs(x.c));
+  const resta = new Map();
+  for (const v of ix.voci) if (v.tipo === 'sede' && !ix.usati.has(v.k)) resta.set(v.id, { POS: v.ok.POS ? v.lib.POS : 0, Bonifico: v.ok.Bonifico ? v.lib.Bonifico : 0 });
+  for (const x of db.sede || []) {
+    const l = x.eliminato ? null : resta.get(String(x.visita || x.id)), c = l ? Math.min(l[x.metodo] || 0, cent(x.importo)) : 0;
+    if (c > 0) { l[x.metodo] -= c; piu(`sed-${x.data}-${x.categoria || 'senza'}-${x.metodo.toLowerCase()}`, c); }
+  }
+  return out;
+}
+
 export function saldiVeri(db, finoA) {
   const arrivi = inArrivo(db), s = saldiCon(db, finoA, arrivi);
   for (const c of casseVere(db)) {

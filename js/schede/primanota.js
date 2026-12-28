@@ -1,8 +1,9 @@
 import { salva, elimina } from '../dati.js';
 import { contabili, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore, tipoContributo, latoDi, fila } from '../modello.js';
 import { origine } from '../origine.js';
+import { daAssociare } from './banca.js';
 
-const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, voce: '', origine: '' };
+const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, senzaBanca: false, voce: '', origine: '' };
 let f = { ...VUOTO };
 let ord = 'data', verso = -1;
 let righe = [];
@@ -82,6 +83,7 @@ export default {
         <select id="fMese" aria-label="Mese"><option value="">Tutto l'anno</option>${MESI.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('')}</select>
         <button type="button" class="chip" id="fDoc" aria-pressed="false">Senza documento</button>
         <button type="button" class="chip" id="fSenzaCat" aria-pressed="false" title="Senza categoria, o con una categoria senza voce di bilancio">Fuori dal bilancio</button>
+        <button type="button" class="chip" id="fSenzaBanca" aria-pressed="false" title="Senza una riga della banca">Non associati</button>
         <span id="fVoce"></span>
         <span id="fOrigine"></span>
         <button type="button" class="link" id="azzera">Azzera filtri</button>
@@ -104,6 +106,7 @@ export default {
     $('#fCat').value = f.categoria; $('#fMese').value = f.mese;
     $('#fDoc').setAttribute('aria-pressed', String(f.senzaDoc));
     $('#fSenzaCat').setAttribute('aria-pressed', String(f.senzaCat));
+    $('#fSenzaBanca').setAttribute('aria-pressed', String(f.senzaBanca));
 
     const aggiorna = () => { calcola(ctx); disegnaTotali(el, db); disegnaRighe(el, ctx, true); };
     $('#q').oninput = e => { f.q = e.target.value; aggiorna(); };
@@ -113,6 +116,7 @@ export default {
     $('#fMese').onchange = e => { f.mese = e.target.value; aggiorna(); };
     $('#fDoc').onclick = e => { f.senzaDoc = !f.senzaDoc; e.currentTarget.setAttribute('aria-pressed', String(f.senzaDoc)); aggiorna(); };
     $('#fSenzaCat').onclick = e => { f.senzaCat = !f.senzaCat; e.currentTarget.setAttribute('aria-pressed', String(f.senzaCat)); aggiorna(); };
+    $('#fSenzaBanca').onclick = e => { f.senzaBanca = !f.senzaBanca; e.currentTarget.setAttribute('aria-pressed', String(f.senzaBanca)); aggiorna(); };
     $('#azzera').onclick = () => { f = { ...VUOTO }; ctx.ridisegna(); };
     if (f.voce) {
       $('#fVoce').innerHTML = `<button type="button" class="chip voce" title="Togli questo filtro">Voce ${esc(f.voce)} ✕</button>`;
@@ -154,7 +158,13 @@ function calcola(ctx) {
   const { db, anno } = ctx;
   const cat = Object.fromEntries(db.categorie.map(c => [c.id, c]));
   const q = f.q.trim().toLowerCase();
-  righe = contabili(db).filter(m => {
+  const liberi = f.senzaBanca ? daAssociare(db) : null;
+  const tutti = !liberi ? contabili(db) : contabili(db).filter(m => liberi.has(m.id)).sort((a, b) => (b.attesa ? 1 : 0) - (a.attesa ? 1 : 0)).flatMap(m => {
+    const pieno = Math.round(m.importo * 100), c = Math.min(pieno, liberi.get(m.id));
+    liberi.set(m.id, liberi.get(m.id) - c);
+    return c <= 0 ? [] : c < pieno ? [{ ...m, importo: c / 100, parteDi: m.importo }] : [m];
+  });
+  righe = tutti.filter(m => {
     if (!giorno(m).startsWith(String(anno))) return false;
     if (f.tipo && latoDi(m, cat) !== f.tipo) return false;
     if (f.conto && m.conto !== f.conto && m.contoDest !== f.conto) return false;
@@ -212,7 +222,7 @@ function disegnaRighe(el, ctx, daCapo) {
     const imp = m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m));
     html += `<button type="button" class="riga" data-id="${esc(m.id)}">
       <span class="dt num">${esc(dataIt(giorno(m)))}</span>
-      <span class="ds"><b>${esc(m.descrizione)}</b><small class="mobile">${esc(dataIt(giorno(m)))} · ${esc(nomeCat)}</small>${m.pagato ? `<small class="dt">${m.attesa ? 'non ancora in banca' : `${m.tipo === 'U' ? 'scritta' : 'pagato'} il ${dataIt(m.pagato)}`}</small>` : m.documento ? `<small class="dt">${esc(m.documento)}</small>` : ''}</span>
+      <span class="ds"><b>${esc(m.descrizione)}</b><small class="mobile">${esc(dataIt(giorno(m)))} · ${m.parteDi ? `parte di ${euro(m.parteDi)}` : esc(nomeCat)}</small>${m.parteDi ? `<small class="dt">parte di ${euro(m.parteDi)}</small>` : m.pagato ? `<small class="dt">${m.attesa ? 'non ancora in banca' : `${m.tipo === 'U' ? 'scritta' : 'pagato'} il ${dataIt(m.pagato)}`}</small>` : m.documento ? `<small class="dt">${esc(m.documento)}</small>` : ''}</span>
       <span class="ct">${esc(nomeCat)}</span>
       <span class="cn ct">${esc(nomeConto)}</span>
       <span class="imp num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${imp}</span>
