@@ -1,4 +1,5 @@
 import { saldiVeri } from './banca.js';
+import { finestraConto } from './cassa.js';
 import { salva } from '../dati.js';
 import { saldi, attivi, contabili, euro, esc, dataIt, MESI, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento, f24Aperti, rendicontiAperti, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
 
@@ -78,7 +79,8 @@ export default {
       if (b.dataset.vai === 'rimborsi') ctx.vai('spese');
       else if (b.dataset.vai === 'senzaDoc') ctx.vai('spese', { senzaDoc: true });
       else if (b.dataset.vai) ctx.vai('prima-nota', { [b.dataset.vai]: true });
-      if (b.dataset.conto) ctx.vai('prima-nota', { conto: b.dataset.conto });
+      const c = db.conti.find(x => x.id === b.dataset.conto);
+      if (c) finestraConto(ctx, c, breve(c), anno, finoA, annoInCorso ? 'Oggi' : `Al 31/12/${anno}`);
     };
   }
 };
