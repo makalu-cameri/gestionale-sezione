@@ -1,5 +1,5 @@
 import { scaricaExcel } from '../brogliaccio.js';
-import { saldiVeri } from './banca.js';
+import { saldiVeri, soldiPerGiorno } from './banca.js';
 import { finestraConto } from './cassa.js';
 import { salva } from '../dati.js';
 import { saldi, attivi, contabili, euro, esc, dataIt, MESI, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento, f24Aperti, rendicontiAperti, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
@@ -35,6 +35,9 @@ export default {
     const aperti = anticipiAperti(db), daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
     const fuori = rendiconto(db, anno).senzaVoce.length;
 
+    const giorni = anno > new Date().getFullYear() ? [] : soldiPerGiorno(db, giorniDi(anno, finoA));
+    const linea = lineaSoldi(giorni, anno);
+
     el.innerHTML = `
     <div class="griglia" style="gap:16px">
       ${avvisi(db)}
@@ -42,6 +45,7 @@ export default {
         sx: ['Dove sono i soldi', db.conti.map(c => [breve(c), euro(s[c.id] || 0), `data-conto="${esc(c.id)}"`])],
         tot: [annoInCorso ? 'Soldi oggi' : 'Soldi', euro(totaleLiquidita), annoInCorso ? '' : `al 31/12/${anno}`],
         dx: ["Com'è andato l'anno", [['Entrate', euro(ent), 'data-conto-di="E"', 'pf-e'], ['Uscite', euro(usc), 'data-conto-di="U"', 'pf-u'], [ent - usc >= 0 ? 'Avanzo' : 'Disavanzo', euro(ent - usc), 'data-conto-di="A"', 'pf-a']]],
+        coda: linea,
         sotto: [diversi.length ? `Senza le righe da sistemare in Banca: ${diversi.map(c => `${esc(breve(c))} ${euro(scritti[c.id] || 0)}`).join(' · ')}` : '', futuri ? `${futuri === 1 ? 'Escluso 1 movimento' : `Esclusi ${futuri} movimenti`} con data futura` : '']
       })}
 
@@ -68,6 +72,7 @@ export default {
       const { gruppi, di } = gruppiPanoramica(db), solo = lato => { const righe = vociAnno(delAnno, cat, lato).righe.filter(x => (di[x.id] || '') === id); return { righe, tot: tondi(righe.reduce((t, x) => t + x.tot, 0)) }; };
       apriVoci(ctx, `${(gruppi.find(g => g.id === id) || { nome: 'Senza gruppo' }).nome} ${anno}`, solo('E'), solo('U'));
     });
+    accendiLinea(el, giorni, anno, db.conti.map(c => [c.id, breve(c)]));
     accendiMesi(el, mesi, i => {
       const delMese = delAnno.filter(m => Number(m.data.slice(5, 7)) === i + 1);
       apriVoci(ctx, `${NOMI_MESI[i]} ${anno}`, vociAnno(delMese, cat, 'E'), vociAnno(delMese, cat, 'U'));
@@ -183,6 +188,47 @@ function accendiTorte(el, apri) {
 const NOMI_MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 
 const testaMesi = (nome, e, u) => `<b class="mm-n">${nome}</b><span class="mm-e"><small>Entrate</small><b class="num">${euro(e)}</b></span><span class="mm-u"><small>Uscite</small><b class="num">${euro(u)}</b></span><span class="mm-a"><small>${tondi(e - u) >= 0 ? 'Avanzo' : 'Disavanzo'}</small><b class="num">${euro(tondi(e - u))}</b></span>`;
+
+function giorniDi(anno, finoA) {
+  const out = [], d = new Date(Date.UTC(anno - 1, 11, 31));
+  for (; ; d.setUTCDate(d.getUTCDate() + 1)) { const g = d.toISOString().slice(0, 10); if (g > finoA) return out; out.push(g); }
+}
+
+const quota = (giorni, anno) => {
+  const v = giorni.map(g => g.tot), min = Math.min(...v), max = Math.max(...v), alto = Math.max(1, max - min), lungo = (Date.UTC(anno, 11, 31) - Date.UTC(anno - 1, 11, 31)) / 864e5;
+  return { v, min, max, x: i => i / lungo * 100, y: c => 8 + (max - c) / alto * 84 };
+};
+
+function lineaSoldi(giorni, anno) {
+  if (giorni.length < 2) return '';
+  const { v, min, max, x, y } = quota(giorni, anno);
+  if (min === max) return '';
+  const punti = v.map((c, i) => `${x(i).toFixed(2)},${y(c).toFixed(2)}`).join(' '), fine = v.length - 1;
+  const segna = (c, dove) => { const i = v.indexOf(c), p = x(i); return `<small class="li-${dove} num" style="left:${p.toFixed(2)}%;transform:translateX(${p < 12 ? '0' : p > 88 ? '-100%' : '-50%'})">${euro(c / 100)}</small>`; };
+  return `<div class="li" role="img" aria-label="Soldi durante il ${anno}: da ${euro(v[0] / 100)} a ${euro(v[fine] / 100)}">
+        <div class="li-area">${segna(max, 'su')}
+          <div class="li-g"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="liSfuma" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--tondo)" stop-opacity=".22"/><stop offset="1" stop-color="var(--tondo)" stop-opacity="0"/></linearGradient></defs><polygon points="0,100 ${punti} ${x(fine).toFixed(2)},100" fill="url(#liSfuma)"/><polyline points="${punti}"/></svg>
+          <i class="li-qui" style="left:${x(fine).toFixed(2)}%;top:${y(v[fine]).toFixed(2)}%"></i><i class="li-filo" hidden></i><div class="li-nota" hidden></div></div>${segna(min, 'giu')}
+        </div>
+        <div class="li-mesi">${MESI.map(m => `<small>${m}</small>`).join('')}</div>
+      </div>`;
+}
+
+function accendiLinea(el, giorni, anno, conti) {
+  const g = el.querySelector('.li-g');
+  if (!g) return;
+  const { v, x, y } = quota(giorni, anno), area = g.closest('.li-area'), punto = g.querySelector('.li-qui'), filo = g.querySelector('.li-filo'), nota = g.querySelector('.li-nota');
+  const metti = i => { punto.style.left = x(i) + '%'; punto.style.top = y(v[i]) + '%'; };
+  const spegni = () => { filo.hidden = nota.hidden = true; area.classList.remove('li-acceso'); metti(v.length - 1); };
+  area.onpointermove = area.onpointerdown = e => {
+    const r = g.getBoundingClientRect(), i = Math.max(0, Math.min(v.length - 1, Math.round((e.clientX - r.left) / r.width * 100 / x(1))));
+    metti(i); filo.hidden = nota.hidden = false; area.classList.add('li-acceso'); filo.style.left = x(i) + '%';
+    nota.innerHTML = `<span>${dataIt(giorni[i].data)}</span><b class="num">${euro(v[i] / 100)}</b>${conti.map(([id, nome]) => `<em><span>${esc(nome)}</span><span class="num">${euro((giorni[i].conti[id] || 0) / 100)}</span></em>`).join('')}`;
+    const lato = x(i) / 100 * r.width, w = nota.offsetWidth;
+    nota.style.left = Math.max(0, Math.min(r.width - w, lato > r.width / 2 ? lato - w - 12 : lato + 12)) + 'px';
+  };
+  area.onpointerleave = area.onpointercancel = spegni;
+}
 
 function graficoMesi(mesi, ent, usc) {
   const maxE = Math.max(0, ...mesi.map(x => x.e)), maxU = Math.max(0, ...mesi.map(x => x.u)), max = Math.max(1, maxE, maxU);

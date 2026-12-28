@@ -2,7 +2,7 @@ import { salva, salvaMolti, salvaImpostazioni, elimina, leggiPonteTutto, caricaD
 import {
   euro, esc, dataIt, oggi, sedeAttive, nuovoId, leggiImporto, MESI, listinoSede, vociSedeTutte, daContributi, gratis, annoTessera, vociDavanti, GRUPPI_SEDE, gruppoSede, CONSEGNA, consegnaDi,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, incassiDi, effettoSuBanca, statoBanca, regolaPer, regoleBanca, movimentoBanca, dataPos, POS_TRANSITO,
-  categoriePalestra, contantiPrimaDi, TIPI_DOC, SCELTE_DOC, tipoContributo, saldi, nomeCompleto, tondo, titoloMovimento } from '../modello.js';
+  categoriePalestra, contantiPrimaDi, TIPI_DOC, SCELTE_DOC, tipoContributo, saldi, contabili, nomeCompleto, tondo, titoloMovimento } from '../modello.js';
 import { apriRegistrazione, registraVisita } from './sede.js';
 import { donazioneQui } from './contributi.js';
 import { spesaQui } from './spese.js';
@@ -1051,6 +1051,31 @@ export function saldiVeri(db, finoA) {
     if (u) s[c.id] = Math.round((Number(u.contato) + (s[c.id] || 0) - (saldiCon(db, u.data, arrivi)[c.id] || 0)) * 100) / 100;
   }
   return s;
+}
+
+export function soldiPerGiorno(db, giorni) {
+  const passi = new Map(), piu = (g, id, c) => { const p = passi.get(g) || {}; p[id] = (p[id] || 0) + c; passi.set(g, p); };
+  for (const m of contabili(db)) {
+    const c = cent(m.importo);
+    if (m.tipo === 'E') piu(m.data, m.conto, c);
+    else if (m.tipo === 'U') piu(m.data, m.conto, -c);
+    else if (m.tipo === 'G') { piu(m.data, m.conto, -c); piu(m.data, m.contoDest, c); }
+  }
+  for (const x of inArrivo(db)) piu(x.data, x.conto, x.c);
+  const conte = new Map();
+  for (const c of casseVere(db)) for (const u of conteDi(db, c.id)) if (!conte.has(u.data + c.id)) conte.set(u.data + c.id, { data: u.data, conto: c.id, c: cent(u.contato) });
+  const ordine = [...new Set([...passi.keys(), ...[...conte.values()].map(x => x.data)])].sort(), s = {}, out = [];
+  for (const c of db.conti) s[c.id] = cent(c.saldoIniziale);
+  let i = 0;
+  for (const g of giorni) {
+    for (; i < ordine.length && ordine[i] <= g; i++) {
+      const p = passi.get(ordine[i]) || {};
+      for (const id in p) s[id] = (s[id] || 0) + p[id];
+      for (const u of conte.values()) if (u.data === ordine[i]) s[u.conto] = u.c;
+    }
+    out.push({ data: g, conti: { ...s }, tot: db.conti.reduce((t, c) => t + (s[c.id] || 0), 0) });
+  }
+  return out;
 }
 
 function titoloVoce(x) {
