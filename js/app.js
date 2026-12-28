@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
 import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFoglio, impostaChi } from './dati.js';
 import { accedi, clientId, foglioId, ricordaClientId, ricordaFoglio, sessioneValida, emailCollegata } from './google.js';
-import { esc } from './modello.js';
+import { esc, rendiconto } from './modello.js';
 import { icona } from './icone.js';
 import './visore.js';
 import { avviaSalita, fineSalita, fermaSalita } from './salita.js';
@@ -11,9 +11,9 @@ import bilancio from './schede/bilancio.js';
 import amministrazione from './schede/amministrazione.js';
 import palestra, { allineaPalestra } from './schede/palestra.js';
 import sede from './schede/sede.js';
-import banca from './schede/banca.js';
+import banca, { righeDaSistemare } from './schede/banca.js';
 import soci from './schede/soci.js';
-import spese from './schede/spese.js';
+import spese, { speseSenzaDocumento } from './schede/spese.js';
 import contributi from './schede/contributi.js';
 import cassa from './schede/cassa.js';
 import { prossima } from './schede/prossimamente.js';
@@ -114,11 +114,21 @@ $('#finestra').addEventListener('close', () => { statoFinestra = ''; toccata = f
 ['pointerdown', 'keydown'].forEach(t => $('#finestra').addEventListener(t, e => { if (!toccata && statoFinestra && !e.target.closest('.x-zona,.salva-chiedi')) { statoFinestra = fotoFinestra($('#finestra')); toccata = true; } }, true));
 
 let attuale = null;
+function numeriMenu() {
+  if (!ctx.utente.nome) return {};
+  const uno = (n, una, tante) => [n, `${n} ${n === 1 ? una : tante}`];
+  return {
+    spese: uno(speseSenzaDocumento(db, ctx.anno), 'spesa senza documento', 'spese senza documento'),
+    'prima-nota': uno(rendiconto(db, ctx.anno).senzaVoce.length, 'movimento fuori dal bilancio', 'movimenti fuori dal bilancio'),
+    banca: uno(righeDaSistemare(db, ctx.anno), 'riga da sistemare', 'righe da sistemare')
+  };
+}
 function disegnaMenu() {
+  const numeri = numeriMenu();
   $('#menu').innerHTML = GRUPPI.map(([nome, schede]) =>
     (nome === '-' ? '<div class="sep"></div>' : nome ? `<div class="gruppo">${esc(nome)}</div>` : '') +
     schede.map(s => `<button type="button" data-id="${s.id}" ${s.id === attuale ? 'aria-current="page"' : ''}>
-      ${icona(s.id)}<span>${esc(s.titolo)}</span>${s.prossima ? '<small>in arrivo</small>' : ''}</button>`).join('')
+      ${icona(s.id)}<span>${esc(s.titolo)}</span>${s.prossima ? '<small>in arrivo</small>' : ''}${numeri[s.id]?.[0] ? `<i class="menu-n num" title="${esc(numeri[s.id][1])}" aria-label="${esc(numeri[s.id][1])}">${numeri[s.id][0]}</i>` : ''}</button>`).join('')
   ).join('');
 }
 $('#menu').addEventListener('click', e => {
@@ -196,7 +206,8 @@ function disegnaStato({ inCorso, ultimoErrore, pausa }) {
     s.textContent = inCorso && pausa ? `Google chiede una pausa: riprovo da solo (${inCorso} da salvare)` : inCorso ? `Salvataggio in corso (${inCorso})…` : 'Tutto salvato';
   }
 }
-suStato(disegnaStato);
+let tempoMenu = null;
+suStato(x => { disegnaStato(x); clearTimeout(tempoMenu); tempoMenu = setTimeout(() => { if (attuale) disegnaMenu(); }, 200); });
 const guardaSessione = () => { if (ctx.modalita === 'google' && !salvataggiInSospeso()) disegnaStato({ inCorso: 0, ultimoErrore: '' }); };
 setInterval(guardaSessione, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) guardaSessione(); });

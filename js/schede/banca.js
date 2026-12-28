@@ -2,7 +2,7 @@ import { salva, salvaMolti, salvaImpostazioni, elimina, leggiPonteTutto, caricaD
 import {
   euro, esc, dataIt, oggi, sedeAttive, nuovoId, leggiImporto, MESI, listinoSede, vociSedeTutte, daContributi, gratis, annoTessera, vociDavanti, GRUPPI_SEDE, gruppoSede, CONSEGNA, consegnaDi,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, incassiDi, effettoSuBanca, statoBanca, regolaPer, regoleBanca, movimentoBanca, dataPos, POS_TRANSITO,
-  categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto, tondo, titoloMovimento } from '../modello.js';
+  categoriePalestra, contantiPrimaDi, TIPI_DOC, SCELTE_DOC, tipoContributo, saldi, nomeCompleto, tondo, titoloMovimento } from '../modello.js';
 import { apriRegistrazione, registraVisita } from './sede.js';
 import { donazioneQui } from './contributi.js';
 import { spesaQui } from './spese.js';
@@ -661,7 +661,7 @@ function propostaCome(ix, r) {
   simili.sort((p, q) => p.punti < q.punti ? 1 : p.punti > q.punti ? -1 : 0);
   const l = simili.map(y => y.x), primo = l[0], scelte = l.filter((x, i) => l.findIndex(y => y.m.categoria === x.m.categoria) === i);
   const uguali = l.length > 1 && l.every(x => x.m.descrizione === primo.m.descrizione);
-  return { tipo: 'come', riga: primo.r, m: primo.m, scelte: scelte.length > 1 ? scelte : null, descrizione: uguali ? primo.m.descrizione : String(primo.m.descrizione || '').split(' · ')[0], doc: l.every(x => x.m.tipoDoc === primo.m.tipoDoc) ? primo.m.tipoDoc || '' : '' };
+  return { tipo: 'come', riga: primo.r, m: primo.m, scelte: scelte.length > 1 ? scelte : null, descrizione: uguali ? primo.m.descrizione : String(primo.m.descrizione || '').split(' · ')[0], doc: primo.m.tipoDoc !== 'nessuno' && l.every(x => x.m.tipoDoc === primo.m.tipoDoc) ? primo.m.tipoDoc || '' : '' };
 }
 
 function propostaSalvata(ix, r) {
@@ -1203,6 +1203,11 @@ export default {
   disegna(el, ctx, azioni) { regoleNuove(ctx); disegna(el, ctx, azioni); if (ctx.filtro && ctx.filtro.riga) { const x = ctx.filtro.riga; ctx.filtro = null; ritorno = null; if (ctx.db.banca.some(r => r.id === x && !r.eliminato)) apriRiga(ctx, x); } if (ritorno) { const x = ritorno; ritorno = null; if (Date.now() - x.quando < 18e5 && ctx.db.banca.some(r => r.id === x.id && !r.eliminato)) apriRiga(ctx, x.id); } }
 };
 
+export function righeDaSistemare(db, anno) {
+  const ix = indice(db);
+  return db.banca.filter(r => !r.eliminato && String(r.data || '').startsWith(String(anno)) && analizza(ix, r).stato !== 'ok').length;
+}
+
 function disegna(el, ctx, azioni) {
   const { db } = ctx;
   const banca = contoBanca(db);
@@ -1591,8 +1596,8 @@ function apriRiga(ctx, idRiga) {
           </div>
           <label class="campo">Descrizione<input type="text" id="eDes" value="${esc(m.descrizione)}" maxlength="200"></label>
           ${m.tipo === 'U' ? `
-          <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([k, n]) => `<button type="button" data-edoc="${k}" aria-pressed="${edoc.tipo === k}">${n}</button>`).join('')}</div></div>
-          <div class="due">
+          <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${SCELTE_DOC.map(([k, n]) => `<button type="button" data-edoc="${k}" aria-pressed="${edoc.tipo === k}">${n}</button>`).join('')}</div></div>
+          <div class="due sp-docdati">
             <label class="campo">Numero del documento<input type="text" id="eNum" maxlength="60" value="${esc(m.documento && m.documento !== numAuto(m.tipoDoc, m.data) ? m.documento : '')}" placeholder="Es. 123/2026"></label>
             <div class="campo">Foto o PDF del documento<div id="eAll"></div></div>
           </div>` : `
@@ -1648,8 +1653,8 @@ function apriRiga(ctx, idRiga) {
         </div>
         <label class="campo">Descrizione<input type="text" id="pDes" value="${esc(pre.descrizione)}" maxlength="200"></label>
         ${verso === 'U' ? `
-        <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([k, n]) => `<button type="button" data-doc="${k}" aria-pressed="${doc.tipo === k}">${n}</button>`).join('')}</div></div>
-        <div class="due">
+        <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${SCELTE_DOC.map(([k, n]) => `<button type="button" data-doc="${k}" aria-pressed="${doc.tipo === k}">${n}</button>`).join('')}</div></div>
+        <div class="due sp-docdati">
           <label class="campo">Numero del documento (facoltativo)<input type="text" id="pNum" maxlength="60" placeholder="Es. 123/2026" value="${esc(pre.num)}"></label>
           <div class="campo">Foto o PDF del documento<div id="pAll"></div></div>
         </div>` : `
@@ -2269,7 +2274,7 @@ function apriRiga(ctx, idRiga) {
             try { allegato = await caricaDocumento(edoc.file, `${m.data} ${des}`); edoc.file = null; }
             catch (er) { es.disabled = false; es.textContent = 'Salva'; return eErr('Documento non caricato: ' + er.message); }
           }
-          const extra = m.tipo === 'U' ? { tipoDoc: edoc.tipo, documento: $('#eNum').value.trim() || (allegato || m.documento === numAuto(m.tipoDoc, m.data) ? numAuto(edoc.tipo, m.data) : ''), allegato } : {};
+          const extra = m.tipo === 'U' ? { tipoDoc: edoc.tipo, documento: edoc.tipo === 'nessuno' ? '' : $('#eNum').value.trim() || (allegato || m.documento === numAuto(m.tipoDoc, m.data) ? numAuto(edoc.tipo, m.data) : ''), allegato } : {};
           salva('movimenti', { ...m, categoria: cat, importo: imp, descrizione: des, ...extra, modificatoDa: chi, modificatoIl: ora }, chi, `${des} ${euro(imp)}`);
           if (togliCtb) elimina('contributi', c0.id, chi, 'tolto: la categoria non è più un contributo');
           else if (tN) {
@@ -2359,7 +2364,7 @@ function apriRiga(ctx, idRiga) {
             try { doc.allegato = await caricaDocumento(doc.file, `${r.data} ${descrizione || r.descrizione}`); doc.file = null; }
             catch (er) { err('Documento non caricato: ' + er.message); pa.disabled = false; pa.textContent = testo0; return; }
           }
-          const numero = $('#pNum').value.trim();
+          const numero = doc.tipo === 'nessuno' ? '' : $('#pNum').value.trim();
           Object.assign(extra, { tipoDoc: doc.tipo, documento: numero || (doc.allegato ? numAuto(doc.tipo, r.data) : ''), allegato: doc.allegato });
         }
         const rr = fresca();

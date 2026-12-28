@@ -2,7 +2,7 @@ import { salva, elimina, salvaImpostazioni, caricaDocumento, linkDocumento } fro
 import { origine } from '../origine.js';
 import { aggiornaDifferenze } from './cassa.js';
 import { apriStampa } from '../visore.js';
-import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto, tondo, traUnAnno, rendicontiAperti, pagataIl, senzaDocumento } from '../modello.js';
+import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto, tondo, traUnAnno, rendicontiAperti, pagataIl, privoDocumento } from '../modello.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const SOGLIA = 10000;
@@ -349,7 +349,7 @@ function rendiconto(ctx, m) {
   const proponi = () => {
     let resta = ric;
     scelte = [];
-    for (const x of buone.filter(y => adatta(cat[y.categoria]) && !senzaDocumento(y)).sort((a, b) => netto(b) - netto(a))) { if (resta <= 0) break; scelte.push(x.id); resta -= netto(x); }
+    for (const x of buone.filter(y => adatta(cat[y.categoria]) && !privoDocumento(y)).sort((a, b) => netto(b) - netto(a))) { if (resta <= 0) break; scelte.push(x.id); resta -= netto(x); }
     proposta = scelte.length > 0;
   };
   if (cinque && !scelte.length && !(c0 && c0.rendicontatoIl)) proponi();
@@ -386,7 +386,7 @@ function rendiconto(ctx, m) {
       const r = conti(), tot = r.reduce((s, y) => s + y.q, 0), pieno = cinque && tot >= ric;
       const lista = buone.filter(x => !scelte.includes(x.id) && (!cerca || `${x.descrizione} ${cat[x.categoria].nome}`.toLowerCase().includes(cerca.toLowerCase()))).slice(0, 60);
       $('#rdSpese').innerHTML = `${proposta ? '<p class="muto rd-nota">Te ne propongo io alcune con la fattura: controllale.</p>' : ''}
-        ${r.map(y => `<div class="rd-riga"><span class="rd-cosa"><b>${esc(y.x.descrizione)}</b><small>${dataIt(giorno(y.x))}${senzaDocumento(y.x) ? ' · <span class="warn-testo">manca il documento</span>' : ''}</small></span><b class="num">${parte(y)}</b><button type="button" class="link" data-togli="${esc(y.x.id)}" aria-label="Togli ${esc(y.x.descrizione)}">✕</button>
+        ${r.map(y => `<div class="rd-riga"><span class="rd-cosa"><b>${esc(y.x.descrizione)}</b><small>${dataIt(giorno(y.x))}${privoDocumento(y.x) ? ' · <span class="warn-testo">manca il documento</span>' : ''}</small></span><b class="num">${parte(y)}</b><button type="button" class="link" data-togli="${esc(y.x.id)}" aria-label="Togli ${esc(y.x.descrizione)}">✕</button>
           ${cinque ? `<select data-voce="${esc(y.x.id)}" aria-label="Voce del modulo">${VOCI.map(([id, n]) => `<option value="${id}" ${voce(y.x.id) === id ? 'selected' : ''}>${id} · ${n}</option>`).join('')}</select>` : ''}</div>`).join('') || '<p class="muto rd-nota">Nessuna spesa scelta.</p>'}
         <span class="ct-barra"><i style="width:${ric ? Math.min(100, tot / ric * 100) : 0}%"></i></span>
         <div class="ct-somma"><b>${euro(tot / 100)}</b> su ${euro(m.importo)}${tot < ric ? ` · mancano ${euro((ric - tot) / 100)}` : tot > ric ? ` · ${euro((tot - ric) / 100)} in più` : ' · tutto speso'}</div>

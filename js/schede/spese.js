@@ -1,5 +1,5 @@
 import { salva, elimina, caricaDocumento, linkDocumento } from '../dati.js';
-import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId, tondo, scadenzaF24, pagataIl } from '../modello.js';
+import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, SCELTE_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId, tondo, scadenzaF24, pagataIl } from '../modello.js';
 import { origine } from '../origine.js';
 import { togliSpesa } from './banca.js';
 import { aggiornaDifferenze } from './cassa.js';
@@ -17,8 +17,14 @@ function doc(r) {
     const url = linkDocumento(r.allegato);
     return url ? `<span class="sp-clip" title="Apri il documento" data-allegato="${esc(r.allegato)}" data-titolo="${esc(r.descrizione || 'Documento')}">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>';
   }
-  return r.documento ? '' : '<span class="pillola warn">manca documento</span>';
+  return r.documento ? '' : r.tipoDoc === 'nessuno' ? '<span class="pillola">senza ricevuta</span>' : '<span class="pillola warn">manca documento</span>';
 }
+
+function usciteAnno(db, anno) {
+  const entrateCat = new Set(db.categorie.filter(c => c.tipo === 'E').map(c => c.id));
+  return contabili(db).filter(m => m.tipo === 'U' && !entrateCat.has(m.categoria) && !/\[reso di [^\]]+\]/.test(m.nota || '') && m.data.startsWith(String(anno)));
+}
+export const speseSenzaDocumento = (db, anno) => usciteAnno(db, anno).filter(m => senzaDocumento(m)).length;
 
 export default {
   id: 'spese',
@@ -37,8 +43,7 @@ export default {
 
     const cat = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
     const conto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
-    const entrateCat = new Set(db.categorie.filter(c => c.tipo === 'E').map(c => c.id));
-    const uscite = contabili(db).filter(m => m.tipo === 'U' && !entrateCat.has(m.categoria) && !/\[reso di [^\]]+\]/.test(m.nota || '') && m.data.startsWith(String(anno))).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
+    const uscite = usciteAnno(db, anno).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
     const resi = {}; attivi(db).forEach(m => { const k = (/\[torna da ([^\]]+)\]/.exec(m.nota || '') || [])[1]; if (k) (resi[k] = resi[k] || []).push(m); });
     const speseCat = new Set(db.categorie.filter(c => c.tipo === 'U').map(c => c.id));
     const tornati = contabili(db).filter(m => m.tipo === 'E' && speseCat.has(m.categoria) && m.data.startsWith(String(anno)));
@@ -73,7 +78,7 @@ export default {
           <div class="sp-socio-testa"><b>${esc(socio)}</b><span class="num"><b>${euro(el2.reduce((t, a) => t + Number(a.importo || 0), 0))}</b></span><button type="button" class="b b-pri" data-rimborsa="${esc(socio)}">Rimborsa</button></div>
           ${el2.map(a => `<button type="button" class="sp-riga" data-anticipo="${esc(a.id)}">
             <span class="dt num">${dataIt(a.data)}</span>
-            <span class="sp-cosa"><b>${esc(a.descrizione)}</b><small>${esc(cat[a.categoria] || 'Senza categoria')}${a.tipoDoc || a.documento ? ` · ${esc(rifDoc(a))}` : ''}</small></span>
+            <span class="sp-cosa"><b>${esc(a.descrizione)}</b><small>${esc(cat[a.categoria] || 'Senza categoria')}${rifDoc(a) ? ` · ${esc(rifDoc(a))}` : ''}</small></span>
             <span class="sp-doc">${doc(a)}</span>
             <span class="num">${euro(Number(a.importo))}</span>
           </button>`).join('')}
@@ -87,7 +92,7 @@ export default {
         ${mesi.length ? mesi.map(g => `<div class="sp-mese"><span>${MESI_LUNGHI[g.k]}</span><span class="num">${euro(g.tot)}</span></div>
           ${g.righe.map(m => `<button type="button" class="sp-riga" data-mov="${esc(m.id)}">
             <span class="dt num">${dataIt(m.data)}</span>
-            <span class="sp-cosa"><b>${esc(m.descrizione)}</b><small>${esc(cat[m.categoria] || 'Senza categoria')} · ${esc(conto[m.conto] || '')}${m.pagato ? ` · ${m.attesa ? 'non ancora uscita dalla banca' : `scritta il ${dataIt(m.pagato)}`}` : ''}${m.tipoDoc || m.documento ? ` · ${esc(rifDoc(m))}` : ''}</small>${(resi[m.id] || []).map(x => `<small><span class="pillola ok">tornati ${euro(x.importo)}</span> il ${dataIt(x.data)}</small>`).join('')}</span>
+            <span class="sp-cosa"><b>${esc(m.descrizione)}</b><small>${esc(cat[m.categoria] || 'Senza categoria')} · ${esc(conto[m.conto] || '')}${m.pagato ? ` · ${m.attesa ? 'non ancora uscita dalla banca' : `scritta il ${dataIt(m.pagato)}`}` : ''}${rifDoc(m) ? ` · ${esc(rifDoc(m))}` : ''}</small>${(resi[m.id] || []).map(x => `<small><span class="pillola ok">tornati ${euro(x.importo)}</span> il ${dataIt(x.data)}</small>`).join('')}</span>
             <span class="sp-doc">${doc(m)}</span>
             <span class="num u">${euro(m.importo)}</span>
           </button>`).join('')}`).join('')
@@ -145,10 +150,10 @@ function apri(ctx, m, ant, da, max, qui) {
         <div class="sp-banca-az"><button type="button" class="b" id="spVai">Modifica in Banca</button><button type="button" class="b b-peri" id="spElimina">Elimina</button></div></div>`
         : o && !(qui && o.pagina === 'banca') ? `<div class="voce-info">${o.testo}${o.pagina !== 'spese' && !qui ? ` <button type="button" class="link" id="spVai">Apri ${esc(o.nome)}</button>` : ''}</div>` : ''}
       ${movAnt ? `<div class="voce-info">Già rimborsata il ${dataIt(movAnt.data)}: data e importo sono bloccati. Per correggerla annulla prima il rimborso.</div>` : ''}
-      <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([id, n]) => `<button type="button" data-doc="${id}">${n}</button>`).join('')}</div>${sola ? '' : '<small class="muto">Ripremi il tipo scelto per toglierlo.</small>'}</div>
+      <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${SCELTE_DOC.map(([id, n]) => `<button type="button" data-doc="${id}">${n}</button>`).join('')}</div>${sola ? '' : '<small class="muto">Ripremi il tipo scelto per toglierlo.</small>'}</div>
       <div class="campo sp-rit" id="spRitL" hidden>C'è la ritenuta d'acconto?<div><div class="seg" role="group" aria-label="Ritenuta d'acconto"><button type="button" data-rit="no">No</button><button type="button" data-rit="si">Sì</button></div><label id="spRitQ" hidden>di € <input type="text" inputmode="decimal" id="spRit" placeholder="0,00" value="${m && Number(m.ritenuta) > 0 ? String(m.ritenuta).replace('.', ',') : ''}"></label></div><small id="spRitN" hidden></small></div>
       <div class="due">
-        <label class="campo">Data del documento<input type="date" id="spData" value="${esc(r.data)}" required ${blocco}></label>
+        <label class="campo"><span id="spDataT">Data del documento</span><input type="date" id="spData" value="${esc(r.data)}" required ${blocco}></label>
         <label class="campo"><span id="spImpT">Importo in euro</span><input type="text" inputmode="decimal" id="spImp" value="${r.importo === '' ? '' : String(r.importo).replace('.', ',')}" placeholder="0,00" required ${max ? '' : blocco}></label>
       </div>
       <label class="campo">Cosa e a chi<input type="text" id="spDes" value="${esc(r.descrizione)}" placeholder="Es. Corde palestra – Negozio Rossi" maxlength="200" required></label>
@@ -158,8 +163,8 @@ function apri(ctx, m, ant, da, max, qui) {
       <label class="campo" id="spSocioL" hidden>Quale socio<input type="text" id="spSocio" list="spSoci" placeholder="Nome e cognome" maxlength="80" value="${esc(antDi ? antDi.socio : '')}"><datalist id="spSoci">${soci.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
       <div class="campo" id="spRimL" hidden>Rimborsato con<div class="seg sp-pagata" role="group" aria-label="Rimborsato con">${opzRimb.map(([id, n]) => `<button type="button" data-rim="${esc(id)}">${esc(n)}</button>`).join('')}</div></div>
       ${nuovo ? `<label class="campo" id="spRimD" hidden>Rimborsato il<input type="date" id="spRimData" value="${esc(da ? da.data : oggi())}"></label>` : ''}`}
-      <label class="campo">Numero del documento (facoltativo)<input type="text" id="spNum" value="${esc(r.documento && r.documento === numAuto(r.tipoDoc, r.data) ? '' : r.documento)}" placeholder="Es. 123/2026" maxlength="120"></label>
-      <div class="campo">Foto o PDF del documento<div id="spAll"></div></div>
+      <label class="campo sp-docdati">Numero del documento (facoltativo)<input type="text" id="spNum" value="${esc(r.documento && r.documento === numAuto(r.tipoDoc, r.data) ? '' : r.documento)}" placeholder="Es. 123/2026" maxlength="120"></label>
+      <div class="campo sp-docdati">Foto o PDF del documento<div id="spAll"></div></div>
       <label class="campo">Nota<textarea id="spNota" rows="2" maxlength="500">${esc(r.nota)}</textarea></label>
       ${nuovo ? '' : `<div class="meta">Inserita da ${esc(r.inseritoDa || '?')}${r.modificatoDa ? ` · ultima modifica di ${esc(r.modificatoDa)}` : ''}</div>`}
       <div class="err" id="spErr" role="alert"></div>
@@ -183,6 +188,7 @@ function apri(ctx, m, ant, da, max, qui) {
     };
     const segna = () => {
       segnaRit();
+      $('#spDataT').textContent = tipoDoc === 'nessuno' ? 'Data della spesa' : 'Data del documento';
       fin.querySelectorAll('[data-doc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.doc === tipoDoc)));
       fin.querySelectorAll('[data-pag]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pag === pagata)));
       fin.querySelectorAll('[data-chi]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.chi === 'socio') === socioPaga)));
@@ -260,8 +266,8 @@ function apri(ctx, m, ant, da, max, qui) {
         try { allegato = await caricaDocumento(file, `${data} ${descr}`); }
         catch (er) { $('#spErr').textContent = 'Documento non caricato: ' + er.message; $('#spSalva').disabled = false; $('#spSalva').textContent = 'Salva'; return; }
       }
-      const numero = $('#spNum').value.trim();
-      const comune = { data, importo, descrizione: descr, categoria, tipoDoc, documento: numero || (allegato || (tipoDoc && autoPrima) ? numAuto(tipoDoc, data) : ''), allegato, nota: $('#spNota').value.trim(), eliminato: false };
+      const niente = tipoDoc === 'nessuno', numero = niente ? '' : $('#spNum').value.trim();
+      const comune = { data, importo, descrizione: descr, categoria, tipoDoc, documento: numero || (!niente && (allegato || (tipoDoc && autoPrima)) ? numAuto(tipoDoc, data) : ''), allegato, nota: $('#spNota').value.trim(), eliminato: false };
       const firma = nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora };
       const aperta = !ant && socioPaga && !rimborso, uscita = nuovo && socioPaga && rimborso ? $('#spRimData').value : data;
       if (ant || aperta) salva('anticipi', { ...(ant || antDi || {}), ...comune, socio: ant ? ant.socio : socio, movimento: ant ? ant.movimento : '', ...(ant || antDi ? { modificatoDa: chi, modificatoIl: ora } : { inseritoDa: chi, inseritoIl: ora }) }, chi, `Anticipata da ${ant ? ant.socio : socio}: ${descr} ${euro(importo)}`);

@@ -83,8 +83,10 @@ export function tipoContributo(db, m) {
 }
 export const daContributi = (db, v) => !!tipoContributo(db, v);
 export const TIPI_DOC = [['scontrino', 'Scontrino'], ['fattura', 'Fattura'], ['ricevuta', 'Ricevuta'], ['altro', 'Altro']];
+export const SCELTE_DOC = [...TIPI_DOC, ['nessuno', 'Non ce l\'ho']];
 export const latoDi = (m, cat) => m.tipo === 'G' ? 'G' : cat[m.categoria]?.tipo || m.tipo;
-export const senzaDocumento = (m, cat) => m.tipo === 'U' && !m.documento && !m.allegato && !(cat && latoDi(m, cat) === 'E');
+export const privoDocumento = m => m.tipo === 'U' && !m.documento && !m.allegato;
+export const senzaDocumento = (m, cat) => privoDocumento(m) && m.tipoDoc !== 'nessuno' && !(cat && latoDi(m, cat) === 'E');
 export function anticipiAperti(db) {
   const vivi = new Set(db.movimenti.filter(m => !m.eliminato).map(m => m.id));
   return (db.anticipi || []).filter(a => !a.eliminato && !(a.movimento && vivi.has(a.movimento)));

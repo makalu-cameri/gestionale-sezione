@@ -77,18 +77,17 @@ export default {
       .map(c => `<option value="${esc(c.id)}">${c.tipo === 'E' ? '+ ' : '− '}${esc(c.nome)}</option>`).join('');
 
     el.innerHTML = `
-      <div class="filtri">
+      <div class="filtri mv-filtri">
         <input type="search" id="q" placeholder="Cerca descrizione, documento, nota…" aria-label="Cerca">
-        <select id="fTipo" aria-label="Tipo"><option value="">Tutti i tipi</option><option value="E">Entrate</option><option value="U">Uscite</option><option value="G">Giroconti</option></select>
-        <select id="fConto" aria-label="Conto"><option value="">Tutti i conti</option>${db.conti.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}</select>
-        <select id="fCat" aria-label="Categoria"><option value="">Tutte le categorie</option>${opzCat}</select>
-        <select id="fMese" aria-label="Mese"><option value="">Tutto l'anno</option>${MESI.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('')}</select>
+        <span class="mv-f"><select id="fTipo" aria-label="Tipo"><option value="">Tutti i tipi</option><option value="E">Entrate</option><option value="U">Uscite</option><option value="G">Giroconti</option></select><button type="button" class="mv-x" data-via="tipo" aria-label="Togli il filtro del tipo" title="Togli questo filtro">✕</button></span>
+        <span class="mv-f"><select id="fConto" aria-label="Conto"><option value="">Tutti i conti</option>${db.conti.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}</select><button type="button" class="mv-x" data-via="conto" aria-label="Togli il filtro del conto" title="Togli questo filtro">✕</button></span>
+        <span class="mv-f"><select id="fCat" aria-label="Categoria"><option value="">Tutte le categorie</option>${opzCat}</select><button type="button" class="mv-x" data-via="categoria" aria-label="Togli il filtro della categoria" title="Togli questo filtro">✕</button></span>
+        <span class="mv-f"><select id="fMese" aria-label="Mese"><option value="">Tutto l'anno</option>${MESI.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('')}</select><button type="button" class="mv-x" data-via="mese" aria-label="Togli il filtro del mese" title="Togli questo filtro">✕</button></span>
         <button type="button" class="chip" id="fDoc" aria-pressed="false">Senza documento</button>
         <button type="button" class="chip" id="fSenzaCat" aria-pressed="false" title="Senza categoria, o con una categoria senza voce di bilancio">Fuori dal bilancio</button>
         <button type="button" class="chip" id="fSenzaBanca" aria-pressed="false" title="Senza una riga della banca">Non associati</button>
         <span id="fVoce"></span>
         <span id="fOrigine"></span>
-        <button type="button" class="link" id="azzera">Azzera filtri</button>
       </div>
       <div id="totali"></div>
       <div class="tabella">
@@ -110,7 +109,7 @@ export default {
     $('#fSenzaCat').setAttribute('aria-pressed', String(f.senzaCat));
     $('#fSenzaBanca').setAttribute('aria-pressed', String(f.senzaBanca));
 
-    const aggiorna = () => { calcola(ctx); disegnaTotali(el, db); disegnaRighe(el, ctx, true); };
+    const aggiorna = () => { el.querySelectorAll('.mv-f').forEach(x => x.classList.toggle('on', !!x.firstElementChild.value)); calcola(ctx); disegnaTotali(el, db); disegnaRighe(el, ctx, true); };
     $('#q').oninput = e => { f.q = e.target.value; aggiorna(); };
     $('#fTipo').onchange = e => { f.tipo = e.target.value; aggiorna(); };
     $('#fConto').onchange = e => { f.conto = e.target.value; aggiorna(); };
@@ -119,13 +118,13 @@ export default {
     $('#fDoc').onclick = e => { f.senzaDoc = !f.senzaDoc; e.currentTarget.setAttribute('aria-pressed', String(f.senzaDoc)); aggiorna(); };
     $('#fSenzaCat').onclick = e => { f.senzaCat = !f.senzaCat; e.currentTarget.setAttribute('aria-pressed', String(f.senzaCat)); aggiorna(); };
     $('#fSenzaBanca').onclick = e => { f.senzaBanca = !f.senzaBanca; e.currentTarget.setAttribute('aria-pressed', String(f.senzaBanca)); aggiorna(); };
-    $('#azzera').onclick = () => { f = { ...VUOTO }; ctx.ridisegna(); };
+    el.querySelectorAll('[data-via]').forEach(b => b.onclick = () => { const s = b.previousElementSibling; f[b.dataset.via] = s.value = ''; aggiorna(); s.focus(); });
     if (f.voce) {
-      $('#fVoce').innerHTML = `<button type="button" class="chip voce" title="Togli questo filtro">Voce ${esc(f.voce)} ✕</button>`;
+      $('#fVoce').innerHTML = `<button type="button" class="chip voce" title="Togli questo filtro">Voce ${esc(f.voce)}</button>`;
       $('#fVoce').onclick = () => { f.voce = ''; ctx.ridisegna(); };
     }
     if (f.origine) {
-      $('#fOrigine').innerHTML = `<button type="button" class="chip voce" title="Togli questo filtro">Da ${esc(ORIGINI[f.origine] || f.origine)} ✕</button>`;
+      $('#fOrigine').innerHTML = `<button type="button" class="chip voce" title="Togli questo filtro">Da ${esc(ORIGINI[f.origine] || f.origine)}</button>`;
       $('#fOrigine').onclick = () => { f.origine = ''; ctx.ridisegna(); };
     }
     el.querySelectorAll('.colonne [data-ord]').forEach(b => {

@@ -873,3 +873,16 @@ button.pf-tot:hover{filter:brightness(1.08)}
 .pd-lato.pd-e{background:var(--in-soft);color:var(--in)}
 .pd-lato.pd-u{background:var(--out-soft);color:var(--out)}
 [data-fetta],.mm-m[tabindex]{cursor:pointer}
+.menu .menu-n{flex:none;font-style:normal;background:#bf5a16;color:#fff;border-radius:999px;min-width:21px;text-align:center;padding:1px 6px;font-size:12px;font-weight:700}
+.mv-f{position:relative;display:inline-flex;min-width:0;max-width:100%}
+.mv-f select{max-width:100%}
+.mv-x{display:none;position:absolute;right:0;top:0;bottom:0;width:34px;border:0;background:transparent;color:#fff;font-size:14px;opacity:.85}
+.mv-f.on select{appearance:none;-webkit-appearance:none;background:var(--tondo);border-color:var(--tondo);color:#fff;font-weight:600;padding-right:34px}
+.mv-f.on select option{background:#fff;color:var(--ink);font-weight:400}
+.mv-f.on .mv-x{display:block}
+.mv-filtri .chip[aria-pressed="true"],.mv-filtri .chip.voce{background:var(--tondo);border-color:var(--tondo);color:#fff;font-weight:600}
+.mv-filtri .chip[aria-pressed="true"]::after,.mv-filtri .chip.voce::after{content:"✕";margin-left:8px;opacity:.85}
+#spMod:has([data-doc="nessuno"][aria-pressed="true"]) .sp-docdati,.campo:has([data-doc="nessuno"][aria-pressed="true"],[data-edoc="nessuno"][aria-pressed="true"])+.sp-docdati{display:none}
+#spMod:has(.sp-file) [data-doc="nessuno"],.campo:has(+.sp-docdati .sp-file) :is([data-doc="nessuno"],[data-edoc="nessuno"]){display:none}
+@media (max-width:600px){.seg:has(>[data-doc],>[data-edoc]){display:flex;flex-wrap:wrap;gap:6px;border:0;border-radius:0;overflow:visible}
+.seg:has(>[data-doc],>[data-edoc]) button{border:1px solid var(--line-strong);border-radius:8px}}
