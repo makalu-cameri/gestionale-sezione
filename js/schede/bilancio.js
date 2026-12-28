@@ -1,4 +1,4 @@
-import { AREE, VOCI, rendiconto, saldi, valore, nomeVoce, euro, esc, contabili, mancantiAperti } from '../modello.js';
+import { AREE, VOCI, rendiconto, saldi, valore, nomeVoce, euro, esc, contabili, mancantiAperti, POS_TRANSITO } from '../modello.js';
 
 export default {
   id: 'bilancio',
@@ -46,6 +46,7 @@ export default {
 
     const sFine = saldi(db, `${anno}-12-31`), sFineP = saldi(db, `${prec}-12-31`);
     const somma = (s, tipo) => db.conti.filter(c => c.tipo === tipo).reduce((t, c) => t + (s[c.id] || 0), 0);
+    const transito = db.conti.some(c => c.id === POS_TRANSITO && c.tipo === 'cassa'), arrivo = s => transito ? Math.round((s[POS_TRANSITO] || 0) * 100) / 100 : 0, inCassa = s => somma(s, 'cassa') - arrivo(s);
     const senza = r.senzaVoce.length;
     const cbFine = somma(sFine, 'cassa') + somma(sFine, 'banca'), cbFineP = somma(sFineP, 'cassa') + somma(sFineP, 'banca');
     const esclusi = r.senzaVoce.reduce((t, m) => t + valore(m), 0);
@@ -94,8 +95,9 @@ export default {
           <tr><td>Investimenti/<wbr>disinvestimenti patrimoniali e finanziamenti</td><td class="v num muto">–</td><td class="v num muto">–</td></tr>
           <tr class="tot"><td>Avanzo/<wbr>disavanzo complessivo</td><td class="v num">${euro(avanzo)}</td><td class="v num">${euro(avanzoP)}</td></tr>
           <tr class="tot"><td>Cassa e banca al 31/12</td><td class="v num">${euro(cbFine)}</td><td class="v num">${euro(cbFineP)}</td></tr>
-          <tr><td style="padding-left:24px">Cassa</td><td class="v num">${euro(somma(sFine, 'cassa'))}</td><td class="v num">${euro(somma(sFineP, 'cassa'))}</td></tr>
+          <tr><td style="padding-left:24px">Cassa</td><td class="v num">${euro(inCassa(sFine))}</td><td class="v num">${euro(inCassa(sFineP))}</td></tr>
           <tr><td style="padding-left:24px">Depositi bancari e postali</td><td class="v num">${euro(somma(sFine, 'banca'))}</td><td class="v num">${euro(somma(sFineP, 'banca'))}</td></tr>
+          ${arrivo(sFine) || arrivo(sFineP) ? `<tr><td style="padding-left:24px">In arrivo in banca</td><td class="v num">${euro(arrivo(sFine))}</td><td class="v num">${euro(arrivo(sFineP))}</td></tr>` : ''}
           <tr><td>Costi e proventi figurativi</td><td class="v num muto">–</td><td class="v num muto">–</td></tr>
         </table>
         <p class="muto no-stampa" style="padding:10px 16px 12px;font-size:13px">Imposte, investimenti, disinvestimenti, finanziamenti e costi/proventi figurativi non sono ancora gestiti: per ora valgono zero,
