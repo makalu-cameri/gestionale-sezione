@@ -134,7 +134,7 @@ function vociAnno(delAnno, cat, lato) {
 function torta(db, titolo, { righe, tot }) {
   const { gruppi, di } = gruppiPanoramica(db), somma = new Map();
   for (const r of righe) { const k = di[r.id] || ''; somma.set(k, tondi((somma.get(k) || 0) + r.tot)); }
-  const parti = [...gruppi.map(g => ({ nome: g.nome, colore: COLORI_GRUPPI[g.colore], tot: somma.get(g.id) || 0 })), { nome: 'Senza gruppo', colore: 'var(--line-strong)', tot: somma.get('') || 0 }].filter(p => p.tot);
+  const parti = [...gruppi.map(g => ({ id: g.id, nome: g.nome, colore: COLORI_GRUPPI[g.colore], tot: somma.get(g.id) || 0 })), { id: '', nome: 'Senza gruppo', colore: 'var(--line-strong)', tot: somma.get('') || 0 }].filter(p => p.tot);
   const pieno = parti.reduce((t, p) => t + Math.max(0, p.tot), 0), quota = p => pieno ? Math.max(0, p.tot) / pieno * 100 : 0;
   const scritta = p => { const q = quota(p); return q > 0 && q < 1 ? '<1%' : `${Math.round(q)}%`; };
   const R = 88, punto = a => `${(110 + R * Math.sin(a)).toFixed(2)} ${(110 - R * Math.cos(a)).toFixed(2)}`, tinte = parti.map((p, i) => `<linearGradient id="to${titolo}${i}" x1="0" y1="0" x2="1" y2="1"><stop style="stop-color:color-mix(in srgb,${p.colore} 84%,#fff)"/><stop offset="1" style="stop-color:${p.colore}"/></linearGradient>`).join('');
@@ -143,31 +143,36 @@ function torta(db, titolo, { righe, tot }) {
     if (p.tot <= 0) return '';
     const d = quota(p) / 100 * 2 * Math.PI, vuoto = Math.min(.2, d * .72), a = da + vuoto / 2, z = Math.min(da + d - vuoto / 2, a + 6.27), l = (R * (z - a)).toFixed(1);
     da += d;
-    return `<path data-fetta="${i}" pathLength="${l}" d="M${punto(a)}A${R} ${R} 0 ${z - a > Math.PI ? 1 : 0} 1 ${punto(z)}" stroke="url(#to${titolo}${i})" style="--l:${l};--c:${p.colore};stroke-dasharray:${l} 9999;animation-delay:${(i * .12).toFixed(2)}s"><title>${esc(p.nome)}: ${euro(p.tot)} (${scritta(p)})</title></path>`;
+    return `<path data-fetta="${esc(p.id)}" pathLength="${l}" d="M${punto(a)}A${R} ${R} 0 ${z - a > Math.PI ? 1 : 0} 1 ${punto(z)}" stroke="url(#to${titolo}${i})" style="--l:${l};--c:${p.colore};stroke-dasharray:${l} 9999;animation-delay:${(i * .12).toFixed(2)}s"><title>${esc(p.nome)}: ${euro(p.tot)} (${scritta(p)})</title></path>`;
   }).join('');
   return `<div class="carta to-carta">
     <h2>${titolo} per gruppo</h2>
     <div class="to">
       <div class="to-g"><svg viewBox="0 0 220 220" aria-hidden="true"><defs>${tinte}</defs><circle cx="110" cy="110" r="${R}"/>${fette}</svg><span class="to-c"><small>${titolo}</small><b class="num ${titolo === 'Entrate' ? 'e' : 'u'}">${euro(tot)}</b></span></div>
-      <ul class="to-l">${parti.map((p, i) => `<li data-fetta="${i}"><i style="background:${p.colore}"></i><span>${esc(p.nome)}</span><b class="num">${euro(p.tot)}</b><small class="num">${scritta(p)}</small></li>`).join('') || '<li class="muto">Ancora niente quest\'anno.</li>'}</ul>
+      <ul class="to-l">${parti.map(p => `<li data-fetta="${esc(p.id)}" style="--c:${p.colore}"><i style="background:${p.colore}"></i><span>${esc(p.nome)}</span><b class="num">${euro(p.tot)}</b><small class="num">${scritta(p)}</small></li>`).join('') || '<li class="muto">Ancora niente quest\'anno.</li>'}</ul>
     </div>
   </div>`;
 }
 
 function accendiTorte(el) {
-  el.querySelectorAll('.to-carta').forEach(carta => {
-    const anello = carta.querySelector('.to-g'), nome = carta.querySelector('.to-c small'), cifra = carta.querySelector('.to-c b'), prima = [nome.textContent, cifra.textContent, cifra.className];
-    const spegni = () => { anello.classList.remove('to-su'); carta.querySelectorAll('.to-qui').forEach(x => x.classList.remove('to-qui')); [nome.textContent, cifra.textContent, cifra.className] = prima; };
-    carta.querySelectorAll('[data-fetta]').forEach(x => {
-      const accendi = () => {
-        const riga = carta.querySelector(`li[data-fetta="${x.dataset.fetta}"]`);
-        spegni(); anello.classList.add('to-su');
-        carta.querySelectorAll(`[data-fetta="${x.dataset.fetta}"]`).forEach(y => y.classList.add('to-qui'));
-        nome.textContent = riga.querySelector('span').textContent; cifra.textContent = riga.querySelector('b').textContent; cifra.className = 'num';
-      };
-      x.onmouseenter = accendi; x.onclick = accendi; x.onmouseleave = spegni;
-    });
+  const carte = [...el.querySelectorAll('.to-carta')].map(carta => {
+    const nome = carta.querySelector('.to-c small'), cifra = carta.querySelector('.to-c b');
+    return { carta, nome, cifra, prima: [nome.textContent, cifra.textContent], pezzi: [...carta.querySelectorAll('[data-fetta]')] };
   });
+  const spegni = () => carte.forEach(x => {
+    x.carta.classList.remove('to-su'); x.pezzi.forEach(y => y.classList.remove('to-qui'));
+    [x.nome.textContent, x.cifra.textContent] = x.prima;
+  });
+  const accendi = id => {
+    spegni();
+    carte.forEach(x => {
+      const miei = x.pezzi.filter(y => y.dataset.fetta === id), riga = miei.find(y => y.tagName === 'LI');
+      if (!riga) return;
+      x.carta.classList.add('to-su'); miei.forEach(y => y.classList.add('to-qui'));
+      x.nome.textContent = riga.querySelector('span').textContent; x.cifra.textContent = riga.querySelector('b').textContent;
+    });
+  };
+  carte.forEach(x => x.pezzi.forEach(y => { y.onmouseenter = y.onclick = () => accendi(y.dataset.fetta); y.onmouseleave = spegni; }));
 }
 
 function daDove(ctx, delAnno, cat, quale) {

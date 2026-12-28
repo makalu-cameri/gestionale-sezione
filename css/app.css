@@ -811,8 +811,9 @@ button.ca-blocco[aria-expanded=true]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c
 .to-g svg{display:block;width:100%;overflow:visible}
 .to-g circle{fill:none;stroke:#edf2f9;stroke-width:14}
 .to-g path{fill:none;stroke-width:14;stroke-linecap:round;filter:drop-shadow(0 3px 6px color-mix(in srgb,var(--c) 50%,transparent));transition:stroke-width .2s,opacity .2s;animation:to-giro .9s cubic-bezier(.3,.7,.2,1) backwards}
-.to-su path{opacity:.22}
-.to-su path.to-qui{opacity:1;stroke-width:19}
+.to-su path{opacity:.14}
+.to-su path.to-qui{opacity:1;stroke-width:25;filter:drop-shadow(0 4px 11px color-mix(in srgb,var(--c) 75%,transparent))}
+.to-su .to-c small{color:var(--ink);font-weight:700;font-size:13px}
 @keyframes to-giro{from{stroke-dashoffset:var(--l)}to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.to-g path{animation:none}}
 .to-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center;padding:0 30px}
@@ -831,5 +832,7 @@ button.ca-blocco[aria-expanded=true]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c
 .gp-r+.gp-r{border-top:1px solid var(--line)}
 .gp-r select{padding:6px 8px;font-size:13.5px}
 .gp-spenta>span{opacity:.55}
-.to-l li[data-fetta]{transition:background .15s}
-.to-l li.to-qui{background:var(--bg)}
+.to-l li[data-fetta]{margin:0 -8px;padding-left:8px;padding-right:8px;transition:background .2s,opacity .2s}
+.to-su .to-l li{opacity:.35}
+.to-su .to-l li.to-qui{opacity:1;background:color-mix(in srgb,var(--c) 17%,#fff);box-shadow:inset 4px 0 0 var(--c);-webkit-text-stroke:.35px currentColor}
+.to-su .to-l li.to-qui small{color:var(--ink)}
