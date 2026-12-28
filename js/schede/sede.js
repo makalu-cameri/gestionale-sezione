@@ -221,6 +221,8 @@ function disegna(el, ctx) {
     return `<button type="button" class="sede-gruppo" data-gruppo="${g.id}" aria-expanded="${g === aperto}" aria-label="${esc(g.nome)}${n ? `, ${n} ${n === 1 ? 'scelta' : 'scelte'}` : ''}">${esc(g.nome)} ${g === aperto ? '▴' : '▾'}${n ? ` <b>${n}</b>` : ''}</button>`;
   };
 
+  const listaPrima = el.querySelector('.sede-elenco');
+  const scorsa = listaPrima && listaPrima.dataset.giorno === giorno && listaPrima.children.length >= visite.length ? listaPrima.scrollTop : 0;
   el.innerHTML = `<div class="griglia" style="gap:16px">
     <div class="sede-giorno">
       <div class="sede-data">
@@ -269,14 +271,14 @@ function disegna(el, ctx) {
           <button class="b b-pri" id="registra">${testoBottone(totBozza)}</button>
         </div>
       </form>
-      <div class="carta">
+      <div class="sede-lato"><div class="carta">
         <h2>Registrati ${giorno === oggi() ? 'stasera' : `il ${dataIt(giorno)}`}</h2>
-        ${visite.length ? `<ul class="sede-elenco">${visite.slice().reverse().map(v => `<li data-visita="${esc(v.visita)}"${v.visita === bozza.visita ? ' class="in-modifica"' : v.visita === trovata ? ' style="background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn);margin:0 -10px;padding:10px;border-radius:8px"' : ''}>
+        ${visite.length ? `<ul class="sede-elenco" data-giorno="${giorno}">${visite.slice().reverse().map(v => `<li data-visita="${esc(v.visita)}"${v.visita === bozza.visita ? ' class="in-modifica"' : v.visita === trovata ? ' style="background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn);margin:0 -10px;padding:10px;border-radius:8px"' : ''}>
             <div class="sede-chi"><b>${esc(v.nome)}</b><span class="muto">${v.righe.map(r => esc(r.descrizione)).join(' · ')}${v.nota ? ` · <i>${esc(v.nota)}</i>` : ''}</span></div>
             <div class="sede-quanto"><b class="num">${euro(v.tot)}</b>${v.metodo ? `<span class="pillola">${esc(v.metodo)}</span>` : v.tot > 0.004 ? '<span class="pillola warn">metodo non indicato</span>' : '<span class="pillola">gratis</span>'}${pillConsegna(v)}</div>
             <div class="sede-azioni"><button type="button" class="link" data-modifica="${esc(v.visita)}">Modifica</button><button type="button" class="link rosso" data-elimina="${esc(v.visita)}">Elimina</button></div>
           </li>`).join('')}</ul>` : `<div class="vuoto">Nessuna registrazione${giorno === oggi() ? ' stasera' : ''}.</div>`}
-      </div>
+      </div></div>
     </div>
     <div class="griglia g2">
       <div class="carta"><h2>Nei movimenti</h2>
@@ -295,6 +297,7 @@ function disegna(el, ctx) {
   </div>`;
 
   const $ = s => el.querySelector(s);
+  if (scorsa) $('.sede-elenco').scrollTop = scorsa;
   const ridisegna = () => disegna(el, ctx);
   const leggiModulo = () => {
     bozza.nome = $('#sNome').value; bozza.cognome = $('#sCognome').value; bozza.nota = $('#sNota').value;
@@ -347,6 +350,8 @@ function disegna(el, ctx) {
     const li = [...el.querySelectorAll('[data-visita]')].find(x => x.dataset.visita === v.visita);
     trovata = '';
     if (!li) return;
+    const lista = li.parentElement;
+    lista.scrollTop += li.getBoundingClientRect().top - lista.getBoundingClientRect().top - (lista.clientHeight - li.offsetHeight) / 2;
     const r = el.getBoundingClientRect(), c = li.closest('.carta').getBoundingClientRect(), l = li.getBoundingClientRect();
     if (c.top >= r.top && l.bottom <= r.bottom) return;
     const cima = l.bottom - c.top + 24 <= el.clientHeight ? c.top : l.top;
