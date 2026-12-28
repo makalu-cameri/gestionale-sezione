@@ -1,6 +1,6 @@
 import { saldiVeri } from './banca.js';
 import { salva } from '../dati.js';
-import { saldi, attivi, contabili, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento, f24Aperti, rendicontiAperti } from '../modello.js';
+import { saldi, attivi, contabili, euro, esc, dataIt, MESI, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento, f24Aperti, rendicontiAperti, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -31,8 +31,6 @@ export default {
     const senzaDoc = delAnno.filter(m => senzaDocumento(m, cat)).length;
     const aperti = anticipiAperti(db), daRimb = aperti.reduce((t, a) => t + Number(a.importo || 0), 0);
     const fuori = rendiconto(db, anno).senzaVoce.length;
-    const ultimi = [...delAnno].sort((a, b) => b.data.localeCompare(a.data) || String(b.inseritoIl || '').localeCompare(String(a.inseritoIl || '')) || String(b.id).localeCompare(String(a.id))).slice(0, 8);
-    const nomeConto = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
 
     el.innerHTML = `
     <div class="griglia" style="gap:16px">
@@ -43,6 +41,11 @@ export default {
         dx: ["Com'è andato l'anno", [['Entrate', euro(ent), 'data-conto-di="E"', 'pf-e'], ['Uscite', euro(usc), 'data-conto-di="U"', 'pf-u'], [ent - usc >= 0 ? 'Avanzo' : 'Disavanzo', euro(ent - usc), 'data-conto-di="A"', 'pf-a']]],
         sotto: [diversi.length ? `Senza le righe da sistemare in Banca: ${diversi.map(c => `${esc(breve(c))} ${euro(scritti[c.id] || 0)}`).join(' · ')}` : '', futuri ? `${futuri === 1 ? 'Escluso 1 movimento' : `Esclusi ${futuri} movimenti`} con data futura` : '']
       })}
+
+      <div class="griglia g2">
+        ${torta(db, 'Entrate', vociAnno(delAnno, cat, 'E'))}
+        ${torta(db, 'Uscite', vociAnno(delAnno, cat, 'U'))}
+      </div>
 
       <div class="griglia g2">
         <div class="carta">
@@ -64,13 +67,9 @@ export default {
           </ul>
         </div>
       </div>
-
-        <div class="carta">
-          <h2>Ultimi movimenti</h2>
-          <ul class="elenco">${ultimi.map(m => `<li><span><span class="muto num">${dataIt(m.data)}</span> · ${esc(titoloMovimento(m))}<br><small class="muto">${esc(nomeConto[m.conto] || '')}</small></span><b class="num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m))}</b></li>`).join('') || '<li class="muto">Nessun movimento</li>'}</ul>
-        </div>
     </div>`;
 
+    accendiTorte(el);
     el.onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -124,12 +123,51 @@ function vociAnno(delAnno, cat, lato) {
   for (const m of delAnno) {
     const c = cat[m.categoria];
     if (m.tipo === 'G' || !c || !c.voce || (c.tipo || m.tipo) !== lato) continue;
-    if (!voci.has(c.id)) voci.set(c.id, { nome: c.nome, tot: 0, mov: [] });
+    if (!voci.has(c.id)) voci.set(c.id, { id: c.id, nome: c.nome, tot: 0, mov: [] });
     const x = voci.get(c.id), v = c.tipo && c.tipo !== m.tipo ? -m.importo : m.importo;
     x.tot = tondi(x.tot + v); x.mov.push({ m, v });
   }
   const righe = [...voci.values()].sort((a, b) => b.tot - a.tot);
   return { righe, tot: tondi(righe.reduce((t, x) => t + x.tot, 0)) };
+}
+
+function torta(db, titolo, { righe, tot }) {
+  const { gruppi, di } = gruppiPanoramica(db), somma = new Map();
+  for (const r of righe) { const k = di[r.id] || ''; somma.set(k, tondi((somma.get(k) || 0) + r.tot)); }
+  const parti = [...gruppi.map(g => ({ nome: g.nome, colore: COLORI_GRUPPI[g.colore], tot: somma.get(g.id) || 0 })), { nome: 'Senza gruppo', colore: 'var(--line-strong)', tot: somma.get('') || 0 }].filter(p => p.tot);
+  const pieno = parti.reduce((t, p) => t + Math.max(0, p.tot), 0), quota = p => pieno ? Math.max(0, p.tot) / pieno * 100 : 0;
+  const scritta = p => { const q = quota(p); return q > 0 && q < 1 ? '<1%' : `${Math.round(q)}%`; };
+  const R = 88, punto = a => `${(110 + R * Math.sin(a)).toFixed(2)} ${(110 - R * Math.cos(a)).toFixed(2)}`, tinte = parti.map((p, i) => `<linearGradient id="to${titolo}${i}" x1="0" y1="0" x2="1" y2="1"><stop style="stop-color:color-mix(in srgb,${p.colore} 84%,#fff)"/><stop offset="1" style="stop-color:${p.colore}"/></linearGradient>`).join('');
+  let da = 0;
+  const fette = parti.map((p, i) => {
+    if (p.tot <= 0) return '';
+    const d = quota(p) / 100 * 2 * Math.PI, vuoto = Math.min(.2, d * .72), a = da + vuoto / 2, z = Math.min(da + d - vuoto / 2, a + 6.27), l = (R * (z - a)).toFixed(1);
+    da += d;
+    return `<path data-fetta="${i}" pathLength="${l}" d="M${punto(a)}A${R} ${R} 0 ${z - a > Math.PI ? 1 : 0} 1 ${punto(z)}" stroke="url(#to${titolo}${i})" style="--l:${l};--c:${p.colore};stroke-dasharray:${l} 9999;animation-delay:${(i * .12).toFixed(2)}s"><title>${esc(p.nome)}: ${euro(p.tot)} (${scritta(p)})</title></path>`;
+  }).join('');
+  return `<div class="carta to-carta">
+    <h2>${titolo} per gruppo</h2>
+    <div class="to">
+      <div class="to-g"><svg viewBox="0 0 220 220" aria-hidden="true"><defs>${tinte}</defs><circle cx="110" cy="110" r="${R}"/>${fette}</svg><span class="to-c"><small>${titolo}</small><b class="num ${titolo === 'Entrate' ? 'e' : 'u'}">${euro(tot)}</b></span></div>
+      <ul class="to-l">${parti.map((p, i) => `<li data-fetta="${i}"><i style="background:${p.colore}"></i><span>${esc(p.nome)}</span><b class="num">${euro(p.tot)}</b><small class="num">${scritta(p)}</small></li>`).join('') || '<li class="muto">Ancora niente quest\'anno.</li>'}</ul>
+    </div>
+  </div>`;
+}
+
+function accendiTorte(el) {
+  el.querySelectorAll('.to-carta').forEach(carta => {
+    const anello = carta.querySelector('.to-g'), nome = carta.querySelector('.to-c small'), cifra = carta.querySelector('.to-c b'), prima = [nome.textContent, cifra.textContent, cifra.className];
+    const spegni = () => { anello.classList.remove('to-su'); carta.querySelectorAll('.to-qui').forEach(x => x.classList.remove('to-qui')); [nome.textContent, cifra.textContent, cifra.className] = prima; };
+    carta.querySelectorAll('[data-fetta]').forEach(x => {
+      const accendi = () => {
+        const riga = carta.querySelector(`li[data-fetta="${x.dataset.fetta}"]`);
+        spegni(); anello.classList.add('to-su');
+        carta.querySelectorAll(`[data-fetta="${x.dataset.fetta}"]`).forEach(y => y.classList.add('to-qui'));
+        nome.textContent = riga.querySelector('span').textContent; cifra.textContent = riga.querySelector('b').textContent; cifra.className = 'num';
+      };
+      x.onmouseenter = accendi; x.onclick = accendi; x.onmouseleave = spegni;
+    });
+  });
 }
 
 function daDove(ctx, delAnno, cat, quale) {

@@ -570,3 +570,20 @@ export const rendicontiAperti = db => attivi(db).filter(m => m.tipo === 'E').map
   const t = tipoContributo(db, m), c = t && (db.contributi || []).find(x => x.movimento === m.id && !x.eliminato) || null;
   return t && t.id !== 'altro' ? { m, t, c, entro: (c && c.scadenza) || (t.id === 'cinque' ? traUnAnno(m.data) : '') } : null;
 }).filter(x => x && x.entro && !(x.c && x.c.rendicontatoIl)).sort((a, b) => a.entro.localeCompare(b.entro));
+
+export const COLORI_GRUPPI = ['#3f73b8', '#e39a4a', '#7a5fc0', '#14a096', '#a45f3c', '#e58ab0'];
+const GRUPPI_BASE = {
+  gruppi: [['soci', 'Soci'], ['palestra', 'Palestra'], ['contributi', 'Contributi e donazioni'], ['attivita', 'Gite e attività'], ['sede', 'Sede e banca']].map(([id, nome], colore) => ({ id, nome, colore })),
+  di: { quote: 'soci', assic_tess: 'soci', bollini: 'soci', tessere_gadget: 'soci',
+    pal_soci: 'palestra', pal_terzi: 'palestra', mat_pal: 'palestra', assist_parete: 'palestra', cert_parete: 'palestra', pasti_istr: 'palestra',
+    contr_cai: 'contributi', cinque: 'contributi', comune: 'contributi', liberali: 'contributi',
+    gite: 'attivita', spese_gite: 'attivita', promozionale: 'attivita', eventi: 'attivita', mat_sezione: 'attivita', erogazioni: 'attivita',
+    interessi: 'sede', affitto: 'sede', utenze: 'sede', assic: 'sede', cancelleria: 'sede', banca_spese: 'sede', servizi_web: 'sede', commercialista: 'sede', imposte: 'sede' }
+};
+export function gruppiPanoramica(db) {
+  let g = null;
+  try { g = JSON.parse(db.impostazioni.gruppi || ''); } catch (e) { g = null; }
+  const gruppi = g && Array.isArray(g.gruppi) && g.gruppi.length ? g.gruppi : GRUPPI_BASE.gruppi, vivi = new Set(gruppi.map(x => x.id)), di = {};
+  for (const [k, v] of Object.entries({ ...GRUPPI_BASE.di, ...(g && g.di) })) if (vivi.has(v)) di[k] = v;
+  return { gruppi: gruppi.map(x => ({ ...x })), di };
+}

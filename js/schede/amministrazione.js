@@ -1,10 +1,11 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, cestinaDocumento, attendiSalvataggi, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, daContributi, valoriListino, listiniSedeAnni, listinoNegliAltriAnni, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis } from '../modello.js';
+import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, daContributi, valoriListino, listiniSedeAnni, listinoNegliAltriAnni, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
 
 const SEZIONI = [
   ['guida', 'Guida all\'uso'],
   ['categorie', 'Categorie e voci di bilancio'],
+  ['gruppi', 'Gruppi della Panoramica'],
   ['conti', 'Conti e casse'],
   ['listino', 'Quote e listino'],
   ['regole', 'Regole banca'],
@@ -30,7 +31,7 @@ export default {
       sezione = b.dataset.s; ctx.ridisegna();
     };
     const corpo = el.querySelector('#corpo');
-    ({ guida, categorie, conti, listino, regole, esercizio, registro, dati })[sezione](corpo, ctx);
+    ({ guida, categorie, gruppi, conti, listino, regole, esercizio, registro, dati })[sezione](corpo, ctx);
   }
 };
 
@@ -198,6 +199,46 @@ function categorie(el, ctx) {
       if (!chiediConferma(e.target)) return;
       rimuovi('categorie', id, chi(ctx), c.nome).catch(errore(ctx));
       ctx.ridisegna();
+    }
+  };
+}
+
+function gruppi(el, ctx) {
+  const { db } = ctx, G = gruppiPanoramica(db), quanti = {};
+  db.categorie.forEach(c => { if (G.di[c.id]) quanti[G.di[c.id]] = (quanti[G.di[c.id]] || 0) + 1; });
+  const colore = id => { const g = G.gruppi.find(x => x.id === id); return g ? COLORI_GRUPPI[g.colore] : 'var(--line-strong)'; };
+  const lista = (tipo, titolo) => `<div class="carta"><h2>${titolo}</h2><div class="gp-l">${db.categorie.filter(c => c.tipo === tipo).sort((a, b) => a.nome.localeCompare(b.nome)).map(c => `
+    <label class="gp-r${c.attiva === false ? ' gp-spenta' : ''}"><span>${esc(c.nome)}</span><i style="background:${colore(G.di[c.id])}"></i>
+      <select data-cat="${esc(c.id)}">${G.di[c.id] ? '' : '<option value="" selected>Da scegliere</option>'}${G.gruppi.map(g => `<option value="${esc(g.id)}"${G.di[c.id] === g.id ? ' selected' : ''}>${esc(g.nome)}</option>`).join('')}</select></label>`).join('')}</div></div>`;
+  el.innerHTML = `
+    <div class="carta" style="margin-bottom:14px"><h2>I gruppi</h2>
+      <div class="gp-g">${G.gruppi.map(g => `<div class="gp-n"><i style="background:${COLORI_GRUPPI[g.colore]}"></i><input type="text" data-nome="${esc(g.id)}" value="${esc(g.nome)}" maxlength="30" aria-label="Nome del gruppo"><button type="button" class="link" data-via="${esc(g.id)}">Elimina</button></div>`).join('')}</div>
+      ${G.gruppi.length < COLORI_GRUPPI.length ? '<div class="riga-bottoni" style="justify-content:flex-start;margin-top:12px"><button type="button" class="b" data-piu>+ Gruppo</button></div>' : ''}
+      ${BLOCCO}
+    </div>
+    <div class="griglia g2">${lista('E', 'Entrate')}${lista('U', 'Uscite')}</div>`;
+  const tieni = (testo, ridisegna = true) => { salvaImpostazioni({ gruppi: JSON.stringify(G) }, chi(ctx)).catch(errore(ctx)); if (testo) ctx.avviso(testo); if (ridisegna) ctx.ridisegna(); };
+  el.onchange = e => {
+    const { cat, nome } = e.target.dataset;
+    if (cat) { if (!e.target.value) return; G.di[cat] = e.target.value; tieni('Salvato.'); }
+    if (nome) {
+      const g = G.gruppi.find(x => x.id === nome), n = e.target.value.trim();
+      if (!n || G.gruppi.some(x => x !== g && x.nome.toLowerCase() === n.toLowerCase())) { e.target.value = g.nome; if (n) ctx.avviso('Questo nome c\'è già.'); return; }
+      g.nome = n; tieni('Salvato.');
+    }
+  };
+  el.onclick = e => {
+    if (e.target.hasAttribute('data-piu')) {
+      const usati = new Set(G.gruppi.map(g => g.colore)), nomi = new Set(G.gruppi.map(g => g.nome));
+      let n = 'Nuovo gruppo', i = 2; while (nomi.has(n)) n = `Nuovo gruppo ${i++}`;
+      G.gruppi.push({ id: nuovoId('g'), nome: n, colore: COLORI_GRUPPI.findIndex((c, k) => !usati.has(k)) }); tieni('');
+    }
+    const via = e.target.dataset.via;
+    if (via) {
+      const g = G.gruppi.find(x => x.id === via);
+      if (quanti[via]) { blocco(el, `«${g.nome}» ha ancora ${quanti[via] === 1 ? '1 categoria' : `${quanti[via]} categorie`}: prima spostale in un altro gruppo.`); return; }
+      if (G.gruppi.length === 1 || !chiediConferma(e.target)) return;
+      G.gruppi = G.gruppi.filter(x => x !== g); tieni('');
     }
   };
 }
