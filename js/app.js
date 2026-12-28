@@ -155,16 +155,40 @@ function disegnaAnni() {
 }
 $('#anno').onchange = e => { ctx.anno = Number(e.target.value); sessionStorage.setItem('anno', ctx.anno); sessionStorage.setItem('annoSceltoNel', new Date().getFullYear()); ctx.ridisegna(); };
 
+let rimandata = -1;
+async function ricollega() {
+  await accedi(false);
+  riprova();
+  disegnaStato({ inCorso: salvataggiInSospeso(), ultimoErrore: '' });
+}
+function finestraScaduta(scaduta, inCorso) {
+  const f = $('#scaduta');
+  if (!scaduta) { rimandata = -1; if (f.open) f.close(); return; }
+  if (!ctx.utente.nome || (!f.open && inCorso <= rimandata)) return;
+  f.querySelector('p').textContent = inCorso ? 'Hai modifiche da salvare: si salvano da sole appena ti ricolleghi.' : 'È passata un\'ora. Quello che stavi scrivendo resta qui.';
+  if (f.open) return;
+  f.querySelector('.sc-errore').textContent = '';
+  f.showModal();
+}
+$('#scaduta').addEventListener('close', () => { if (!sessioneValida()) rimandata = salvataggiInSospeso(); });
+$('#scaduta').addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'scDopo') { $('#scaduta').close(); return; }
+  const err = $('#scaduta .sc-errore');
+  err.textContent = ''; b.disabled = true;
+  try { await ricollega(); } catch (x) { err.textContent = x.message; }
+  b.disabled = false;
+});
+
 function disegnaStato({ inCorso, ultimoErrore, pausa }) {
   const s = $('#stato');
   const scaduta = ultimoErrore === 'SCADUTA' || (ctx.modalita === 'google' && ctx.utente.nome && !sessioneValida());
+  finestraScaduta(scaduta, inCorso);
   s.className = 'stato' + (inCorso && !ultimoErrore ? ' salvo' : ultimoErrore || scaduta ? ' errore' : '');
   if (scaduta) {
     s.innerHTML = `Sessione Google scaduta${inCorso ? ` (${inCorso} da salvare)` : ''} · <button type="button" class="link" id="ricollega">Ricollegati</button>`;
-    $('#ricollega').onclick = async () => {
-      try { await accedi(false); riprova(); disegnaStato({ inCorso: salvataggiInSospeso(), ultimoErrore: '' }); }
-      catch (e) { avviso(e.message); }
-    };
+    $('#ricollega').onclick = () => ricollega().catch(e => avviso(e.message));
   } else if (ultimoErrore) {
     s.innerHTML = `Salvataggio non riuscito (${inCorso} in attesa): ${esc(ultimoErrore)} · <button type="button" class="link" id="riprova">Riprova</button>`;
     $('#riprova').onclick = riprova;
@@ -173,7 +197,9 @@ function disegnaStato({ inCorso, ultimoErrore, pausa }) {
   }
 }
 suStato(disegnaStato);
-setInterval(() => { if (ctx.modalita === 'google' && !salvataggiInSospeso()) disegnaStato({ inCorso: 0, ultimoErrore: '' }); }, 60000);
+const guardaSessione = () => { if (ctx.modalita === 'google' && !salvataggiInSospeso()) disegnaStato({ inCorso: 0, ultimoErrore: '' }); };
+setInterval(guardaSessione, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) guardaSessione(); });
 window.addEventListener('beforeunload', e => {
   if (salvataggiInSospeso()) { e.preventDefault(); e.returnValue = ''; }
 });

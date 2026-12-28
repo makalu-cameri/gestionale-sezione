@@ -94,6 +94,13 @@
 </div>
 
 <dialog id="finestra"></dialog>
+<dialog id="scaduta" aria-labelledby="scT">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+  <h2 id="scT">Sei scollegato da Google</h2>
+  <p class="muto"></p>
+  <p class="sc-errore" role="alert"></p>
+  <div><button type="button" class="b" id="scDopo">Più tardi</button><button type="button" class="b b-pri" id="scSi" autofocus>Ricollegati</button></div>
+</dialog>
 <div class="avviso" id="avviso" role="status" aria-live="polite"></div>
 
 <script type="module" src="js/app.js"></script>
