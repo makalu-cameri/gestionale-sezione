@@ -1,5 +1,6 @@
 import { salva, elimina, salvaImpostazioni, caricaDocumento, linkDocumento } from '../dati.js';
 import { origine } from '../origine.js';
+import { aggiornaDifferenze } from './cassa.js';
 import { apriStampa } from '../visore.js';
 import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto, tondo } from '../modello.js';
 
@@ -246,6 +247,7 @@ function apri(ctx, m, pre, qui) {
       if (del.dataset.conferma !== '1') { del.dataset.conferma = '1'; del.textContent = 'Conferma eliminazione'; return; }
       elimina('movimenti', m.id, ctx.utente.nome, `${m.descrizione} ${euro(m.importo)}`);
       if (c0) elimina('contributi', c0.id, ctx.utente.nome, `Contributo ${c0.da}`);
+      aggiornaDifferenze(ctx, m);
       ctx.chiudiFinestra(); ctx.avviso('Eliminato (resta nel registro modifiche).'); ctx.ridisegna();
     };
 
@@ -272,6 +274,7 @@ function apri(ctx, m, pre, qui) {
         progetto: $('#ctProg').value.trim(), scadenza: don ? '' : $('#ctScad').value, rendicontatoIl: don ? '' : $('#ctFatto').value,
         spese: don ? '' : [...collegate].join(','), eliminato: false, ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, da ? `Contributo da ${da}` : cosa);
       if (qui) { qui.dopo(); return; }
+      aggiornaDifferenze(ctx, m, mov);
       ctx.chiudiFinestra();
       ctx.avviso(nuovo ? (don && (db.conti.find(x => x.id === contoSel) || {}).tipo !== 'cassa' ? 'Registrato: se serve la ricevuta, riaprilo.' : 'Registrato.') : 'Modifica salvata.');
       ctx.disegnaAnni?.();

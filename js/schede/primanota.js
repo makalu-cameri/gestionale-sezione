@@ -2,6 +2,7 @@ import { salva, elimina } from '../dati.js';
 import { contabili, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore, tipoContributo, latoDi, fila } from '../modello.js';
 import { origine } from '../origine.js';
 import { daAssociare } from './banca.js';
+import { aggiornaDifferenze } from './cassa.js';
 
 const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, senzaBanca: false, voce: '', origine: '' };
 let f = { ...VUOTO };
@@ -351,6 +352,7 @@ function modifica(ctx, m, o) {
         return;
       }
       elimina('movimenti', m.id, ctx.utente.nome, `${m.descrizione} ${euro(m.importo)}`).catch(e => ctx.avviso('Errore: ' + e.message));
+      aggiornaDifferenze(ctx, m);
       ctx.chiudiFinestra(); ctx.avviso('Movimento eliminato (resta nel registro modifiche).'); ctx.ridisegna();
     };
 
@@ -373,6 +375,7 @@ function modifica(ctx, m, o) {
         modificatoDa: ctx.utente.nome, modificatoIl: new Date().toISOString()
       };
       salva('movimenti', rec, ctx.utente.nome, `${descr} ${euro(importo)}`).catch(er => ctx.avviso('Salvataggio non riuscito: ' + er.message));
+      aggiornaDifferenze(ctx, mov, rec);
       ctx.chiudiFinestra();
       ctx.avviso(data.startsWith(String(ctx.anno)) ? 'Modifica salvata.' : `Salvato nell'esercizio ${data.slice(0, 4)}.`);
       ctx.disegnaAnni?.();

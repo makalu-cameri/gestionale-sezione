@@ -1,6 +1,8 @@
 import { salva, elimina, caricaDocumento, linkDocumento } from '../dati.js';
 import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId, tondo } from '../modello.js';
 import { origine } from '../origine.js';
+import { togliSpesa } from './banca.js';
+import { aggiornaDifferenze } from './cassa.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 let q = '', senzaDoc = false;
@@ -129,15 +131,18 @@ function apri(ctx, m, ant, da, max, qui) {
   const inBanca = !!m && (db.banca || []).some(x => !x.eliminato && collegatiDi(x).includes(m.id));
   const annullaRim = !!m && String(m.id).startsWith('rim-') && !inBanca && !sola;
   const eliminabile = !nuovo && !o && !movAnt;
-  const blocco = bloccati ? 'disabled' : '';
   const antDi = m ? (db.anticipi || []).find(a => !a.eliminato && a.movimento === m.id) || null : null;
   const antQui = !!antDi && antDi.id === `rsp-${m.id}`;
+  const daBanca = !!(o && o.riga) && !sola && !qui && (o.pagina === 'banca') && (!antDi || antQui) ? db.banca.find(x => x.id === o.riga) : null;
+  const blocco = bloccati ? 'disabled' : '';
   let socioPaga = !!antDi, rimborso = m ? m.conto : da ? da.conto : '';
 
   ctx.apriFinestra(`
     <form class="modulo" id="spMod" novalidate>
       ${qui ? '' : `<h2>${nuovo ? 'Nuova spesa' : ant ? 'Spesa anticipata' : sola ? 'Spesa' : 'Modifica spesa'}</h2>`}
-      ${o && !(qui && o.pagina === 'banca') ? `<div class="voce-info">${o.testo}${o.pagina !== 'spese' && !qui ? ` <button type="button" class="link" id="spVai">Apri ${esc(o.nome)}</button>` : ''}</div>` : ''}
+      ${daBanca ? `<div class="sp-banca"><div><b>Dalla banca, ${dataIt(daBanca.data)}</b><small>Data e importo si cambiano lì.</small></div>
+        <div class="sp-banca-az"><button type="button" class="b" id="spVai">Modifica in Banca</button><button type="button" class="b b-peri" id="spElimina">Elimina</button></div></div>`
+        : o && !(qui && o.pagina === 'banca') ? `<div class="voce-info">${o.testo}${o.pagina !== 'spese' && !qui ? ` <button type="button" class="link" id="spVai">Apri ${esc(o.nome)}</button>` : ''}</div>` : ''}
       ${movAnt ? `<div class="voce-info">Già rimborsata il ${dataIt(movAnt.data)}: data e importo sono bloccati. Per correggerla annulla prima il rimborso.</div>` : ''}
       <div class="campo">Documento<div class="seg" role="group" aria-label="Tipo di documento">${TIPI_DOC.map(([id, n]) => `<button type="button" data-doc="${id}">${n}</button>`).join('')}</div>${sola ? '' : '<small class="muto">Ripremi il tipo scelto per toglierlo.</small>'}</div>
       <div class="due">
@@ -189,7 +194,7 @@ function apri(ctx, m, ant, da, max, qui) {
     if ($('#spSocio')) $('#spSocio').oninput = () => { $('#spErr').textContent = ''; };
     $('#spAnnulla').onclick = ctx.chiudiFinestra;
     const vai = $('#spVai');
-    if (vai) vai.onclick = () => { ctx.chiudiFinestra(); ctx.vai(o.pagina); };
+    if (vai) vai.onclick = () => { ctx.chiudiFinestra(); ctx.vai(o.pagina, daBanca ? { riga: daBanca.id } : null); };
     if (qui && nuovo) $('#spRimData').disabled = true;
     if (sola || fissi || (qui && nuovo)) fin.querySelectorAll('[data-pag], [data-rim]').forEach(b => b.disabled = true);
     if (sola || (antDi && !antQui)) fin.querySelectorAll('[data-chi]').forEach(b => b.disabled = true);
@@ -204,14 +209,22 @@ function apri(ctx, m, ant, da, max, qui) {
       const a = (db.anticipi || []).find(x => x.movimento === m.id);
       elimina('movimenti', m.id, chi, `Rimborso annullato: ${m.descrizione} ${euro(m.importo)}`);
       if (a) salva('anticipi', { ...a, movimento: '', modificatoDa: chi, modificatoIl: ora }, chi, `Rimborso annullato a ${a.socio}: ${a.descrizione}`);
+      aggiornaDifferenze(ctx, m);
       ctx.chiudiFinestra(); ctx.avviso('Rimborso annullato: la spesa torna in Da rimborsare.'); ctx.disegnaAnni?.(); ctx.ridisegna();
     };
 
     const del = $('#spElimina');
     if (del) del.onclick = () => {
-      if (del.dataset.conferma !== '1') { del.dataset.conferma = '1'; del.textContent = 'Conferma eliminazione'; return; }
+      if (del.dataset.conferma !== '1') { del.dataset.conferma = '1'; del.textContent = daBanca ? 'Conferma' : 'Conferma eliminazione'; if (daBanca) fin.querySelector('.sp-banca small').textContent = 'Elimini la spesa? La riga in Banca torna «da sistemare».'; return; }
+      if (daBanca) {
+        const no = togliSpesa(ctx, m);
+        if (no) { fin.querySelector('.sp-banca small').textContent = no; del.disabled = true; return; }
+        if (antQui) elimina('anticipi', antDi.id, ctx.utente.nome, `Rimborso a ${antDi.socio}: tolto con la spesa`);
+        ctx.chiudiFinestra(); ctx.avviso('Spesa eliminata: la riga in Banca è da sistemare.'); ctx.ridisegna(); return;
+      }
       elimina(ant ? 'anticipi' : 'movimenti', r.id, ctx.utente.nome, `${r.descrizione} ${euro(r.importo)}`);
       if (antQui) elimina('anticipi', antDi.id, ctx.utente.nome, `Rimborso a ${antDi.socio}: tolto con la spesa`);
+      aggiornaDifferenze(ctx, m);
       ctx.chiudiFinestra(); ctx.avviso('Spesa eliminata (resta nel registro modifiche).'); ctx.ridisegna();
     };
 
@@ -246,6 +259,7 @@ function apri(ctx, m, ant, da, max, qui) {
         else if (socioPaga && (antDi.socio !== socio || Number(antDi.importo) !== importo)) salva('anticipi', { ...antDi, socio, importo, modificatoDa: chi, modificatoIl: ora }, chi, `Rimborso a ${socio}: ${descr} ${euro(importo)}`);
         else if (!socioPaga && antQui) elimina('anticipi', antDi.id, chi, `Non è un rimborso a ${antDi.socio}: ${descr}`);
       }
+      if (!ant) aggiornaDifferenze(ctx, m, { conto: socioPaga ? rimborso : pagata, data: uscita });
       if (qui && scritta) qui.scritta(scritta);
       const annoConta = ((!nuovo && m ? contabili(db).find(x => x.id === m.id) : null) || { data: uscita }).data.slice(0, 4);
       ctx.chiudiFinestra();
@@ -297,6 +311,7 @@ function rimborsa(ctx, elenco, socio) {
         salva('anticipi', { ...a, movimento: id, modificatoDa: chi, modificatoIl: ora }, chi, `Rimborsata a ${socio}`);
       }
       ctx.chiudiFinestra();
+      aggiornaDifferenze(ctx, { conto, data });
       ctx.avviso(`Rimborso a ${socio} registrato: ${euro(sel.reduce((t, a) => t + Number(a.importo || 0), 0))}.`);
       ctx.disegnaAnni?.();
       ctx.ridisegna();

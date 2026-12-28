@@ -82,15 +82,24 @@ function allineaConte(ctx, cassa, da, importo) {
   riallinea(ctx, cassa, da);
 }
 
-function riallinea(ctx, cassa, da) {
+function riallinea(ctx, cassa, da, soloScritte) {
   const { db } = ctx, chi = ctx.utente.nome;
   for (const c of conteDi(db, cassa.id).filter(x => x.data >= da).reverse()) {
     const vivo = movimentoVivo(db, c);
+    if (soloScritte && !vivo) continue;
     const d = r2(Number(c.contato) - (saldiScritti(db, c.data)[cassa.id] || 0) + (vivo ? effetto(vivo, cassa.id) : 0));
     if (vivo && zero(d - effetto(vivo, cassa.id))) continue;
     if (zero(d)) { if (vivo) elimina('movimenti', vivo.id, chi, `Differenza di cassa ${cassa.nome} del ${dataIt(c.data)}: ora torna`); continue; }
     if (vivo) salva('movimenti', { ...vivo, importo: Math.abs(d), tipo: d > 0 ? 'E' : 'U', categoria: (d > 0 ? 'E' : 'U') === vivo.tipo ? vivo.categoria : '', modificatoDa: chi, modificatoIl: new Date().toISOString() }, chi, `Differenza di cassa ${cassa.nome} del ${dataIt(c.data)}: ora ${conSegno(d)}`);
     else salva('conte', { ...c, movimento: differenza(db, c, cassa, d, chi) }, chi, `Conta ${cassa.nome} del ${dataIt(c.data)}: differenza ${conSegno(d)}`);
+  }
+}
+
+export function aggiornaDifferenze(ctx, ...mov) {
+  const { db } = ctx, tocca = mov.filter(Boolean);
+  for (const cassa of casseVere(db)) {
+    const date = tocca.filter(m => m.conto === cassa.id || m.contoDest === cassa.id).map(m => m.data).sort();
+    if (date.length) riallinea(ctx, cassa, date[0], true);
   }
 }
 

@@ -1,4 +1,5 @@
 import { salva, elimina } from '../dati.js';
+import { aggiornaDifferenze } from './cassa.js';
 import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, daContributi, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi, fila } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
@@ -100,6 +101,7 @@ function allinea(ctx, data) {
   for (const v of st.nuovi) salva('movimenti', { ...v, inseritoDa: chi, inseritoIl: ora, eliminato: false }, chi, `${v.descrizione} ${euro(v.importo)}`);
   for (const { m, v } of st.aggiornati) salva('movimenti', { ...m, ...v, eliminato: false, modificatoDa: chi, modificatoIl: ora }, chi, `${v.descrizione}: ${euro(m.importo)} → ${euro(v.importo)}`);
   for (const m of st.obsoleti) salva('movimenti', { ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora }, chi, `${m.descrizione}: tolto`);
+  aggiornaDifferenze(ctx, ...st.nuovi, ...st.aggiornati.flatMap(x => [x.m, x.v]), ...st.obsoleti);
   return st.daFare;
 }
 

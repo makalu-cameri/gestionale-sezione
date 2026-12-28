@@ -84,6 +84,17 @@ function togliContributo(ctx, mid) {
   if (c) elimina('contributi', c.id, ctx.utente.nome, `tolto con il movimento dell'estratto conto`);
 }
 
+export function togliSpesa(ctx, m) {
+  const { db } = ctx, chi = ctx.utente.nome;
+  if (db.movimenti.some(x => !x.eliminato && [tornaDa(x), resoDi(x)].includes(m.id))) return 'Una parte di questi soldi è tornata indietro: togli prima quella, in Banca.';
+  for (const r of db.banca.filter(x => !x.eliminato && collegatiDi(x).includes(m.id))) {
+    salva('banca', { ...r, collegati: collegatiDi(r).filter(x => x !== m.id).join(' '), nota: senzaPrima(r, m.id), modificatoDa: chi, modificatoIl: new Date().toISOString() }, chi, `Estratto ${dataIt(r.data)} ${euro(r.importo)}: tolto ${m.descrizione}`);
+  }
+  elimina('movimenti', m.id, chi, `${m.descrizione} ${euro(m.importo)}`);
+  togliContributo(ctx, m.id);
+  return '';
+}
+
 function eliminaRighe(ctx, ids) {
   const { db } = ctx, chi = ctx.utente.nome;
   let mov = 0;
