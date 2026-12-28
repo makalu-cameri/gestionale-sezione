@@ -1,4 +1,4 @@
-import { contabili, dataIt, euro, sedeAttive, nomeCompleto, collegatiDi, titoloMovimento, latoDi, oggi, POS_TRANSITO, TIPI_DOC } from './modello.js';
+import { contabili, dataIt, euro, sedeAttive, nomeCompleto, collegatiDi, titoloMovimento, latoDi, oggi, POS_TRANSITO, TIPI_DOC, senzaDocumento } from './modello.js';
 import { righeConNomi, saldiVeri, casseVere, conteDi, inArrivo } from './schede/banca.js';
 import { effetto } from './schede/cassa.js';
 import { excel } from './excel.js';
@@ -8,11 +8,11 @@ const soldi = v => ({ v: t2(v), s: v < 0 ? 'esce' : 'entra' });
 const avviso = d => d === 'manca' ? { v: d, s: 'avviso' } : d || '';
 const AUTO = ['Estratto conto', 'Serata in sede', 'Ponte palestra'];
 
-function documento(m) {
+function documento(m, cat) {
   if (!m || m.tipo !== 'U') return '';
   if (AUTO.includes(m.documento)) return '';
   const tipo = (TIPI_DOC.find(d => d[0] === m.tipoDoc) || [, ''])[1], n = m.documento || '';
-  if (!n && !m.allegato) return m.tipoDoc === 'nessuno' ? 'senza ricevuta' : 'manca';
+  if (!n && !m.allegato) return m.tipoDoc === 'nessuno' ? 'senza ricevuta' : senzaDocumento(m, cat) && !/\[reso di [^\]]+\]/.test(m.nota || '') ? 'manca' : '';
   return tipo && tipo !== 'Altro' && !n.toLowerCase().startsWith(tipo.toLowerCase()) ? `${tipo} ${n}`.trim() : n || tipo;
 }
 
@@ -32,8 +32,8 @@ export function fogliAnno(db, anno) {
 
   const collegati = new Set((db.banca || []).filter(r => !r.eliminato).flatMap(collegatiDi));
   const righeB = [
-    ...righeConNomi(db, prima, fine).map(x => ({ data: x.r.data, v: x.r.importo, cosa: x.r.descrizione, cat: x.categorie.join(', '), ass: x.testo, ok: x.ok, doc: [...new Set(x.movimenti.map(documento).filter(Boolean))].join(', ') })),
-    ...tutti.filter(m => !collegati.has(m.id) && t2(effetto(m, banca))).map(m => ({ data: m.data, v: effetto(m, banca), cosa: cosa(m), cat: nomeCat(m), ass: m.tipo === 'G' ? nomeConto(m.conto === banca ? m.contoDest : m.conto) : nomi(m), ok: true, doc: documento(m) }))
+    ...righeConNomi(db, prima, fine).map(x => ({ data: x.r.data, v: x.r.importo, cosa: x.r.descrizione, cat: x.categorie.join(', '), ass: x.testo, ok: x.ok, doc: [...new Set(x.movimenti.map(m => documento(m, cat)).filter(Boolean))].join(', ') })),
+    ...tutti.filter(m => !collegati.has(m.id) && t2(effetto(m, banca))).map(m => ({ data: m.data, v: effetto(m, banca), cosa: cosa(m), cat: nomeCat(m), ass: m.tipo === 'G' ? nomeConto(m.conto === banca ? m.contoDest : m.conto) : nomi(m), ok: true, doc: documento(m, cat) }))
   ].sort((a, b) => a.data.localeCompare(b.data));
   const scarto = t2((oggiS[banca] || 0) - (inizio[banca] || 0) - righeB.reduce((t, x) => t + x.v, 0));
   if (scarto) righeB.push({ data: fine, v: scarto, cosa: 'Differenza da controllare', cat: '', ass: '', ok: false, doc: '' });
@@ -45,7 +45,7 @@ export function fogliAnno(db, anno) {
   for (const x of righeB) { s = t2(s + x.v); const n = conto.length + 1; conto.push([{ v: x.data, s: 'data' }, soldi(x.v), x.cosa, x.cat, x.ok ? x.ass : { v: !x.ass ? 'Da sistemare' : x.ass.startsWith('Da confermare') ? x.ass : `Da sistemare: ${x.ass}`, s: 'avviso' }, avviso(x.doc), { v: s, s: 'euro', f: `G${n - 1}+B${n}` }]); }
 
   const eventi = [];
-  for (const m of tutti) for (const c of casse) { const v = t2(effetto(m, c.id)); if (v) eventi.push({ data: m.data, c, v, cosa: cosa(m), cat: m.tipo === 'G' ? 'Spostamento' : nomeCat(m), ass: m.tipo === 'G' ? nomeConto(v < 0 ? m.contoDest : m.conto) : nomi(m), doc: documento(m) }); }
+  for (const m of tutti) for (const c of casse) { const v = t2(effetto(m, c.id)); if (v) eventi.push({ data: m.data, c, v, cosa: cosa(m), cat: m.tipo === 'G' ? 'Spostamento' : nomeCat(m), ass: m.tipo === 'G' ? nomeConto(v < 0 ? m.contoDest : m.conto) : nomi(m), doc: documento(m, cat) }); }
   for (const x of inArrivo(db)) { const c = casse.find(k => k.id === x.conto); if (c && dentro(x.data)) eventi.push({ data: x.data, c, v: x.c / 100, cosa: x.c < 0 ? 'Contanti portati in banca' : 'Contanti presi dalla banca', cat: 'Spostamento', ass: { v: 'Da confermare in Banca', s: 'avviso' } }); }
   for (const c of casse) for (const k of conteDi(db, c.id).filter(k => dentro(k.data))) eventi.push({ data: k.data, c, conta: Number(k.contato) });
   eventi.sort((a, b) => a.data.localeCompare(b.data) || (a.conta === undefined ? 0 : 1) - (b.conta === undefined ? 0 : 1));
