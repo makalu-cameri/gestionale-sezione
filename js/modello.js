@@ -564,3 +564,9 @@ export const f24Aperti = db => attivi(db).filter(m => m.tipo === 'U' && Number(m
   const pagata = pagataIl(db, m);
   return { m, importo: Number(m.ritenuta), pagata, entro: pagata ? scadenzaF24(pagata) : '' };
 }).sort((a, b) => (a.entro || '9').localeCompare(b.entro || '9'));
+
+export const traUnAnno = d => { const a = Number(d.slice(0, 4)) + 1; return `${a}${d.slice(4) === '-02-29' ? '-02-28' : d.slice(4)}`; };
+export const rendicontiAperti = db => attivi(db).filter(m => m.tipo === 'E').map(m => {
+  const t = tipoContributo(db, m), c = t && (db.contributi || []).find(x => x.movimento === m.id && !x.eliminato) || null;
+  return t && t.id !== 'altro' ? { m, t, c, entro: (c && c.scadenza) || (t.id === 'cinque' ? traUnAnno(m.data) : '') } : null;
+}).filter(x => x && x.entro && !(x.c && x.c.rendicontatoIl)).sort((a, b) => a.entro.localeCompare(b.entro));

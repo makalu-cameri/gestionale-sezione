@@ -1,6 +1,6 @@
 import { saldiVeri } from './banca.js';
 import { salva } from '../dati.js';
-import { saldi, attivi, contabili, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento, f24Aperti } from '../modello.js';
+import { saldi, attivi, contabili, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento, f24Aperti, rendicontiAperti } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -75,6 +75,7 @@ export default {
       const b = e.target.closest('button');
       if (!b) return;
       if (b.dataset.f24Apri) { ctx.vai('spese', { apri: b.dataset.f24Apri }); return; }
+      if (b.dataset.rend) { ctx.vai('contributi', { rendiconto: b.dataset.rend }); return; }
       if (b.dataset.f24Banca) { ctx.vai('banca'); return; }
       if (b.dataset.f24) {
         if (b.dataset.conferma !== '1') { b.dataset.conferma = '1'; b.textContent = 'Conferma'; return; }
@@ -93,16 +94,25 @@ export default {
 
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 function avvisi(db) {
-  const elenco = f24Aperti(db);
+  const vicino = { f24: 14, rend: 60 };
+  const elenco = [
+    ...f24Aperti(db).map(({ m, importo, pagata, entro }) => ({ tipo: 'f24', entro, id: m.id,
+      titolo: entro ? `F24 di ${euro(importo)} da pagare entro` : `F24 di ${euro(importo)}: associa la spesa in Banca per sapere la scadenza`,
+      sotto: `${pagata ? `Pagata il ${dataIt(pagata)} · ` : ''}<button type="button" class="link" data-f24-apri="${esc(m.id)}">${esc(titoloMovimento(m))}</button>`,
+      bottone: entro ? `<button type="button" class="b" data-f24="${esc(m.id)}">Pagato</button>` : '<button type="button" class="b" data-f24-banca="1">Apri Banca</button>' })),
+    ...rendicontiAperti(db).map(({ m, t, c, entro }) => ({ tipo: 'rend', entro, id: m.id,
+      titolo: `Rendiconto ${t.id === 'cinque' ? 'del 5 per mille' : 'del contributo'} da fare entro`,
+      sotto: `${euro(m.importo)} ricevuti il ${dataIt(m.data)}${c && c.da ? ` da ${esc(c.da)}` : ''}`,
+      bottone: `<button type="button" class="b" data-rend="${esc(m.id)}">Prepara</button>` }))
+  ].sort((a, b) => (a.entro || '9').localeCompare(b.entro || '9'));
   if (!elenco.length) return '<div class="av av-vuoto">Non ci sono avvisi</div>';
   const manca = d => Math.round((Date.parse(d) - Date.parse(oggi())) / 864e5);
-  return `<section class="av" aria-label="Avvisi">${elenco.map(({ m, importo, pagata, entro }) => {
-    const g = entro ? manca(entro) : null;
-    return `<div class="av-r ${g === null ? '' : g < 0 ? 'av-tardi' : g <= 14 ? 'av-presto' : ''}">
-      <span class="av-g">${entro ? `<b class="num">${Number(entro.slice(8))}</b><small>${MESI[Number(entro.slice(5, 7)) - 1]}</small>` : '<b>?</b>'}</span>
-      <span class="av-t"><b>${entro ? `F24 di ${euro(importo)} da pagare entro ${GIORNI[new Date(entro + 'T12:00').getDay()]} ${dataIt(entro)}` : `F24 di ${euro(importo)}: associa la spesa in Banca per sapere la scadenza`}</b>
-        <small>${pagata ? `Pagata il ${dataIt(pagata)} · ` : ''}<button type="button" class="link" data-f24-apri="${esc(m.id)}">${esc(titoloMovimento(m))}</button></small></span>
-      ${entro ? `<span class="av-q">${g < 0 ? `scaduto da ${-g} ${g === -1 ? 'giorno' : 'giorni'}` : g === 0 ? 'oggi' : g === 1 ? 'domani' : `tra ${g} giorni`}</span><button type="button" class="b" data-f24="${esc(m.id)}">Pagato</button>` : '<button type="button" class="b" data-f24-banca="1">Apri Banca</button>'}
+  return `<section class="av" aria-label="Avvisi">${elenco.map(x => {
+    const g = x.entro ? manca(x.entro) : null;
+    return `<div class="av-r ${g === null ? '' : g < 0 ? 'av-tardi' : g <= vicino[x.tipo] ? 'av-presto' : ''}">
+      <span class="av-g">${x.entro ? `<b class="num">${Number(x.entro.slice(8))}</b><small>${MESI[Number(x.entro.slice(5, 7)) - 1]}</small>` : '<b>?</b>'}</span>
+      <span class="av-t"><b>${x.titolo}${x.entro ? ` ${GIORNI[new Date(x.entro + 'T12:00').getDay()]} ${dataIt(x.entro)}` : ''}</b><small>${x.sotto}</small></span>
+      ${x.entro ? `<span class="av-q">${g < 0 ? `scaduto da ${-g} ${g === -1 ? 'giorno' : 'giorni'}` : g === 0 ? 'oggi' : g === 1 ? 'domani' : `tra ${g} giorni`}</span>` : ''}${x.bottone}
     </div>`;
   }).join('')}</section>`;
 }

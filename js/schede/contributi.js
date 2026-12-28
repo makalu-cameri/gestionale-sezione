@@ -2,7 +2,7 @@ import { salva, elimina, salvaImpostazioni, caricaDocumento, linkDocumento } fro
 import { origine } from '../origine.js';
 import { aggiornaDifferenze } from './cassa.js';
 import { apriStampa } from '../visore.js';
-import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto, tondo } from '../modello.js';
+import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto, tondo, traUnAnno, rendicontiAperti, pagataIl, senzaDocumento } from '../modello.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const SOGLIA = 10000;
@@ -10,7 +10,6 @@ const METODI = [['bonifico', 'Bonifico'], ['carta', 'Carta o POS'], ['assegno', 
 let q = '', filtro = '';
 
 const giorni = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
-const traUnAnno = d => `${Number(d.slice(0, 4)) + 1}${d.slice(4)}`;
 
 function info(db, m) { return (db.contributi || []).find(c => c.movimento === m.id && !c.eliminato) || null; }
 function speseDi(db, c) {
@@ -48,8 +47,8 @@ export default {
   titolo: 'Contributi e donazioni',
   disegna(el, ctx, azioni) {
     const { db, anno } = ctx;
-    let daAprire = '';
-    if (ctx.filtro) { daAprire = ctx.filtro.apri || ''; ctx.filtro = null; }
+    let daAprire = '', daRendere = '';
+    if (ctx.filtro) { daAprire = ctx.filtro.apri || ''; daRendere = ctx.filtro.rendiconto || ''; ctx.filtro = null; }
     azioni.innerHTML = '<button class="b b-pri" id="ctNuovo" type="button">+ Nuovo contributo</button>';
     azioni.querySelector('#ctNuovo').onclick = () => apri(ctx, null);
 
@@ -60,7 +59,7 @@ export default {
     const donazioni = anno_.filter(x => x.t.id === 'altro');
     const senzaRic = donazioni.filter(x => !inContanti(db, x.m) && !x.piu && !(x.c && x.c.ricevuta)).length;
     const pubblici = somma('pubblico');
-    const aperti = tutte.filter(x => x.c && x.c.scadenza && !x.c.rendicontatoIl).sort((a, b) => a.c.scadenza.localeCompare(b.c.scadenza));
+    const aperti = rendicontiAperti(db), daFare = new Set(aperti.map(x => x.m.id));
 
     const testo = q.trim().toLowerCase();
     const visibili = anno_.filter(x => (!filtro || x.t.id === filtro) && (!testo || `${x.m.descrizione} ${x.da} ${x.c ? x.c.progetto : ''}`.toLowerCase().includes(testo)))
@@ -72,7 +71,7 @@ export default {
       const p = [];
       if (x.m.allegato) { const url = linkDocumento(x.m.allegato); p.push(url ? `<span class="sp-clip" data-allegato="${esc(x.m.allegato)}" data-titolo="${esc(x.m.descrizione || 'Documento')}" data-ferma title="Apri il documento">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>'); }
       if (x.t.id === 'altro') p.push(inContanti(db, x.m) ? '<span class="pillola" title="Le donazioni in contanti non danno sconti sulle tasse">contanti</span>' : x.c && x.c.ricevuta ? `<span class="pillola ct-ok">ricevuta ${esc(x.c.ricevuta)}</span>` : x.piu ? '<span class="pillola" title="Più donatori nella stessa serata">più donatori</span>' : '<span class="pillola warn">senza ricevuta</span>');
-      if (x.c && x.c.scadenza) p.push(x.c.rendicontatoIl ? '<span class="pillola ct-ok">rendicontato</span>' : '<span class="pillola">da rendicontare</span>');
+      if (x.c && x.c.rendicontatoIl) p.push('<span class="pillola ct-ok">rendicontato</span>'); else if (daFare.has(x.m.id)) p.push('<span class="pillola">da rendicontare</span>');
       return p.join('');
     };
 
@@ -85,9 +84,9 @@ export default {
       ${pubblici >= SOGLIA ? `<div class="spiega warn">Nel ${anno} la Sezione ha ricevuto ${euro(pubblici)} da enti pubblici: la legge chiede di pubblicarli sul sito della Sezione entro il 30/06/${anno + 1} (ente, importo, data e motivo). <button type="button" class="link" id="ctTrasp">Prepara l'elenco da pubblicare</button><br><small>Se hai dubbi su quali contributi contano (per esempio quelli della Sede centrale CAI, che è un ente pubblico), chiedi al commercialista.</small></div>` : ''}
       ${aperti.length ? `<div class="carta">
         <h2>Da rendicontare</h2>
-        ${aperti.map(x => { const spese = speseDi(db, x.c), spesi = spese.reduce((s, m) => s + m.importo, 0), g = giorni(oggi(), x.c.scadenza), perc = Math.min(100, x.m.importo ? spesi / x.m.importo * 100 : 0); return `<button type="button" class="ct-rend" data-mov="${esc(x.m.id)}">
-          <span class="ct-rend-testa"><b>${esc(x.t.nome)} · ${esc(x.c.da || x.m.descrizione)}</b><span class="pillola ${g < 0 ? 'no' : g <= 60 ? 'warn' : ''}">${g < 0 ? 'scaduto il' : 'entro il'} ${dataIt(x.c.scadenza)}</span></span>
-          <small class="muto">${x.c.progetto ? esc(x.c.progetto) + ' · ' : ''}ricevuti ${euro(x.m.importo)} il ${dataIt(x.m.data)}</small>
+        ${aperti.map(x => { const spese = speseDi(db, x.c), spesi = Math.min(x.m.importo, spese.reduce((s, m) => s + m.importo, 0)), g = giorni(oggi(), x.entro), perc = Math.min(100, x.m.importo ? spesi / x.m.importo * 100 : 0); return `<button type="button" class="ct-rend" data-rend="${esc(x.m.id)}">
+          <span class="ct-rend-testa"><b>${esc(x.t.nome)}${x.c && x.c.da ? ` · ${esc(x.c.da)}` : ''}</b><span class="pillola ${g < 0 ? 'no' : g <= 60 ? 'warn' : ''}">${g < 0 ? 'scaduto il' : 'entro il'} ${dataIt(x.entro)}</span></span>
+          <small class="muto">${x.c && x.c.progetto ? esc(x.c.progetto) + ' · ' : ''}ricevuti ${euro(x.m.importo)} il ${dataIt(x.m.data)}</small>
           <span class="ct-barra"><i style="width:${perc}%"></i></span>
           <small>Spese collegate: <b>${euro(spesi)}</b> (${spese.length}) · ${spesi >= x.m.importo ? 'contributo tutto speso' : `mancano ${euro(x.m.importo - spesi)}`}</small>
         </button>`; }).join('')}
@@ -113,6 +112,7 @@ export default {
     el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; ctx.ridisegna(); });
     el.querySelectorAll('[data-ferma]').forEach(a => a.onclick = e => e.stopPropagation());
     el.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => apri(ctx, db.movimenti.find(m => m.id === b.dataset.mov)));
+    el.querySelectorAll('[data-rend]').forEach(b => b.onclick = () => rendiconto(ctx, db.movimenti.find(m => m.id === b.dataset.rend)));
     const tr = el.querySelector('#ctTrasp');
     if (tr) tr.onclick = () => {
       const righe = anno_.filter(x => x.t.id === 'pubblico').sort((a, b) => a.m.data.localeCompare(b.m.data));
@@ -122,6 +122,7 @@ export default {
         ${righe.map(x => `<tr><td>${esc(x.c && x.c.da ? x.c.da : x.m.descrizione)}</td><td class="n">${euro(x.m.importo)}</td><td>${dataIt(x.m.data)}</td><td>${esc(x.c && x.c.progetto ? x.c.progetto : x.m.descrizione)}</td></tr>`).join('')}
         <tr class="tot"><td>Totale</td><td class="n">${euro(pubblici)}</td><td></td><td></td></tr></table>`);
     };
+    if (daRendere) { const x = db.movimenti.find(y => y.id === daRendere && !y.eliminato); if (x) rendiconto(ctx, x); else ctx.avviso('Questo movimento non c\'è più.'); }
     if (daAprire) { const x = tutte.find(y => y.m.id === daAprire) && db.movimenti.find(y => y.id === daAprire); if (x) apri(ctx, x); else ctx.avviso('Questo movimento non c\'è più.'); }
   }
 };
@@ -144,9 +145,6 @@ function apri(ctx, m, pre, qui) {
   let contoSel = r.conto;
   let allegato = r.allegato || '';
   let file = null;
-  let aggiungiAperta = false;
-  const collegate = new Set(c0 && c0.spese ? String(c0.spese).split(',').filter(Boolean) : []);
-  const occupate = new Set((db.contributi || []).filter(c => !c.eliminato && c !== c0).flatMap(c => String(c.spese || '').split(',').filter(Boolean)));
   const catDi = t => db.categorie.filter(c => c.tipo === 'E' && c.voce === TIPI_CONTRIBUTO.find(x => x.id === t).voce && (c.attiva !== false || c.id === r.categoria));
 
   const mostra = qui ? (html, pronta) => { qui.dove.innerHTML = html; pronta(qui.dove); } : ctx.apriFinestra;
@@ -165,11 +163,7 @@ function apri(ctx, m, pre, qui) {
       <div class="voce-info" id="ctInfo"></div>
       <label class="campo" id="ctProgL"><span id="ctProgT"></span><input type="text" id="ctProg" value="${esc(c0 ? c0.progetto : '')}" maxlength="160"></label>
       <div id="ctRend">
-        <div class="due">
-          <label class="campo">Scadenza del rendiconto<input type="date" id="ctScad" value="${esc(c0 ? c0.scadenza : '')}"></label>
-          <label class="campo">Rendiconto consegnato il<input type="date" id="ctFatto" value="${esc(c0 ? c0.rendicontatoIl : '')}"></label>
-        </div>
-        <div class="campo">Spese pagate con questo contributo<div id="ctSpese"></div></div>
+        <label class="campo">Scadenza del rendiconto<input type="date" id="ctScad" value="${esc(c0 ? c0.scadenza : '')}"></label>
       </div>
       <label class="campo">Riferimento (delibera, lettera, causale)<input type="text" id="ctDoc" value="${esc(r.documento)}" maxlength="120" ${lock}></label>
       <div class="campo">Documento (foto o PDF)<div id="ctAll"></div></div>
@@ -182,25 +176,6 @@ function apri(ctx, m, pre, qui) {
       </div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
-    const disegnaSpese = () => {
-      const scelte = attivi(db).filter(x => collegate.has(x.id));
-      const tot = scelte.reduce((s, x) => s + x.importo, 0), ric = leggiImporto($('#ctImp').value) || 0;
-      const dal = $('#ctData').value || r.data;
-      const cerca = ($('#ctCerca') || {}).value || '';
-      const lista = attivi(db).filter(x => x.tipo === 'U' && !occupate.has(x.id) && !collegate.has(x.id) && x.data >= `${Number(dal.slice(0, 4)) - 1}${dal.slice(4)}` && (!cerca || x.descrizione.toLowerCase().includes(cerca.toLowerCase())))
-        .sort((a, b) => b.data.localeCompare(a.data)).slice(0, 40);
-      $('#ctSpese').innerHTML = `${scelte.length ? `<div class="ct-spese">${scelte.map(x => `<div><span>${dataIt(x.data)} · ${esc(x.descrizione)}</span><b class="num">${euro(x.importo)}</b><button type="button" class="link" data-togli="${esc(x.id)}" aria-label="Togli">✕</button></div>`).join('')}</div>` : '<span class="muto">Nessuna spesa collegata.</span>'}
-        <span class="ct-somma">Spesi <b>${euro(tot)}</b> su ${euro(ric)}${ric ? ` · ${tot >= ric ? (tot > ric ? `oltre il contributo di ${euro(tot - ric)}` : 'tutto speso') : `mancano ${euro(ric - tot)}`}` : ''}</span>
-        <details class="ct-aggiungi"${cerca || aggiungiAperta ? ' open' : ''}><summary>Collega una spesa</summary>
-          <input type="search" id="ctCerca" placeholder="Cerca tra le spese…" value="${esc(cerca)}">
-          <div class="ct-spese">${lista.map(x => `<div><span>${dataIt(x.data)} · ${esc(x.descrizione)}</span><b class="num">${euro(x.importo)}</b><button type="button" class="link" data-aggiungi="${esc(x.id)}">collega</button></div>`).join('') || '<span class="muto">Nessuna spesa trovata.</span>'}</div>
-        </details>`;
-      fin.querySelectorAll('[data-togli]').forEach(b => b.onclick = () => { collegate.delete(b.dataset.togli); disegnaSpese(); });
-      fin.querySelectorAll('[data-aggiungi]').forEach(b => b.onclick = () => { collegate.add(b.dataset.aggiungi); aggiungiAperta = true; disegnaSpese(); });
-      const dt = fin.querySelector('.ct-aggiungi'); dt.ontoggle = () => { aggiungiAperta = dt.open; };
-      const ce = $('#ctCerca');
-      ce.oninput = () => { const p = ce.selectionStart; disegnaSpese(); const n = $('#ctCerca'); n.focus(); n.setSelectionRange(p, p); };
-    };
     const segna = () => {
       fin.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === tipo)));
       fin.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === contoSel)));
@@ -215,11 +190,10 @@ function apri(ctx, m, pre, qui) {
       $('#ctRend').hidden = don;
       const contanti = (db.conti.find(x => x.id === contoSel) || {}).tipo === 'cassa';
       $('#ctInfo').textContent = don ? (contanti ? 'Se è una donazione in contanti, non dà diritto a sconti sulle tasse per chi dona.' : `Se è una donazione, chi l'ha fatta può chiedere la ricevuta per lo sconto sulle tasse: ${qui ? 'la prepari poi in Contributi e donazioni' : 'dopo il salvataggio usa il pulsante Ricevuta'}.`)
-        : tipo === 'cinque' ? 'Il 5 per mille va speso per le attività della Sezione e rendicontato entro 12 mesi dall\'accredito.' : 'Se il bando chiede un rendiconto, inserisci la scadenza e collega le spese pagate con questo contributo.';
+        : tipo === 'cinque' ? 'Il 5 per mille va speso per le attività della Sezione e rendicontato entro 12 mesi dall\'accredito.' : 'Se il bando chiede un rendiconto, inserisci la scadenza: poi lo prepari col pulsante Rendiconto.';
       $('#ctRic').hidden = nuovo || !don || contanti || sedeR.length > 1;
       $('#ctStRend').hidden = nuovo || don;
       if (tipo === 'cinque' && !$('#ctScad').value && $('#ctData').value) $('#ctScad').value = traUnAnno($('#ctData').value);
-      if (!don) disegnaSpese();
     };
     const disegnaAll = () => {
       const url = linkDocumento(allegato);
@@ -233,12 +207,11 @@ function apri(ctx, m, pre, qui) {
     fin.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tipo = b.dataset.t; segna(); });
     fin.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { contoSel = b.dataset.c; segna(); });
     $('#ctCat').onchange = () => { categoria = $('#ctCat').value; };
-    $('#ctImp').oninput = () => { if (tipo !== 'altro') disegnaSpese(); };
     $('#ctData').onchange = () => segna();
     $('#ctAnnulla').onclick = ctx.chiudiFinestra;
     const og = $('#ctOrig'); if (og) og.onclick = () => { ctx.chiudiFinestra(); ctx.vai(o.pagina); };
     $('#ctRic').onclick = () => ricevuta(ctx, m, c0);
-    $('#ctStRend').onclick = () => rendiconto(ctx, m, c0, attivi(db).filter(x => collegate.has(x.id)));
+    $('#ctStRend').onclick = () => rendiconto(ctx, m);
     segna(); disegnaAll();
     if (qui) $('#ctImp').focus({ preventScroll: true }); else if (nuovo) setTimeout(() => $('#ctImp').focus(), 30);
 
@@ -271,8 +244,8 @@ function apri(ctx, m, pre, qui) {
         ...(nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora }) });
       if (!solo && !qui) salva('movimenti', mov, chi, `${descrizione} ${euro(importo)}`);
       salva('contributi', { ...(c0 || { id: 'ctb-' + mov.id, ricevuta: '', ricevutaIl: '', inseritoDa: chi, inseritoIl: ora }), movimento: mov.id, da,
-        progetto: $('#ctProg').value.trim(), scadenza: don ? '' : $('#ctScad').value, rendicontatoIl: don ? '' : $('#ctFatto').value,
-        spese: don ? '' : [...collegate].join(','), eliminato: false, ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, da ? `Contributo da ${da}` : cosa);
+        progetto: $('#ctProg').value.trim(), scadenza: don ? '' : $('#ctScad').value, rendicontatoIl: don || !c0 ? '' : c0.rendicontatoIl,
+        spese: don || !c0 ? '' : c0.spese, eliminato: false, ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, da ? `Contributo da ${da}` : cosa);
       if (qui) { qui.dopo(); return; }
       aggiornaDifferenze(ctx, m, mov);
       ctx.chiudiFinestra();
@@ -352,19 +325,108 @@ function ricevuta(ctx, m, c) {
   });
 }
 
-function rendiconto(ctx, m, c, spese) {
-  const { db } = ctx;
-  const t = tipoContributo(db, m);
-  const cat = Object.fromEntries(db.categorie.map(x => [x.id, x.nome]));
-  const tot = spese.reduce((s, x) => s + x.importo, 0);
-  const righe = [...spese].sort((a, b) => a.data.localeCompare(b.data));
-  stampa(ctx, `Rendiconto ${t ? t.nome : ''}`, `${enteHtml(db.impostazioni)}
-    <h1>Rendiconto: ${esc(t ? t.nome : 'contributo')}${c && c.da ? ` – ${esc(c.da)}` : ''}</h1>
-    <p>Importo ricevuto: <b>${euro(m.importo)}</b> il ${dataIt(m.data)}${c && c.progetto ? `<br>Progetto o finalità: ${esc(c.progetto)}` : ''}${c && c.scadenza ? `<br>Scadenza del rendiconto: ${dataIt(c.scadenza)}` : ''}</p>
-    <h2>Spese sostenute</h2>
-    <table><tr><th>Data</th><th>Descrizione</th><th>Categoria</th><th>Documento</th><th class="n">Importo</th></tr>
-    ${righe.map(x => `<tr><td>${dataIt(x.data)}</td><td>${esc(x.descrizione)}</td><td>${esc(cat[x.categoria] || '')}</td><td>${esc(x.documento || (x.allegato ? 'allegato' : '–'))}</td><td class="n">${euro(x.importo)}</td></tr>`).join('') || '<tr><td colspan="5">Nessuna spesa collegata.</td></tr>'}
-    <tr class="tot"><td colspan="4">Totale spese</td><td class="n">${euro(tot)}</td></tr>
-    <tr><td colspan="4">${tot <= m.importo ? 'Somma ancora da spendere' : 'Spese oltre il contributo (coperte con fondi propri)'}</td><td class="n">${euro(Math.abs(m.importo - tot))}</td></tr></table>
-    ${t && t.id === 'cinque' ? '<p class="nota">Per il 5 per mille il Ministero ha un suo modulo di rendiconto: questo elenco serve per compilarlo. I documenti sono nella cartella Drive della Sezione.</p>' : '<p class="nota">I documenti delle spese sono nella cartella Drive della Sezione.</p>'}`);
+const VOCI = [['1', 'Risorse umane'], ['2', 'Spese di funzionamento'], ['3', 'Acquisto di beni e servizi'], ['4.1', 'Beni o servizi donati'], ['4.2', 'Soldi dati a sedi collegate'], ['4.3', 'Soldi dati ad altri enti'], ['4.4', 'Soldi dati a persone'], ['4.5', 'Altre attività di interesse generale']];
+const MODELLO_A = 'https://www.lavoro.gov.it/temi-e-priorita-terzo-settore-e-responsabilita-sociale-delle-imprese-focus/cinque-mille/modello-rendiconto-5x1000-v2-Mod-a.pdf';
+const SOGLIA_INVIO = 20000;
+const cent = v => Math.round(Number(v || 0) * 100);
+const voceDi = c => { const n = `${c ? c.id : ''} ${c ? c.nome : ''}`.toLowerCase(); return /affitto|utenze|cancelleria|web|pulizi/.test(n) ? '2' : /erogazion/.test(n) ? '4.3' : /mat_|material|parete|commercialista|promozional/.test(n) ? '3' : '4.5'; };
+const adatta = c => c && !/gite|erogazion/.test(c.id) && /mat_pal|parete|palestra|affitto|utenze|cancelleria|web|commercialista/.test(`${c.id} ${c.nome}`.toLowerCase());
+const cosaE = m => { const i = m.descrizione.indexOf(' · '); return i > 0 ? m.descrizione.slice(i + 3) : m.descrizione; };
+
+function rendiconto(ctx, m) {
+  const { db } = ctx, t = tipoContributo(db, m), c0 = info(db, m), cinque = !!t && t.id === 'cinque', imp = db.impostazioni;
+  const cat = Object.fromEntries(db.categorie.map(x => [x.id, x])), entro = (c0 && c0.scadenza) || (cinque ? traUnAnno(m.data) : ''), ric = cent(m.importo);
+  const occupate = new Set((db.contributi || []).filter(c => !c.eliminato && c !== c0).flatMap(c => String(c.spese || '').split(',').filter(Boolean)));
+  const resi = {};
+  attivi(db).forEach(x => { const k = (/\[torna da ([^\]]+)\]/.exec(x.nota || '') || [])[1]; if (k) resi[k] = (resi[k] || 0) + cent(x.importo); });
+  const netto = x => cent(x.importo) - (resi[x.id] || 0), giorno = x => pagataIl(db, x) || x.data;
+  const buone = attivi(db).filter(x => x.tipo === 'U' && cat[x.categoria] && cat[x.categoria].tipo === 'U' && !['banca_spese', 'imposte'].includes(x.categoria) && !/\[reso di /.test(x.nota || '') && !occupate.has(x.id) && netto(x) > 0
+    && (!cinque || (giorno(x) >= m.data && giorno(x) <= traUnAnno(m.data)))).sort((a, b) => giorno(b).localeCompare(giorno(a)));
+  const perId = Object.fromEntries(attivi(db).map(x => [x.id, x]));
+  let scelte = String((c0 && c0.spese) || '').split(',').filter(k => perId[k]), cerca = '', aperta = false, proposta = false;
+  const voci = Object.fromEntries(String((c0 && c0.voci) || '').split(' ').filter(Boolean).map(x => { const i = x.lastIndexOf(':'); return [x.slice(0, i), x.slice(i + 1)]; }));
+  const voce = k => voci[k] || voceDi(cat[perId[k].categoria]);
+  const proponi = () => {
+    let resta = ric;
+    scelte = [];
+    for (const x of buone.filter(y => adatta(cat[y.categoria]) && !senzaDocumento(y)).sort((a, b) => netto(b) - netto(a))) { if (resta <= 0) break; scelte.push(x.id); resta -= netto(x); }
+    proposta = scelte.length > 0;
+  };
+  if (cinque && !scelte.length && !(c0 && c0.rendicontatoIl)) proponi();
+  const conti = () => { let resta = ric; return scelte.map(k => { const q = cinque ? Math.min(netto(perId[k]), resta) : netto(perId[k]); resta -= q; return { x: perId[k], q }; }); };
+  const perVoce = () => VOCI.map(([id, nome]) => { const r = conti().filter(y => voce(y.x.id) === id && y.q); return { id, nome, r, tot: r.reduce((s, y) => s + y.q, 0) }; }).filter(v => v.tot);
+  const parte = y => y.q < cent(y.x.importo) ? `${euro(y.q / 100)} su ${euro(y.x.importo)}` : euro(y.q / 100);
+
+  ctx.apriFinestra(`
+    <form class="modulo" id="rdMod" novalidate>
+      <h2>Rendiconto${cinque ? ' del 5 per mille' : ''}</h2>
+      <div class="voce-info"><b>${euro(m.importo)}</b> ricevuti il ${dataIt(m.data)}${c0 && c0.da ? ` da ${esc(c0.da)}` : ''}${entro ? `. Da fare entro il <b>${dataIt(entro)}</b>` : ''}.${cinque ? m.importo < SOGLIA_INVIO ? '<br>Sotto i 20.000 € non si spedisce: si tiene per 10 anni, con le fatture.' : '<br>Da 20.000 € in su va anche mandato al Ministero e messo sul sito della Sezione.' : ''}</div>
+      <h3 class="rd-passo"><i>1</i>Le spese</h3>
+      <div id="rdSpese"></div>
+      <h3 class="rd-passo"><i>2</i>La relazione</h3>
+      ${cinque ? `<label class="campo">Chi siamo (resta anche per i prossimi anni)<textarea id="rdChi" rows="4" maxlength="3000" placeholder="Cos'è la Sezione e cosa fa">${esc(imp.presentazione || '')}</textarea></label>
+      <label class="campo">Anno del 5 per mille (è scritto nell'elenco dell'Agenzia delle Entrate)<input type="text" inputmode="numeric" id="rdAnno" maxlength="9" placeholder="Es. 2025" value="${esc((c0 && c0.annoFin) || '')}"></label>` : ''}
+      <label class="campo">A cosa sono serviti i soldi? Una frase tua<input type="text" id="rdCosa" maxlength="300" placeholder="Es. Tenere aperta la palestra per bambini e adulti" value="${esc((c0 && c0.progetto) || '')}"></label>
+      <div class="campo"><span class="rd-testo">Come abbiamo usato i soldi <button type="button" class="link" id="rdRifai" hidden>Riscrivi la bozza</button></span><textarea id="rdRel" rows="8" maxlength="6000" aria-label="Come abbiamo usato i soldi"></textarea></div>
+      <h3 class="rd-passo"><i>3</i>Finito?</h3>
+      <label class="campo">Rendiconto finito il<input type="date" id="rdFatto" value="${esc((c0 && c0.rendicontatoIl) || '')}"><small class="muto">Con la data, l'avviso sparisce dalla Panoramica.</small></label>
+      <div class="err" id="rdErr" role="alert"></div>
+      <div class="riga-bottoni"><button type="button" class="b" id="rdAnnulla">Annulla</button><span class="riga-bottoni"><button type="button" class="b" id="rdStampa">Salva e stampa</button><button type="submit" class="b b-pri">Salva</button></span></div>
+    </form>`, fin => {
+    const $ = s => fin.querySelector(s);
+    const bozza = () => {
+      const anno = $('#rdAnno') ? $('#rdAnno').value.trim() : '', cosa = $('#rdCosa').value.trim(), tot = conti().reduce((s, y) => s + y.q, 0);
+      const righe = cinque ? perVoce().map(v => `- ${v.nome}, ${euro(v.tot / 100)}: ${v.r.map(y => `${cosaE(y.x)}${v.r.length > 1 || y.q < cent(y.x.importo) ? ` (${parte(y)})` : ''}`).join('; ')}.`) : conti().map(y => `- ${cosaE(y.x)}, ${parte(y)}.`);
+      return [`Il ${dataIt(m.data)} la Sezione ha ricevuto ${euro(m.importo)}${cinque ? ` del 5 per mille${anno ? `, anno ${anno}` : ''}` : c0 && c0.da ? ` da ${c0.da}` : ''}.`,
+        righe.length ? `Con questi soldi ha pagato:\n${righe.join('\n')}` : '', cosa ? `Sono serviti a questo: ${cosa}${/[.!?]$/.test(cosa) ? '' : '.'}` : '', tot < ric ? `Restano da usare ${euro((ric - tot) / 100)}.` : ''].filter(Boolean).join('\n\n');
+    };
+    let aMano = false;
+    const scrivi = () => { if (!aMano) $('#rdRel').value = bozza(); $('#rdRifai').hidden = !aMano; };
+    const disegna = () => {
+      const r = conti(), tot = r.reduce((s, y) => s + y.q, 0), pieno = cinque && tot >= ric;
+      const lista = buone.filter(x => !scelte.includes(x.id) && (!cerca || `${x.descrizione} ${cat[x.categoria].nome}`.toLowerCase().includes(cerca.toLowerCase()))).slice(0, 60);
+      $('#rdSpese').innerHTML = `${proposta ? '<p class="muto rd-nota">Te ne propongo io alcune con la fattura: controllale.</p>' : ''}
+        ${r.map(y => `<div class="rd-riga"><span class="rd-cosa"><b>${esc(y.x.descrizione)}</b><small>${dataIt(giorno(y.x))}${senzaDocumento(y.x) ? ' · <span class="warn-testo">manca il documento</span>' : ''}</small></span><b class="num">${parte(y)}</b><button type="button" class="link" data-togli="${esc(y.x.id)}" aria-label="Togli ${esc(y.x.descrizione)}">✕</button>
+          ${cinque ? `<select data-voce="${esc(y.x.id)}" aria-label="Voce del modulo">${VOCI.map(([id, n]) => `<option value="${id}" ${voce(y.x.id) === id ? 'selected' : ''}>${id} · ${n}</option>`).join('')}</select>` : ''}</div>`).join('') || '<p class="muto rd-nota">Nessuna spesa scelta.</p>'}
+        <span class="ct-barra"><i style="width:${ric ? Math.min(100, tot / ric * 100) : 0}%"></i></span>
+        <div class="ct-somma"><b>${euro(tot / 100)}</b> su ${euro(m.importo)}${tot < ric ? ` · mancano ${euro((ric - tot) / 100)}` : tot > ric ? ` · ${euro((tot - ric) / 100)} in più` : ' · tutto speso'}</div>
+        ${pieno ? '' : `<details class="ct-aggiungi"${aperta || cerca ? ' open' : ''}><summary>Aggiungi una spesa</summary><input type="search" id="rdCerca" placeholder="Cerca tra le spese…" value="${esc(cerca)}">
+          <div class="ct-spese">${lista.map(x => `<div><span>${dataIt(giorno(x))} · ${esc(x.descrizione)}</span><b class="num">${euro(netto(x) / 100)}</b><button type="button" class="link" data-metti="${esc(x.id)}">aggiungi</button></div>`).join('') || '<span class="muto">Nessuna spesa trovata.</span>'}</div></details>`}
+        <p class="muto rd-nota">Non mettere spese già pagate con altri contributi.</p>`;
+      fin.querySelectorAll('[data-togli]').forEach(b => b.onclick = () => { scelte = scelte.filter(k => k !== b.dataset.togli); proposta = false; disegna(); });
+      fin.querySelectorAll('[data-metti]').forEach(b => b.onclick = () => { scelte.push(b.dataset.metti); aperta = true; proposta = false; disegna(); });
+      fin.querySelectorAll('[data-voce]').forEach(s => s.onchange = () => { voci[s.dataset.voce] = s.value; scrivi(); });
+      const dt = fin.querySelector('.ct-aggiungi'); if (dt) dt.ontoggle = () => { aperta = dt.open; };
+      const ce = $('#rdCerca'); if (ce) ce.oninput = () => { cerca = ce.value; const p = ce.selectionStart; disegna(); const n = $('#rdCerca'); n.focus(); n.setSelectionRange(p, p); };
+      scrivi();
+    };
+    disegna();
+    if (c0 && c0.relazione && c0.relazione !== bozza()) { aMano = true; $('#rdRel').value = c0.relazione; scrivi(); }
+    $('#rdRel').oninput = () => { aMano = $('#rdRel').value !== bozza(); scrivi(); };
+    $('#rdRifai').onclick = () => { aMano = false; scrivi(); };
+    $('#rdCosa').oninput = scrivi;
+    if ($('#rdAnno')) $('#rdAnno').oninput = scrivi;
+    $('#rdAnnulla').onclick = ctx.chiudiFinestra;
+    const registra = () => {
+      const chi = ctx.utente.nome, ora = new Date().toISOString(), base = info(db, m) || { id: 'ctb-' + m.id, movimento: m.id, da: '', ricevuta: '', ricevutaIl: '', inseritoDa: chi, inseritoIl: ora };
+      if ($('#rdChi') && $('#rdChi').value.trim() !== (imp.presentazione || '')) salvaImpostazioni({ presentazione: $('#rdChi').value.trim() }, chi);
+      salva('contributi', { ...base, progetto: $('#rdCosa').value.trim(), scadenza: entro, spese: scelte.join(','), voci: cinque ? scelte.map(k => `${k}:${voce(k)}`).join(' ') : '', relazione: $('#rdRel').value.trim(), annoFin: $('#rdAnno') ? $('#rdAnno').value.trim() : '', rendicontatoIl: $('#rdFatto').value, eliminato: false, ...(info(db, m) ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, `Rendiconto: ${m.descrizione}`);
+    };
+    $('#rdMod').onsubmit = e => { e.preventDefault(); registra(); ctx.chiudiFinestra(); ctx.avviso($('#rdFatto')?.value ? 'Rendiconto finito.' : 'Rendiconto salvato.'); ctx.ridisegna(); };
+    $('#rdStampa').onclick = () => {
+      registra();
+      const v = perVoce(), r = conti(), tot = r.reduce((s, y) => s + y.q, 0), testo = x => esc(x).split('\n').filter(Boolean).map(y => `<p>${y}</p>`).join(''), anno = $('#rdAnno') ? $('#rdAnno').value.trim() : '', chi = $('#rdChi') ? $('#rdChi').value.trim() : '';
+      const nome = `${cinque ? `5 per mille${anno ? ` ${anno}` : ''}` : `contributo${c0 && c0.da ? ` di ${c0.da}` : ''}`}`, taglio = '<div style="break-after:page"></div>', firma = `<div class="firma">Data ______________<br><br>${imp.firmaRicevute ? esc(imp.firmaRicevute) + '<br>' : ''}_____________________________<br><small>firma del presidente</small></div>`;
+      stampa(ctx, `Rendiconto ${nome}`, `${enteHtml(imp)}<h1>Relazione sull'uso del ${esc(nome)}</h1>
+        ${chi ? `<h2>Chi siamo</h2>${testo(chi)}` : ''}<h2>Come abbiamo usato i soldi</h2>${testo($('#rdRel').value)}${firma}${taglio}
+        ${enteHtml(imp)}<h1>Elenco delle spese: ${esc(nome)}</h1><p>Ricevuti <b>${euro(m.importo)}</b> il ${dataIt(m.data)}.</p>
+        <table><tr>${cinque ? '<th>Voce</th>' : ''}<th>Pagata il</th><th>Documento e descrizione</th><th class="n">Importo usato</th></tr>
+        ${[...r].filter(y => y.q).sort((a, b) => (cinque ? voce(a.x.id).localeCompare(voce(b.x.id)) : 0) || giorno(a.x).localeCompare(giorno(b.x))).map(y => `<tr>${cinque ? `<td>${voce(y.x.id)}</td>` : ''}<td>${dataIt(giorno(y.x))}</td><td>${esc(y.x.descrizione)}${y.x.documento ? `<br><small>${esc(y.x.documento)}</small>` : ''}</td><td class="n">${parte(y)}</td></tr>`).join('')}
+        <tr class="tot"><td colspan="${cinque ? 3 : 2}">Totale</td><td class="n">${euro(tot / 100)}</td></tr></table>
+        ${cinque ? `${taglio}<h1>Numeri da copiare nel Modello A del Ministero</h1><p>Il modulo si compila al computer, si stampa e lo firma il presidente. Poi ci alleghi l'elenco delle spese e la relazione.</p><p><a href="${MODELLO_A}" target="_blank" rel="noopener">Apri il Modello A</a></p>
+        <table><tr><td>Rendiconto anno finanziario</td><td class="n">${esc(anno) || 'da scrivere'}</td></tr><tr><td>Data di percezione del contributo</td><td class="n">${dataIt(m.data)}</td></tr><tr><td>Importo percepito</td><td class="n">${euro(m.importo)}</td></tr>
+        ${v.map(y => `<tr><td>${y.id} · ${y.nome}</td><td class="n">${euro(y.tot / 100)}</td></tr>`).join('')}<tr class="tot"><td>Totale</td><td class="n">${euro(tot / 100)}</td></tr></table>` : ''}`);
+      ctx.ridisegna();
+    };
+  });
 }
