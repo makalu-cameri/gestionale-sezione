@@ -3,6 +3,7 @@ import { contabili, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImpo
 import { origine } from '../origine.js';
 import { daAssociare } from './banca.js';
 import { aggiornaDifferenze } from './cassa.js';
+import { apriRegistrazione } from './sede.js';
 
 const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, senzaBanca: false, voce: '', origine: '' };
 let f = { ...VUOTO };
@@ -273,7 +274,7 @@ function leggi(ctx, m, dest) {
     </div>`, fin => {
     fin.querySelector('#mChiudi').onclick = ctx.chiudiFinestra;
     const a = fin.querySelector('#mApri');
-    if (a) { a.onclick = () => { ctx.chiudiFinestra(); ctx.vai(dest, dest === 'cassa' ? { sposta: m.id } : dest === 'banca' ? { riga: (origine(db, m) || {}).riga } : null); }; setTimeout(() => a.focus(), 30); }
+    if (a) { a.onclick = () => { ctx.chiudiFinestra(); if (dest === 'sede') { apriRegistrazione(ctx, '', m.data); return; } ctx.vai(dest, dest === 'cassa' ? { sposta: m.id } : dest === 'banca' ? { riga: (origine(db, m) || {}).riga } : ['spese', 'contributi'].includes(dest) ? { apri: m.id } : null); }; setTimeout(() => a.focus(), 30); }
   });
 }
 

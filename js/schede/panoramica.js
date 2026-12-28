@@ -38,7 +38,7 @@ export default {
       ${tondo({
         sx: ['Dove sono i soldi', db.conti.map(c => [breve(c), euro(s[c.id] || 0), `data-conto="${esc(c.id)}"`])],
         tot: [annoInCorso ? 'Soldi oggi' : 'Soldi', euro(totaleLiquidita), annoInCorso ? '' : `al 31/12/${anno}`],
-        dx: ["Com'è andato l'anno", [['Entrate', euro(ent), '', 'pf-e'], ['Uscite', euro(usc), '', 'pf-u'], [ent - usc >= 0 ? 'Avanzo' : 'Disavanzo', euro(ent - usc), '', 'pf-a']]],
+        dx: ["Com'è andato l'anno", [['Entrate', euro(ent), 'data-conto-di="E"', 'pf-e'], ['Uscite', euro(usc), 'data-conto-di="U"', 'pf-u'], [ent - usc >= 0 ? 'Avanzo' : 'Disavanzo', euro(ent - usc), 'data-conto-di="A"', 'pf-a']]],
         sotto: [diversi.length ? `Senza le righe da sistemare in Banca: ${diversi.map(c => `${esc(breve(c))} ${euro(scritti[c.id] || 0)}`).join(' · ')}` : '', futuri ? `${futuri === 1 ? 'Escluso 1 movimento' : `Esclusi ${futuri} movimenti`} con data futura` : '']
       })}
 
@@ -72,6 +72,7 @@ export default {
     el.onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
+      if (b.dataset.contoDi) { daDove(ctx, delAnno, cat, b.dataset.contoDi); return; }
       if (b.dataset.vai === 'rimborsi') ctx.vai('spese');
       else if (b.dataset.vai === 'senzaDoc') ctx.vai('spese', { senzaDoc: true });
       else if (b.dataset.vai) ctx.vai('prima-nota', { [b.dataset.vai]: true });
@@ -79,3 +80,43 @@ export default {
     };
   }
 };
+
+const tondi = v => Math.round(v * 100) / 100;
+
+function vociAnno(delAnno, cat, lato) {
+  const voci = new Map();
+  for (const m of delAnno) {
+    const c = cat[m.categoria];
+    if (m.tipo === 'G' || !c || !c.voce || (c.tipo || m.tipo) !== lato) continue;
+    if (!voci.has(c.id)) voci.set(c.id, { nome: c.nome, tot: 0, mov: [] });
+    const x = voci.get(c.id), v = c.tipo && c.tipo !== m.tipo ? -m.importo : m.importo;
+    x.tot = tondi(x.tot + v); x.mov.push({ m, v });
+  }
+  const righe = [...voci.values()].sort((a, b) => b.tot - a.tot);
+  return { righe, tot: tondi(righe.reduce((t, x) => t + x.tot, 0)) };
+}
+
+function daDove(ctx, delAnno, cat, quale) {
+  const { anno } = ctx, E = vociAnno(delAnno, cat, 'E'), U = vociAnno(delAnno, cat, 'U'), avanzo = tondi(E.tot - U.tot);
+  const nome = quale === 'E' ? 'Entrate' : quale === 'U' ? 'Uscite' : avanzo >= 0 ? 'Avanzo' : 'Disavanzo', col = quale === 'E' ? 'e' : quale === 'U' ? 'u' : 'pd-a';
+  const segno = (v, primo) => v < 0 ? '− ' : primo ? '' : '+ ';
+  const riga = (x, i) => `<details class="ca-voce"><summary><span>${esc(x.nome)}</span><b class="num">${segno(x.tot, !i)}${euro(Math.abs(x.tot))}</b></summary><ul class="ca-lista">${[...x.mov].sort((a, b) => b.m.data.localeCompare(a.m.data)).map(({ m, v }) => `<li><div class="ca-r"><span class="num ca-g">${dataIt(m.data).slice(0, 5)}</span><span class="ca-c">${esc(m.descrizione)}</span><b class="num">${v < 0 ? '− ' : ''}${euro(Math.abs(v))}</b></div></li>`).join('')}</ul></details>`;
+  const fuori = delAnno.filter(m => m.tipo !== 'G' && !cat[m.categoria]?.voce).length;
+  const corpo = quale === 'A'
+    ? `<button type="button" class="ca-voce pd-vai" data-di="E"><span>Entrate</span><b class="num e">${euro(E.tot)}</b></button>
+       <button type="button" class="ca-voce pd-vai" data-di="U"><span>Uscite</span><b class="num u">− ${euro(U.tot)}</b></button>`
+    : (quale === 'E' ? E : U).righe.map(riga).join('') || '<p class="muto">Ancora niente quest\'anno.</p>';
+  ctx.apriFinestra(`<div class="modulo">
+    <h2>${nome} ${anno}</h2>
+    <div class="ca-perche">
+      <p class="muto">${quale === 'A' ? 'Entrate meno uscite.' : `Somma di tutte le ${nome.toLowerCase()} dell'anno. Tocca una voce per vedere i movimenti.`}</p>
+      ${corpo}
+      <div class="ca-voce ca-voce-tot"><span>${nome}</span><b class="num ${col}">= ${euro(quale === 'E' ? E.tot : quale === 'U' ? U.tot : avanzo)}</b></div>
+      ${fuori ? `<p class="muto" style="margin-top:8px">${fuori === 1 ? 'Non contato 1 movimento' : `Non contati ${fuori} movimenti`} fuori dal bilancio.</p>` : ''}
+    </div>
+    <div class="riga-bottoni"><span></span><button type="button" class="b" id="pdChiudi">Chiudi</button></div>
+  </div>`, fin => {
+    fin.querySelector('#pdChiudi').onclick = ctx.chiudiFinestra;
+    fin.querySelectorAll('[data-di]').forEach(b => b.onclick = () => daDove(ctx, delAnno, cat, b.dataset.di));
+  });
+}

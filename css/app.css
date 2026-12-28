@@ -726,6 +726,9 @@ div.ca-voce,.ca-voce>summary{display:flex;justify-content:space-between;align-it
 .ca-voce b{white-space:nowrap}
 .ca-voce .ca-lista{max-height:260px;overflow:auto;padding:0 0 6px 16px}
 .ca-voce-tot{font-weight:700;border-top:1px solid var(--line-strong)}
+.pd-vai{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;padding:9px 0;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;font-size:14px;color:inherit;text-align:left;cursor:pointer}
+.pd-vai>span::before{content:'▸';color:var(--brand);margin-right:6px}
+.pd-a{color:var(--brand)}
 .ca-forse{margin:0;padding-left:20px;font-size:14px}
 .ca-forse li{padding:3px 0}
 .ca-cassa{gap:10px}
