@@ -1,6 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, cestinaDocumento, attendiSalvataggi, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, valoriListino, listiniSedeAnni, listinoNegliAltriAnni, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis } from '../modello.js';
+import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, daContributi, valoriListino, listiniSedeAnni, listinoNegliAltriAnni, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis } from '../modello.js';
 
 const SEZIONI = [
   ['guida', 'Guida all\'uso'],
@@ -341,7 +341,7 @@ function listino(el, ctx) {
   const L = listinoSede(db, A);
   const uso = {};
   vivi(db.sede).forEach(r => { uso[r.voce] = (uso[r.voce] || 0) + 1; });
-  const opzCat = sel => `<option value="">Senza categoria</option>` + db.categorie.filter(c => c.tipo === 'E' && (c.attiva !== false || c.id === sel)).map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.nome)}${c.attiva === false ? ' (disattivata)' : ''}</option>`).join('');
+  const opzCat = sel => `<option value="">Senza categoria</option>` + db.categorie.filter(c => c.tipo === 'E' && (c.id === sel || (c.attiva !== false && !daContributi(db, { categoria: c.id })))).map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.nome)}${c.attiva === false ? ' (disattivata)' : ''}</option>`).join('');
   const pid = String(db.impostazioni.ponteId || '');
   const google = ctx.modalita === 'google';
   const chiave = `${ctx.modalita}|${pid}`;
@@ -364,7 +364,7 @@ function listino(el, ctx) {
 
   const confronto = () => {
     const D = T.map(t => {
-      const l = listinoSede(db, t.anno);
+      const l = listinoSede(db, t.anno).filter(v => !daContributi(db, v));
       return { anno: t.anno, l, v: Object.fromEntries(l.filter(v => v.attiva !== false).map(v => [v.id, v])), spente: l.filter(v => v.attiva === false), Q: quoteCentrale(db, t.anno) };
     });
     const valori = (d, id) => {
@@ -446,11 +446,11 @@ function listino(el, ctx) {
       <h2>Modifichi il tesseramento ${A}</h2>
       <p class="muto" style="margin:4px 0 14px">Vale per gli incassi da novembre ${A - 1} a ottobre ${A}. Le modifiche valgono solo per il ${A}; le voci nuove compaiono anche negli altri anni, non attive. Le registrazioni già fatte restano come sono.</p>
       <h3>Listino sede</h3>
-      <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite, donazioni); 0 = gratis.
+      <div class="spiega" style="margin-bottom:12px">Le voci che compaiono nella Serata in sede. Prezzo vuoto = importo da scrivere ogni volta (gite); 0 = gratis.
         Attenzione al nome delle quote: Soci e quote riconosce ordinari, familiari, giovani, juniores e nuove iscrizioni anche dal nome.</div>
       <table class="tab-dati" id="qcListino">
         <tr><th style="width:34%">Voce</th><th style="width:130px">Prezzo (€)</th><th>Categoria nei movimenti</th><th style="width:80px">Usata</th><th style="width:80px">Attiva</th><th style="width:110px"></th></tr>
-        ${L.map(v => `<tr data-id="${esc(v.id)}" class="${v.attiva === false ? 'spenta' : ''}">
+        ${L.map(v => `<tr data-id="${esc(v.id)}" class="${v.attiva === false ? 'spenta' : ''}"${daContributi(db, v) ? ' hidden' : ''}>
           <td><input type="text" data-campo="nome" value="${esc(v.nome)}" maxlength="60" aria-label="Nome voce"></td>
           <td><input type="text" inputmode="decimal" data-campo="prezzo" value="${prezzoCampo(v)}" placeholder="libero" aria-label="Prezzo"></td>
           <td><select data-campo="categoria" aria-label="Categoria">${opzCat(v.categoria)}</select></td>

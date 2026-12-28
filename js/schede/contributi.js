@@ -56,7 +56,7 @@ export default {
     const tutte = contabili(db).filter(m => m.tipo === 'E' && tipoContributo(db, m)).map(m => ({ m, t: tipoContributo(db, m), c: info(db, m), da: chiDa(db, m, info(db, m)), piu: righeSede(db, m).length > 1 }));
     const anno_ = tutte.filter(x => x.m.data.startsWith(String(anno)));
     const somma = id => anno_.filter(x => x.t.id === id).reduce((s, x) => s + x.m.importo, 0);
-    const donazioni = anno_.filter(x => x.t.id === 'donazione');
+    const donazioni = anno_.filter(x => x.t.id === 'altro');
     const senzaRic = donazioni.filter(x => !inContanti(db, x.m) && !x.piu && !(x.c && x.c.ricevuta)).length;
     const pubblici = somma('pubblico');
     const aperti = tutte.filter(x => x.c && x.c.scadenza && !x.c.rendicontatoIl).sort((a, b) => a.c.scadenza.localeCompare(b.c.scadenza));
@@ -70,14 +70,14 @@ export default {
     const segni = x => {
       const p = [];
       if (x.m.allegato) { const url = linkDocumento(x.m.allegato); p.push(url ? `<span class="sp-clip" data-allegato="${esc(x.m.allegato)}" data-titolo="${esc(x.m.descrizione || 'Documento')}" data-ferma title="Apri il documento">📎</span>` : '<span class="sp-clip" title="In simulazione il file non viene caricato">📎</span>'); }
-      if (x.t.id === 'donazione') p.push(inContanti(db, x.m) ? '<span class="pillola" title="Le donazioni in contanti non danno sconti sulle tasse">contanti</span>' : x.c && x.c.ricevuta ? `<span class="pillola ct-ok">ricevuta ${esc(x.c.ricevuta)}</span>` : x.piu ? '<span class="pillola" title="Più donatori nella stessa serata">più donatori</span>' : '<span class="pillola warn">senza ricevuta</span>');
+      if (x.t.id === 'altro') p.push(inContanti(db, x.m) ? '<span class="pillola" title="Le donazioni in contanti non danno sconti sulle tasse">contanti</span>' : x.c && x.c.ricevuta ? `<span class="pillola ct-ok">ricevuta ${esc(x.c.ricevuta)}</span>` : x.piu ? '<span class="pillola" title="Più donatori nella stessa serata">più donatori</span>' : '<span class="pillola warn">senza ricevuta</span>');
       if (x.c && x.c.scadenza) p.push(x.c.rendicontatoIl ? '<span class="pillola ct-ok">rendicontato</span>' : '<span class="pillola">da rendicontare</span>');
       return p.join('');
     };
 
     el.innerHTML = `<div class="griglia" style="gap:16px">
       ${tondo({
-        sx: ['Da chi', [['Privati e CAI', euro(somma('privati'))], ['5 per mille', euro(somma('cinque'))], ['Enti pubblici', euro(pubblici)], ['Donazioni', euro(somma('donazione'))]]],
+        sx: ['Da chi', [['Privati e CAI', euro(somma('privati'))], ['5 per mille', euro(somma('cinque'))], ['Enti pubblici', euro(pubblici)], ['Altro', euro(somma('altro'))]]],
         tot: ['Ricevuti', euro(anno_.reduce((t, x) => t + x.m.importo, 0))],
         dx: ['Da sistemare', [['Senza ricevuta', senzaRic], ['Da rendicontare', aperti.length]]]
       })}
@@ -99,7 +99,7 @@ export default {
         ${mesi.length ? mesi.map(g => `<div class="sp-mese"><span>${MESI_LUNGHI[g.k]}</span><span class="num">${euro(g.tot)}</span></div>
           ${g.righe.map(x => `<button type="button" class="sp-riga" data-mov="${esc(x.m.id)}">
             <span class="dt num">${dataIt(x.m.data)}</span>
-            <span class="sp-cosa"><b>${esc(x.da || x.m.descrizione)}</b><small>${esc(x.t.nome)}${x.c && x.c.progetto ? ' · ' + esc(x.c.progetto) : x.da ? ' · ' + esc(x.m.descrizione) : ' · da completare'} · ${esc(conto[x.m.conto] || '')}</small></span>
+            <span class="sp-cosa"><b>${esc(x.da || x.m.descrizione)}</b><small>${esc(x.t.nome)}${x.c && x.c.progetto ? ' · ' + esc(x.c.progetto) : x.da ? ' · ' + esc(x.m.descrizione) : ''} · ${esc(conto[x.m.conto] || '')}</small></span>
             <span class="sp-doc">${segni(x)}</span>
             <span class="num e">${euro(x.m.importo)}</span>
           </button>`).join('')}`).join('')
@@ -138,7 +138,7 @@ function apri(ctx, m, pre, qui) {
   const lock = solo ? 'disabled' : '';
   const lockF = fissi ? 'disabled' : '';
   const r = m || { data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', documento: '', allegato: '', nota: '', conto: (db.conti.find(x => x.tipo === 'banca') || db.conti[0] || {}).id, ...(pre || {}) };
-  let tipo = (m && tipoContributo(db, m) || TIPI_CONTRIBUTO[0]).id;
+  let tipo = (m && tipoContributo(db, m) || TIPI_CONTRIBUTO.find(t => t.id === 'privati')).id;
   let categoria = r.categoria;
   let contoSel = r.conto;
   let allegato = r.allegato || '';
@@ -158,11 +158,11 @@ function apri(ctx, m, pre, qui) {
         <label class="campo"${qui ? ' hidden' : ''}>Data dell'incasso<input type="date" id="ctData" value="${esc(r.data)}" ${lockF} required></label>
         <label class="campo">Importo in euro<input type="text" inputmode="decimal" id="ctImp" value="${r.importo === '' ? '' : String(r.importo).replace('.', ',')}" placeholder="0,00" ${lockF} required></label>
       </div>
-      <label class="campo"><span id="ctDaL">Da chi</span><input type="text" id="ctDa" value="${esc(m ? chiDa(db, m, c0) : '')}" maxlength="120" required></label>
+      <label class="campo"><span id="ctDaL">Da chi (facoltativo)</span><input type="text" id="ctDa" value="${esc(m ? chiDa(db, m, c0) : '')}" maxlength="120"></label>
       ${o ? `<div class="voce-info">${o.testo}${sedeR.length > 1 ? ' Riunisce le donazioni di più persone della stessa serata: la ricevuta si può fare solo per un donatore alla volta.' : ''} <button type="button" class="link" id="ctOrig">Apri ${esc(o.nome)}</button></div>` : ''}
       <div class="campo"${qui ? ' hidden' : ''}>Arrivato su<div class="seg sp-pagata" role="group" aria-label="Conto">${db.conti.map(x => `<button type="button" data-c="${esc(x.id)}" ${lockF}>${esc(x.nome)}</button>`).join('')}</div></div>
       <div class="voce-info" id="ctInfo"></div>
-      <label class="campo" id="ctProgL">Per quale progetto o finalità<input type="text" id="ctProg" value="${esc(c0 ? c0.progetto : '')}" placeholder="Es. Manutenzione sentieri" maxlength="160"></label>
+      <label class="campo" id="ctProgL"><span id="ctProgT"></span><input type="text" id="ctProg" value="${esc(c0 ? c0.progetto : '')}" maxlength="160"></label>
       <div id="ctRend">
         <div class="due">
           <label class="campo">Scadenza del rendiconto<input type="date" id="ctScad" value="${esc(c0 ? c0.scadenza : '')}"></label>
@@ -207,12 +207,13 @@ function apri(ctx, m, pre, qui) {
       if (!cats.some(x => x.id === categoria)) categoria = (cats[0] || {}).id || '';
       $('#ctCat').innerHTML = cats.map(x => `<option value="${esc(x.id)}" ${x.id === categoria ? 'selected' : ''}>${esc(x.nome)}</option>`).join('') || '<option value="">Nessuna categoria con questa voce di bilancio</option>';
       $('#ctCatL').hidden = cats.length === 1;
-      const don = tipo === 'donazione';
-      $('#ctDaL').textContent = don ? 'Chi ha donato' : tipo === 'cinque' ? 'Da chi (di solito Agenzia delle Entrate o Ministero)' : 'Ente o soggetto che ha dato il contributo';
-      $('#ctProgL').hidden = don;
+      const don = tipo === 'altro';
+      if (don) $('#ctCatL').after($('#ctProgL')); else $('#ctRend').before($('#ctProgL'));
+      $('#ctProgT').textContent = don ? 'Che cos\'è (facoltativo)' : 'Per quale progetto o finalità (facoltativo)';
+      $('#ctProg').placeholder = don ? 'Es. Donazione' : 'Es. Manutenzione sentieri';
       $('#ctRend').hidden = don;
       const contanti = (db.conti.find(x => x.id === contoSel) || {}).tipo === 'cassa';
-      $('#ctInfo').textContent = don ? (contanti ? 'Donazione in contanti: va registrata, ma non dà diritto a sconti sulle tasse per chi dona.' : `Il donatore può chiedere la ricevuta per lo sconto sulle tasse: ${qui ? 'la prepari poi in Contributi e donazioni' : 'dopo il salvataggio usa il pulsante Ricevuta'}.`)
+      $('#ctInfo').textContent = don ? (contanti ? 'Se è una donazione in contanti, non dà diritto a sconti sulle tasse per chi dona.' : `Se è una donazione, chi l'ha fatta può chiedere la ricevuta per lo sconto sulle tasse: ${qui ? 'la prepari poi in Contributi e donazioni' : 'dopo il salvataggio usa il pulsante Ricevuta'}.`)
         : tipo === 'cinque' ? 'Il 5 per mille va speso per le attività della Sezione e rendicontato entro 12 mesi dall\'accredito.' : 'Se il bando chiede un rendiconto, inserisci la scadenza e collega le spese pagate con questo contributo.';
       $('#ctRic').hidden = nuovo || !don || contanti || sedeR.length > 1;
       $('#ctStRend').hidden = nuovo || don;
@@ -231,14 +232,14 @@ function apri(ctx, m, pre, qui) {
     fin.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tipo = b.dataset.t; segna(); });
     fin.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { contoSel = b.dataset.c; segna(); });
     $('#ctCat').onchange = () => { categoria = $('#ctCat').value; };
-    $('#ctImp').oninput = () => { if (tipo !== 'donazione') disegnaSpese(); };
+    $('#ctImp').oninput = () => { if (tipo !== 'altro') disegnaSpese(); };
     $('#ctData').onchange = () => segna();
     $('#ctAnnulla').onclick = ctx.chiudiFinestra;
     const og = $('#ctOrig'); if (og) og.onclick = () => { ctx.chiudiFinestra(); ctx.vai(o.pagina); };
     $('#ctRic').onclick = () => ricevuta(ctx, m, c0);
     $('#ctStRend').onclick = () => rendiconto(ctx, m, c0, attivi(db).filter(x => collegate.has(x.id)));
     segna(); disegnaAll();
-    if (qui) $('#ctDa').focus({ preventScroll: true }); else if (nuovo) setTimeout(() => $('#ctImp').focus(), 30);
+    if (qui) $('#ctImp').focus({ preventScroll: true }); else if (nuovo) setTimeout(() => $('#ctImp').focus(), 30);
 
     const del = $('#ctElimina');
     if (del) del.onclick = () => {
@@ -251,27 +252,28 @@ function apri(ctx, m, pre, qui) {
     $('#ctMod').onsubmit = async e => {
       e.preventDefault();
       const importo = fissi ? Number(m.importo) : leggiImporto($('#ctImp').value), data = fissi ? m.data : $('#ctData').value, da = $('#ctDa').value.trim();
-      const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 50,00).' : qui && importo > Number(pre.importo) + 0.004 ? `Al massimo ${euro(Number(pre.importo))}: è quanto resta da associare.` : !da ? 'Scrivi da chi arriva.' : !categoria ? 'Manca una categoria con questa voce di bilancio: aggiungila in Amministrazione.' : '';
+      const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 50,00).' : qui && importo > Number(pre.importo) + 0.004 ? `Al massimo ${euro(Number(pre.importo))}: è quanto resta da associare.` : !categoria ? 'Manca una categoria con questa voce di bilancio: aggiungila in Amministrazione.' : '';
       if (err) { $('#ctErr').textContent = err; return; }
       const chi = ctx.utente.nome, ora = new Date().toISOString();
+      const cosa = tipo === 'altro' ? $('#ctProg').value.trim() || 'Altro contributo' : TIPI_CONTRIBUTO.find(x => x.id === tipo).nome;
       if (file && !solo) {
         $('#ctSalva').disabled = true; $('#ctSalva').textContent = 'Carico il documento…'; $('#ctErr').textContent = '';
-        try { allegato = await caricaDocumento(file, `${data} ${da}`); }
+        try { allegato = await caricaDocumento(file, `${data} ${da || cosa}`); }
         catch (er) { $('#ctErr').textContent = 'Documento non caricato: ' + er.message; $('#ctSalva').disabled = false; $('#ctSalva').textContent = qui ? 'Associa' : 'Salva'; return; }
       }
-      const t = TIPI_CONTRIBUTO.find(x => x.id === tipo), don = tipo === 'donazione';
-      const descrizione = m && m.descrizione && !nuovo ? m.descrizione : `${t.nome} da ${da}`;
+      const don = tipo === 'altro';
+      const descrizione = m && m.descrizione && !nuovo ? m.descrizione : da ? `${cosa} da ${da}` : cosa;
       const scritto = qui ? qui.associa({ categoria, importo, descrizione, documento: $('#ctDoc').value.trim(), allegato }, $('#ctNota').value.trim()) : null;
       if (qui && !scritto) return;
       const mov = scritto || (solo ? m : { ...(m || { contoDest: '' }), id: m ? m.id : nuovoId('m'), tipo: 'E', data, importo, descrizione, categoria, conto: fissi ? m.conto : contoSel, documento: $('#ctDoc').value.trim(), allegato, nota: $('#ctNota').value.trim(), eliminato: false,
         ...(nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora }) });
       if (!solo && !qui) salva('movimenti', mov, chi, `${descrizione} ${euro(importo)}`);
       salva('contributi', { ...(c0 || { id: 'ctb-' + mov.id, ricevuta: '', ricevutaIl: '', inseritoDa: chi, inseritoIl: ora }), movimento: mov.id, da,
-        progetto: don ? '' : $('#ctProg').value.trim(), scadenza: don ? '' : $('#ctScad').value, rendicontatoIl: don ? '' : $('#ctFatto').value,
-        spese: don ? '' : [...collegate].join(','), eliminato: false, ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, `Contributo da ${da}`);
+        progetto: $('#ctProg').value.trim(), scadenza: don ? '' : $('#ctScad').value, rendicontatoIl: don ? '' : $('#ctFatto').value,
+        spese: don ? '' : [...collegate].join(','), eliminato: false, ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) }, chi, da ? `Contributo da ${da}` : cosa);
       if (qui) { qui.dopo(); return; }
       ctx.chiudiFinestra();
-      ctx.avviso(nuovo ? (don && (db.conti.find(x => x.id === contoSel) || {}).tipo !== 'cassa' ? 'Donazione registrata: riaprila per preparare la ricevuta.' : 'Registrato.') : 'Modifica salvata.');
+      ctx.avviso(nuovo ? (don && (db.conti.find(x => x.id === contoSel) || {}).tipo !== 'cassa' ? 'Registrato: se serve la ricevuta, riaprilo.' : 'Registrato.') : 'Modifica salvata.');
       ctx.disegnaAnni?.();
       ctx.ridisegna();
     };

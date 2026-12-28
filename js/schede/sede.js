@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi, fila } from '../modello.js';
+import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, daContributi, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi, fila } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -155,7 +155,7 @@ function disegna(el, ctx) {
   const delAnno = listinoSede(db, annoListino);
   const listino = [...delAnno, ...tutte.filter(v => bozza.voci[v.id] && !delAnno.some(x => x.id === v.id))];
   const vociNote = [...listino, ...tutte.filter(v => !listino.some(x => x.id === v.id))];
-  const attive = listino.filter(v => v.attiva !== false || bozza.voci[v.id]);
+  const attive = listino.filter(v => (v.attiva !== false && !daContributi(db, v)) || bozza.voci[v.id]);
   const inEvidenza = vociDavanti();
   const davanti = attive.filter(v => inEvidenza.has(v.id));
   const gruppi = GRUPPI_SEDE.map(g => ({ ...g, voci: attive.filter(v => !inEvidenza.has(v.id) && gruppoSede(v) === g.id) })).filter(g => g.voci.length);

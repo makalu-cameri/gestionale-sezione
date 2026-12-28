@@ -72,15 +72,16 @@ export function valore(m) { return m.tipo === 'E' ? m.importo : m.tipo === 'U' ?
 
 export function attivi(db) { return db.movimenti.filter(m => !m.eliminato); }
 export const TIPI_CONTRIBUTO = [
-  { id: 'donazione', voce: 'A.E.4', nome: 'Donazione', plurale: 'Donazioni' },
   { id: 'cinque', voce: 'A.E.5', nome: '5 per mille', plurale: '5 per mille' },
   { id: 'privati', voce: 'A.E.6', nome: 'Contributo da privati o CAI', plurale: 'Privati e CAI' },
-  { id: 'pubblico', voce: 'A.E.8', nome: 'Contributo pubblico', plurale: 'Enti pubblici' }
+  { id: 'pubblico', voce: 'A.E.8', nome: 'Contributo pubblico', plurale: 'Enti pubblici' },
+  { id: 'altro', voce: 'A.E.4', nome: 'Altro', plurale: 'Altro' }
 ];
 export function tipoContributo(db, m) {
   const c = db.categorie.find(x => x.id === m.categoria);
   return c ? TIPI_CONTRIBUTO.find(t => t.voce === c.voce) || null : null;
 }
+export const daContributi = (db, v) => !!tipoContributo(db, v);
 export const TIPI_DOC = [['scontrino', 'Scontrino'], ['fattura', 'Fattura'], ['ricevuta', 'Ricevuta'], ['altro', 'Altro']];
 export const latoDi = (m, cat) => m.tipo === 'G' ? 'G' : cat[m.categoria]?.tipo || m.tipo;
 export const senzaDocumento = (m, cat) => m.tipo === 'U' && !m.documento && !m.allegato && !(cat && latoDi(m, cat) === 'E');
@@ -201,7 +202,7 @@ export const GRUPPI_SEDE = [
   { id: 'recupero', nome: 'Recupero quote', voce: v => /recuper/i.test(v.nome) },
   { id: 'assicurazioni', nome: 'Assicurazioni', voce: v => v.categoria === 'assic_tess' || /assicur|massimal|infortun/i.test(v.nome) },
   { id: 'quote', nome: 'Altre quote', voce: v => v.categoria === 'quote' },
-  { id: 'altro', nome: 'Gite, donazioni, altro', voce: () => true }
+  { id: 'altro', nome: 'Gite e altro', voce: () => true }
 ];
 export const gruppoSede = v => GRUPPI_SEDE.find(g => g.voce(v)).id;
 

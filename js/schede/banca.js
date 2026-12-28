@@ -1,6 +1,6 @@
 import { salva, salvaMolti, salvaImpostazioni, elimina, leggiPonteTutto, caricaDocumento, linkDocumento, ponteSimulazione } from '../dati.js';
 import {
-  euro, esc, dataIt, oggi, sedeAttive, nuovoId, leggiImporto, MESI, listinoSede, vociSedeTutte, gratis, annoTessera, vociDavanti, GRUPPI_SEDE, gruppoSede, CONSEGNA, consegnaDi,
+  euro, esc, dataIt, oggi, sedeAttive, nuovoId, leggiImporto, MESI, listinoSede, vociSedeTutte, daContributi, gratis, annoTessera, vociDavanti, GRUPPI_SEDE, gruppoSede, CONSEGNA, consegnaDi,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, incassiDi, effettoSuBanca, statoBanca, regolaPer, regoleBanca, movimentoBanca, dataPos, POS_TRANSITO,
   categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto, tondo
 } from '../modello.js';
@@ -1587,7 +1587,7 @@ function apriRiga(ctx, idRiga) {
           </div>` : `
           <div id="eCtb" hidden>
             <div class="due">
-              <label class="campo">Da chi<input type="text" id="eDa" maxlength="120" value="${esc(c0 ? c0.da : '')}"></label>
+              <label class="campo">Da chi (facoltativo)<input type="text" id="eDa" maxlength="120" value="${esc(c0 ? c0.da : '')}"></label>
               <label class="campo" id="eProgL">Progetto o finalità<input type="text" id="eProg" maxlength="200" value="${esc(c0 ? c0.progetto : '')}" placeholder="facoltativo"></label>
             </div>
             <label class="campo" id="eScadL" hidden>Da rendicontare entro<input type="date" id="eScad" value="${esc(c0 ? c0.scadenza : '')}"></label>
@@ -1600,7 +1600,7 @@ function apriRiga(ctx, idRiga) {
       const pre = p && p.tipo === 'come' && mostraProp ? { categoria: p.scelte ? '' : p.m.categoria, descrizione: p.descrizione, tipoDoc: p.doc, num: p.m.documento === 'Estratto conto' ? p.m.documento : '', da: p.scelte ? '' : ((db.contributi || []).find(c => c.movimento === p.m.id && !c.eliminato) || {}).da || '' } : { categoria: '', descrizione: r.descrizione, tipoDoc: '', num: '', da: '' };
       if (pre.tipoDoc && !doc.tipo && !doc.scelto) doc.tipo = pre.tipoDoc;
       const chiGiorno = accreditoPos(r) && dp ? dp : r.data;
-      const chiVoci = listinoSede(db, annoTessera(chiGiorno)).filter(v => (v.attiva !== false && !gratis(v)) || chiE.voci[v.id]);
+      const chiVoci = listinoSede(db, annoTessera(chiGiorno)).filter(v => (v.attiva !== false && !gratis(v) && !daContributi(db, v)) || chiE.voci[v.id]);
       const chiTot = () => Object.values(chiE.voci).reduce((t, x) => t + cent(leggiImporto(x.importo) || 0), 0);
       const chiConto = () => { const t = chiTot(), d = cent(resto) - t; return !t ? `Da registrare ${soldiC(cent(resto))}` : `${soldiC(t)} su ${soldiC(cent(resto))} · ${!d ? 'torna tutto' : d > 0 ? `restano ${soldiC(d)}` : `${soldiC(-d)} in più della riga`}`; };
       const chiCls = () => { const t = chiTot(); return !t ? 'muto' : t === cent(resto) ? 'bk-somma ok' : 'bk-somma'; };
@@ -1644,7 +1644,7 @@ function apriRiga(ctx, idRiga) {
         </div>` : `
         <div id="pCtb" hidden>
           <div class="due">
-            <label class="campo">Da chi<input type="text" id="pDa" maxlength="120" value="${esc(pre.da)}"></label>
+            <label class="campo">Da chi (facoltativo)<input type="text" id="pDa" maxlength="120" value="${esc(pre.da)}"></label>
             <label class="campo" id="pProgL">Progetto o finalità<input type="text" id="pProg" maxlength="200" placeholder="facoltativo"></label>
           </div>
           <label class="campo" id="pScadL" hidden>Da rendicontare entro<input type="date" id="pScad"></label>
@@ -1803,7 +1803,7 @@ function apriRiga(ctx, idRiga) {
         </div>`;
 
       const SPIEGA = {
-        voce: verso === 'E' ? 'Soldi nuovi: quota, gita, donazione… Se sono più cose, aggiungile una alla volta.' : 'Una spesa nuova: scegli la categoria e allega il documento.',
+        voce: verso === 'E' ? 'Soldi nuovi: quota, gita… Se sono più cose, aggiungile una alla volta.' : 'Una spesa nuova: scegli la categoria e allega il documento.',
         giro: verso === 'E' ? 'Soldi che erano già in cassa: non sono un nuovo incasso.' : 'Soldi che passano in cassa: non sono una spesa.',
         abbina: verso === 'U' ? 'Le uscite che hai già scritto: spunta quella giusta.' : 'Le entrate che hai già scritto: spunta quella giusta.'
       };
@@ -2200,7 +2200,7 @@ function apriRiga(ctx, idRiga) {
           if (!c) return;
           const t = tipoContributo(db, { categoria: $('#eCat').value }), rend = !!t && (t.id === 'cinque' || t.id === 'pubblico');
           c.hidden = !t;
-          $('#eProgL').hidden = !t || t.id === 'donazione';
+          $('#eProgL').hidden = !t;
           $('#eScadL').hidden = !rend;
           if (t && t.id === 'cinque' && !$('#eScad').value) $('#eScad').value = `${Number(em.data.slice(0, 4)) + 1}${em.data.slice(4)}`;
         };
@@ -2247,7 +2247,6 @@ function apriRiga(ctx, idRiga) {
           if (!des) return eErr('Scrivi una descrizione.');
           const tN = m.tipo === 'E' ? tipoContributo(db, { categoria: cat }) : null, c0 = contributoDi(m);
           const da = tN ? $('#eDa').value.trim() : '';
-          if (tN && !da) return eErr('Scrivi da chi arriva il contributo.');
           const togliCtb = !!c0 && !tN;
           if (cambiaImp || cat !== m.categoria) {
             const testo = ['Cambia il bilancio', togliCtb ? (c0.ricevuta ? `si toglie il contributo con la ricevuta n. ${c0.ricevuta}` : 'si toglie il contributo') : '', c0 && tN && cambiaImp && c0.ricevuta ? `la ricevuta n. ${c0.ricevuta} ha il vecchio importo` : ''].filter(Boolean).join(', ') + ': conferma';
@@ -2263,10 +2262,10 @@ function apriRiga(ctx, idRiga) {
           salva('movimenti', { ...m, categoria: cat, importo: imp, descrizione: des, ...extra, modificatoDa: chi, modificatoIl: ora }, chi, `${des} ${euro(imp)}`);
           if (togliCtb) elimina('contributi', c0.id, chi, 'tolto: la categoria non è più un contributo');
           else if (tN) {
-            const don = tN.id === 'donazione', rend = tN.id === 'cinque' || tN.id === 'pubblico';
+            const don = tN.id === 'altro', rend = tN.id === 'cinque' || tN.id === 'pubblico';
             const nuovoC = { ...(c0 || { id: 'ctb-' + m.id, movimento: m.id, ricevuta: '', ricevutaIl: '', rendicontatoIl: '', spese: '', inseritoDa: chi, inseritoIl: ora }), eliminato: false, da,
-              progetto: don ? '' : $('#eProg').value.trim(), scadenza: rend ? $('#eScad').value : don ? '' : (c0 ? c0.scadenza : ''), ...(don ? { rendicontatoIl: '', spese: '' } : {}), ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) };
-            if (!c0 || ['da', 'progetto', 'scadenza', 'rendicontatoIl', 'spese'].some(x => String(nuovoC[x] || '') !== String(c0[x] || ''))) salva('contributi', nuovoC, chi, `Contributo da ${da}`);
+              progetto: $('#eProg').value.trim(), scadenza: rend ? $('#eScad').value : don ? '' : (c0 ? c0.scadenza : ''), ...(don ? { rendicontatoIl: '', spese: '' } : {}), ...(c0 ? { modificatoDa: chi, modificatoIl: ora } : {}) };
+            if (!c0 || ['da', 'progetto', 'scadenza', 'rendicontatoIl', 'spese'].some(x => String(nuovoC[x] || '') !== String(c0[x] || ''))) salva('contributi', nuovoC, chi, da ? `Contributo da ${da}` : 'Contributo');
           }
           riallinea();
           mod = ''; dopo();
@@ -2309,7 +2308,7 @@ function apriRiga(ctx, idRiga) {
         if (!c) return;
         const t = contributo(), rend = !!t && (t.id === 'cinque' || t.id === 'pubblico');
         c.hidden = !t;
-        $('#pProgL').hidden = !t || t.id === 'donazione';
+        $('#pProgL').hidden = !t;
         $('#pScadL').hidden = !rend;
         if (t && t.id === 'cinque' && !$('#pScad').value) $('#pScad').value = `${Number(r.data.slice(0, 4)) + 1}${r.data.slice(4)}`;
       };
@@ -2341,7 +2340,6 @@ function apriRiga(ctx, idRiga) {
         if (!$('#pCat').value) return err('Scegli la categoria.');
         if (!imp) return err(`Scrivi un importo tra 0,01 e ${euro(resto)}.`);
         const t = contributo(), da = t ? $('#pDa').value.trim() : '';
-        if (t && !da) return err('Scrivi da chi arriva il contributo.');
         const descrizione = $('#pDes').value.trim(), extra = {};
         const testo0 = pa.textContent;
         if (verso === 'U') {
@@ -2358,8 +2356,8 @@ function apriRiga(ctx, idRiga) {
         collega(ctx, rr, mov, true);
         if (t) {
           const rend = t.id === 'cinque' || t.id === 'pubblico';
-          salva('contributi', { id: 'ctb-' + mov.id, movimento: mov.id, da, progetto: t.id === 'donazione' ? '' : $('#pProg').value.trim(), scadenza: rend ? $('#pScad').value : '',
-            spese: '', ricevuta: '', ricevutaIl: '', rendicontatoIl: '', inseritoDa: chi, inseritoIl: new Date().toISOString(), eliminato: false }, chi, `Contributo da ${da}`);
+          salva('contributi', { id: 'ctb-' + mov.id, movimento: mov.id, da, progetto: $('#pProg').value.trim(), scadenza: rend ? $('#pScad').value : '',
+            spese: '', ricevuta: '', ricevutaIl: '', rendicontatoIl: '', inseritoDa: chi, inseritoIl: new Date().toISOString(), eliminato: false }, chi, da ? `Contributo da ${da}` : 'Contributo');
         }
         riallinea();
         dopo();
