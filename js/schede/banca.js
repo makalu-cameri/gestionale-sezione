@@ -2,8 +2,7 @@ import { salva, salvaMolti, salvaImpostazioni, elimina, leggiPonteTutto, caricaD
 import {
   euro, esc, dataIt, oggi, sedeAttive, nuovoId, leggiImporto, MESI, listinoSede, vociSedeTutte, daContributi, gratis, annoTessera, vociDavanti, GRUPPI_SEDE, gruppoSede, CONSEGNA, consegnaDi,
   leggiEstratto, improntaBanca, contoBanca, collegatiDi, incassiDi, effettoSuBanca, statoBanca, regolaPer, regoleBanca, movimentoBanca, dataPos, POS_TRANSITO,
-  categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto, tondo
-} from '../modello.js';
+  categoriePalestra, contantiPrimaDi, TIPI_DOC, tipoContributo, saldi, nomeCompleto, tondo, titoloMovimento } from '../modello.js';
 import { apriRegistrazione, registraVisita } from './sede.js';
 import { donazioneQui } from './contributi.js';
 import { spesaQui } from './spese.js';
@@ -858,6 +857,7 @@ function parteDi(ix, p, r) {
 const metIncasso = r => accreditoPos(r) ? 'POS' : metodoRiga(r);
 const dataIncasso = r => accreditoPos(r) ? dataPos(r) : r.data;
 const vocePal = m => String(m.descrizione || '').split(' · ')[1] || 'Palestra';
+const titoloPal = m => { const t = titoloMovimento(m); return t === m.descrizione ? vocePal(m) : t; };
 
 function palestraDi(ix, data, met, righe) {
   if (!data) return [];
@@ -883,7 +883,7 @@ function sommaPalestra(cand, need, tutti) {
   return f && f.n === 1 ? f.l : null;
 }
 
-const nomiPalestra = (q, rif) => { q.nuove = q.nuove.map(v => v && v.tipo === 'banca' && String(v.m.id).startsWith('pal-') ? { ...v, titolo: vocePal(v.m), sotto: `Palestra ${giornoCorto(v.m.data, rif)}` } : v); return q; };
+const nomiPalestra = (q, rif) => { q.nuove = q.nuove.map(v => v && v.tipo === 'banca' && String(v.m.id).startsWith('pal-') ? { ...v, titolo: titoloPal(v.m), sotto: `Palestra ${giornoCorto(v.m.data, rif)}` } : v); return q; };
 
 function mancaA(ix, a) {
   const p = a.prop;
@@ -1058,7 +1058,7 @@ function titoloVoce(x) {
   if (x.tipo === 'diff' && eMancanti(x.m)) return nomeMancanti(x.m);
   if (x.tipo === 'sede') return x.nome || 'Senza nome';
   const d = String(x.m.descrizione || '');
-  if (x.tipo === 'pal') return d.split(' · ')[1] || d || 'Palestra';
+  if (x.tipo === 'pal') return titoloPal(x.m);
   if (x.tipo === 'banca') return d || 'Movimento';
   return d.replace(/\s*\(.*\)\s*$/, '') || 'Differenza';
 }
@@ -1710,7 +1710,7 @@ function apriRiga(ctx, idRiga) {
           else if (p.righe.length > 1) { const v = `<p class="bk-arrivi">Vale per ${p.righe.length} righe: ${arrivi(p.righe, p.giri)}</p>`; if (p.righe.every(accreditoPos)) testa += v; else sotto += v; }
         } else if (p.tipo === 'gia') {
           titolo = verso === 'U' ? (p.mov.length === 1 ? 'Uscita già scritta, stesso importo' : 'Uscite già scritte, stesso importo') : p.mov.length === 1 ? 'Entrata già scritta, stesso importo' : 'Entrate già scritte, stesso importo';
-          righe = p.mov.map(m => liSemplice(String(m.id).startsWith('pal-t-') ? vocePal(m) : m.descrizione, String(m.id).startsWith('pal-t-') ? `Palestra ${giornoCorto(m.data, r.data)}` : `${descMov(m)} · ${dataIt(m.data)}`, cent(effettoSuBanca(m, banca)), 'd:' + m.id));
+          righe = p.mov.map(m => liSemplice(String(m.id).startsWith('pal-t-') ? titoloPal(m) : m.descrizione, String(m.id).startsWith('pal-t-') ? `Palestra ${giornoCorto(m.data, r.data)}` : `${descMov(m)} · ${dataIt(m.data)}`, cent(effettoSuBanca(m, banca)), 'd:' + m.id));
         } else if (p.tipo === 'passaggio') {
           titolo = 'Proposta: passaggio in banca';
           righe = [liSemplice('Passaggio in banca', `da ${nomeT}`, p.giri[0].c)];

@@ -1,5 +1,5 @@
 import { saldiVeri } from './banca.js';
-import { saldi, attivi, contabili, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO } from '../modello.js';
+import { saldi, attivi, contabili, euro, esc, dataIt, MESI, valore, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -65,7 +65,7 @@ export default {
 
         <div class="carta">
           <h2>Ultimi movimenti</h2>
-          <ul class="elenco">${ultimi.map(m => `<li><span><span class="muto num">${dataIt(m.data)}</span> · ${esc(m.descrizione)}<br><small class="muto">${esc(nomeConto[m.conto] || '')}</small></span><b class="num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m))}</b></li>`).join('') || '<li class="muto">Nessun movimento</li>'}</ul>
+          <ul class="elenco">${ultimi.map(m => `<li><span><span class="muto num">${dataIt(m.data)}</span> · ${esc(titoloMovimento(m))}<br><small class="muto">${esc(nomeConto[m.conto] || '')}</small></span><b class="num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m))}</b></li>`).join('') || '<li class="muto">Nessun movimento</li>'}</ul>
         </div>
     </div>`;
 
@@ -100,7 +100,7 @@ function daDove(ctx, delAnno, cat, quale) {
   const { anno } = ctx, E = vociAnno(delAnno, cat, 'E'), U = vociAnno(delAnno, cat, 'U'), avanzo = tondi(E.tot - U.tot);
   const nome = quale === 'E' ? 'Entrate' : quale === 'U' ? 'Uscite' : avanzo >= 0 ? 'Avanzo' : 'Disavanzo', col = quale === 'E' ? 'e' : quale === 'U' ? 'u' : 'pd-a';
   const segno = (v, primo) => v < 0 ? '− ' : primo ? '' : '+ ';
-  const riga = (x, i) => `<details class="ca-voce"><summary><span>${esc(x.nome)}</span><b class="num">${segno(x.tot, !i)}${euro(Math.abs(x.tot))}</b></summary><ul class="ca-lista">${[...x.mov].sort((a, b) => b.m.data.localeCompare(a.m.data)).map(({ m, v }) => `<li><div class="ca-r"><span class="num ca-g">${dataIt(m.data).slice(0, 5)}</span><span class="ca-c">${esc(m.descrizione)}</span><b class="num">${v < 0 ? '− ' : ''}${euro(Math.abs(v))}</b></div></li>`).join('')}</ul></details>`;
+  const riga = (x, i) => `<details class="ca-voce"><summary><span>${esc(x.nome)}</span><b class="num">${segno(x.tot, !i)}${euro(Math.abs(x.tot))}</b></summary><ul class="ca-lista">${[...x.mov].sort((a, b) => b.m.data.localeCompare(a.m.data)).map(({ m, v }) => `<li><div class="ca-r"><span class="num ca-g">${dataIt(m.data).slice(0, 5)}</span><span class="ca-c">${esc(titoloMovimento(m))}</span><b class="num">${v < 0 ? '− ' : ''}${euro(Math.abs(v))}</b></div></li>`).join('')}</ul></details>`;
   const fuori = delAnno.filter(m => m.tipo !== 'G' && !cat[m.categoria]?.voce).length;
   const corpo = quale === 'A'
     ? `<button type="button" class="ca-voce pd-vai" data-di="E"><span>Entrate</span><b class="num e">${euro(E.tot)}</b></button>

@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { contabili, euro, esc, dataIt, leggiImporto, nuovoId } from '../modello.js';
+import { contabili, euro, esc, dataIt, leggiImporto, nuovoId, titoloMovimento } from '../modello.js';
 import { inArrivo, saldiVeri, saldiScritti, casseVere, conteDi } from './banca.js';
 
 const BANCONOTE = [10000, 5000, 2000, 1000, 500];
@@ -128,7 +128,7 @@ function perche(db, id, data, contato, atteso, c) {
   </div>`;
 }
 
-const titoloMov = m => String(m.descrizione || '').replace(/ · contanti$/i, '').replace(/^(Serata in sede) \d\d\/\d\d\/\d{4}/, '$1').replace(/^Palestra · /, '');
+const titoloMov = m => titoloMovimento(m).replace(/ · contanti$/i, '').replace(/^(Serata in sede) \d\d\/\d\d\/\d{4}/, '$1').replace(/^Palestra · /, '');
 
 export default {
   id: 'cassa',

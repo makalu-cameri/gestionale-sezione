@@ -49,6 +49,8 @@ function movimentoDi(r, R) {
   };
 }
 
+const soloNome = (m, v) => !m.eliminato && Math.abs(Number(m.importo) - v.importo) <= 0.004 && m.data === v.data;
+
 const diverso = (m, v) => Math.abs(Number(m.importo) - v.importo) > 0.004
   || /Corsi giovani/i.test(m.descrizione || '')
   || (v.id.startsWith('pal-t-') && (m.data !== v.data || m.descrizione !== v.descrizione));
@@ -86,7 +88,7 @@ function piano(ctx, totali, tx, R) {
   }
   for (const s of Object.values(mesi)) {
     s.mancano = s.nuovi.some(v => !v.categoria || !v.conto);
-    s.inBanca = [...s.obsoleti.map(m => m.id), ...s.aggiornati.map(x => x.m.id)].filter(id => usati.has(id)).length;
+    s.inBanca = [...s.obsoleti.map(m => m.id), ...s.aggiornati.filter(x => !soloNome(x.m, x.v)).map(x => x.m.id)].filter(id => usati.has(id)).length;
     s.daFare = s.nuovi.length + s.aggiornati.length + s.obsoleti.length;
   }
   return mesi;
@@ -189,7 +191,7 @@ function registra(ctx, st, nome) {
   const chi = ctx.utente.nome, ora = new Date().toISOString();
   const record = [
     ...st.nuovi.map(v => ({ ...v, inseritoDa: chi, inseritoIl: ora, eliminato: false })),
-    ...st.aggiornati.map(({ m, v }) => ({ ...m, importo: v.importo, data: v.data, descrizione: v.descrizione, nota: v.nota, documento: v.documento, conto: String(m.id).startsWith('pal-t-') ? v.conto || m.conto : m.conto, categoria: m.categoria || v.categoria, eliminato: false, modificatoDa: chi, modificatoIl: ora })),
+    ...st.aggiornati.map(({ m, v }) => soloNome(m, v) && v.id.startsWith('pal-t-') ? { ...m, descrizione: v.descrizione, modificatoDa: chi, modificatoIl: ora } : ({ ...m, importo: v.importo, data: v.data, descrizione: v.descrizione, nota: v.nota, documento: v.documento, conto: String(m.id).startsWith('pal-t-') ? v.conto || m.conto : m.conto, categoria: m.categoria || v.categoria, eliminato: false, modificatoDa: chi, modificatoIl: ora })),
     ...st.obsoleti.map(m => ({ ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora }))
   ];
   const parti = [st.nuovi.length && `${st.nuovi.length} ${st.nuovi.length === 1 ? 'nuovo' : 'nuovi'}`, st.aggiornati.length && `${st.aggiornati.length} ${st.aggiornati.length === 1 ? 'aggiornato' : 'aggiornati'}`, st.obsoleti.length && `${st.obsoleti.length} ${st.obsoleti.length === 1 ? 'tolto' : 'tolti'}`].filter(Boolean);
@@ -269,7 +271,7 @@ function collega(el, ctx) {
   el.innerHTML = `<div class="griglia g2">
     <div class="carta"><h2>Collega il gestionale della palestra</h2>
       <p class="muto" style="margin-top:0">Si crea un foglio "Ponte palestra" in questo account e lo si condivide con l'account Google della palestra.
-      La palestra ci scrive ogni ora i pagamenti ricevuti e i totali mensili, senza nomi.</p>
+      La palestra ci scrive ogni ora i pagamenti ricevuti, con il nome di chi ha pagato, e i totali mensili.</p>
       <label class="campo">Account Google della palestra
         <input type="email" id="ponteAccount" autocomplete="off" spellcheck="false" value="${esc(ctx.db.impostazioni.ponteAccount || '')}"></label>
       <button class="b b-pri" id="creaPonte" type="button">Crea il foglio ponte</button>

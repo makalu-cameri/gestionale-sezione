@@ -338,10 +338,15 @@ export const LISTINO_PALESTRA_BASE = [
   { nome: 'Ingresso singolo adulti', prezzo: 5, attivita: SERATE }
 ];
 
+export function titoloMovimento(m) {
+  const d = String(m.descrizione || ''), p = d.split(' · ');
+  return String(m.id).startsWith('pal-t-') && p.length > 3 ? `${p[2]} · ${p[1]}` : d;
+}
+
 export function movimentoTransazione(t, R) {
   return {
     id: `pal-t-${t.id}`, data: t.data,
-    descrizione: `Palestra · ${t.voce} · ${t.metodo}`,
+    descrizione: ['Palestra', t.voce, t.nome, t.metodo].filter(Boolean).join(' · '),
     importo: t.importo, tipo: 'E',
     categoria: R.cat[t.attivita] || '', conto: R.conto[t.metodo] || '', contoDest: '',
     documento: 'Ponte palestra',

@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { contabili, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore, tipoContributo, latoDi, fila } from '../modello.js';
+import { contabili, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore, tipoContributo, latoDi, fila, titoloMovimento } from '../modello.js';
 import { origine } from '../origine.js';
 import { daAssociare } from './banca.js';
 import { aggiornaDifferenze } from './cassa.js';
@@ -224,7 +224,7 @@ function disegnaRighe(el, ctx, daCapo) {
     const imp = m.tipo === 'G' ? '↔ ' + euro(m.importo) : euro(valore(m));
     html += `<button type="button" class="riga" data-id="${esc(m.id)}">
       <span class="dt num">${esc(dataIt(giorno(m)))}</span>
-      <span class="ds"><b>${esc(m.descrizione)}</b><small class="mobile">${esc(dataIt(giorno(m)))} · ${m.parteDi ? `parte di ${euro(m.parteDi)}` : esc(nomeCat)}</small>${m.parteDi ? `<small class="dt">parte di ${euro(m.parteDi)}</small>` : m.pagato ? `<small class="dt">${m.attesa ? 'non ancora in banca' : `${m.tipo === 'U' ? 'scritta' : 'pagato'} il ${dataIt(m.pagato)}`}</small>` : m.documento ? `<small class="dt">${esc(m.documento)}</small>` : ''}</span>
+      <span class="ds"><b>${esc(titoloMovimento(m))}</b><small class="mobile">${esc(dataIt(giorno(m)))} · ${m.parteDi ? `parte di ${euro(m.parteDi)}` : esc(nomeCat)}</small>${m.parteDi ? `<small class="dt">parte di ${euro(m.parteDi)}</small>` : m.pagato ? `<small class="dt">${m.attesa ? 'non ancora in banca' : `${m.tipo === 'U' ? 'scritta' : 'pagato'} il ${dataIt(m.pagato)}`}</small>` : m.documento ? `<small class="dt">${esc(m.documento)}</small>` : ''}</span>
       <span class="ct">${esc(nomeCat)}</span>
       <span class="cn ct">${esc(nomeConto)}</span>
       <span class="imp num ${m.tipo === 'E' ? 'e' : m.tipo === 'U' ? 'u' : ''}">${imp}</span>
@@ -263,7 +263,7 @@ function leggi(ctx, m, dest) {
 
   ctx.apriFinestra(`
     <div class="modulo">
-      <h2>${esc(m.descrizione || 'Movimento')}</h2>
+      <h2>${esc(titoloMovimento(m) || 'Movimento')}</h2>
       <ul class="elenco">${righe.map(([t, v]) => `<li><span class="muto">${t}</span><span>${v}</span></li>`).join('')}</ul>
       ${String(m.nota || '').replace(/\s*\[ricevuti [^\]]+\]/, '').trim() ? `<div class="voce-info">${esc(String(m.nota).replace(/\s*\[ricevuti [^\]]+\]/, '').trim())}</div>` : ''}
       <div class="meta">Inserito da ${esc(m.inseritoDa || '?')}${m.modificatoDa ? ` · ultima modifica di ${esc(m.modificatoDa)}` : ''}</div>

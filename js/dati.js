@@ -464,7 +464,7 @@ const seratePonte = v => oggetti(v)
 function transazioniPonte(v) {
   const visti = new Set();
   return oggetti(v)
-    .map(x => ({ id: String(x.id ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80), data: giornoPonte(x.data), attivita: attivitaPalestra(x.attivita) || 'Palestra', voce: String(x.voce || '').trim() || 'Incasso', metodo: metodoPonte(x.metodo), importo: Math.round((typeof x.importo === 'number' ? x.importo : leggiImporto(x.importo) || 0) * 100) / 100, aggiornato: istantePonte(x.aggiornato) }))
+    .map(x => ({ id: String(x.id ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80), data: giornoPonte(x.data), attivita: attivitaPalestra(x.attivita) || 'Palestra', voce: String(x.voce || '').trim() || 'Incasso', metodo: metodoPonte(x.metodo), nome: String(x.nome || '').replace(/[·\s]+/g, ' ').trim().slice(0, 80), importo: Math.round((typeof x.importo === 'number' ? x.importo : leggiImporto(x.importo) || 0) * 100) / 100, aggiornato: istantePonte(x.aggiornato) }))
     .filter(x => x.id && x.data && x.importo > 0 && !visti.has(x.id) && visti.add(x.id))
     .map(x => ({ ...x, mese: x.data.slice(0, 7) }));
 }
@@ -486,7 +486,7 @@ export async function leggiPonte(id) {
 }
 
 export async function leggiPonteTutto(id) {
-  const [t, s, x] = await Promise.all(['Totali!A:G', "'Vendite serate'!A:H", 'Transazioni!A:G'].map(r => intervalloPonte(id, r)));
+  const [t, s, x] = await Promise.all(['Totali!A:G', "'Vendite serate'!A:H", 'Transazioni'].map(r => intervalloPonte(id, r)));
   return {
     totali: t ? totaliPonte(t) : await leggiPonte(id),
     serate: conIntestazione(s, 'data') ? seratePonte(s) : null,
