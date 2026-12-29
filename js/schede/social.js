@@ -4,7 +4,7 @@ import { esc, dataIt, nuovoId, oggi, MESI } from '../modello.js';
 const ARGOMENTI = ['Gite', '80 anni', 'Sede', 'Palestra', 'Altro'];
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
-const MAX_FOTO = 10, MAX_TESTO = 2200, MAX_HASHTAG = 30, LATO = 1440;
+const MAX_FOTO = 10, MAX_TESTO = 2200, MAX_HASHTAG = 30, LATO = 1920;
 const CONTROLLI = {
   post: [
     ['foto', 'Le foto sono nostre o abbiamo il permesso di usarle.'],
@@ -230,7 +230,7 @@ function apriGita(ctx) {
 function apri(ctx, p) {
   const r = leggiRiga(p || { fb: true, ig: true, argomento: 'Altro' });
   const nuovo = !p, sola = r.stato === 'uscito', pronto = r.stato === 'pronto', blocco = sola ? 'disabled' : '';
-  let tipo = r.tipo, argomento = r.argomento, rete = r.ig || !r.fb ? 'ig' : 'fb', numero = 0, occupato = false, chiusa = false;
+  let tipo = r.tipo, argomento = r.argomento, rete = r.ig || !r.fb ? 'ig' : 'fb', numero = 0, occupato = false;
   const foto = r.foto.map(doc => ({ k: String(++numero), doc, url: '', file: null, guasta: false }));
   const indirizzi = [];
 
@@ -282,7 +282,9 @@ function apri(ctx, p) {
     $('#sclNote').value = r.note;
     $('#sclTesto').value = r.testo;
     const indirizzo = blob => { const u = URL.createObjectURL(blob); indirizzi.push(u); return u; };
-    fin.addEventListener('close', () => { chiusa = true; indirizzi.forEach(u => URL.revokeObjectURL(u)); }, { once: true });
+    const chiusa = () => !fin.open || !modulo.isConnected;
+    const pulisci = () => { if (!chiusa()) return; fin.removeEventListener('close', pulisci); indirizzi.forEach(u => URL.revokeObjectURL(u)); };
+    fin.addEventListener('close', pulisci);
 
     const leggi = () => ({
       tipo, argomento, titolo: $('#sclTitolo').value.trim(), data: $('#sclData').value, ora: $('#sclOra').value,
@@ -346,8 +348,8 @@ function apri(ctx, p) {
       if (f && !f.guasta) { f.guasta = true; rivedi(f); }
     }, true);
     foto.forEach(async f => {
-      try { const b = await leggiDocumento(f.doc); if (chiusa) return; f.url = indirizzo(b); }
-      catch { if (chiusa) return; f.guasta = true; }
+      try { const b = await leggiDocumento(f.doc); if (chiusa()) return; f.url = indirizzo(b); }
+      catch { if (chiusa()) return; f.guasta = true; }
       rivedi(f);
     });
 
@@ -424,11 +426,11 @@ function apri(ctx, p) {
       for (const s of scelte.slice(0, posto)) {
         try {
           const file = await riduci(s);
-          if (chiusa) return;
+          if (chiusa()) return;
           foto.push({ k: String(++numero), doc: '', url: indirizzo(file), file, guasta: false });
           buone++;
         } catch { illeggibili++; }
-        if (chiusa) return;
+        if (chiusa()) return;
       }
       sblocca();
       if (illeggibili) messaggi.push(`${illeggibili === 1 ? 'Una foto non si apre' : `${illeggibili} foto non si aprono`}: prova con un file JPG o PNG.`);
@@ -454,12 +456,12 @@ function apri(ctx, p) {
         for (const f of nuove) {
           try { f.doc = await caricaDocumento(f.file, `Social ${v.data || 'senza data'} ${v.titolo}`.trim(), v.data ? v.data.slice(0, 4) : String(ctx.anno)); }
           catch (e) {
-            if (chiusa) return;
+            if (chiusa()) return;
             sblocca(); aggiorna();
             errore(`Foto non caricata, non ho salvato niente: ${esc(e.message)}`);
             return;
           }
-          if (chiusa) return;
+          if (chiusa()) return;
         }
       }
       registra(v, stato, messaggio);
