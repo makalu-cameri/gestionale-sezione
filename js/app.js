@@ -17,16 +17,9 @@ import soci from './schede/soci.js';
 import spese, { speseSenzaDocumento } from './schede/spese.js';
 import contributi from './schede/contributi.js';
 import cassa from './schede/cassa.js';
-import { prossima } from './schede/prossimamente.js';
+import social from './schede/social.js';
 
 const $ = s => document.querySelector(s);
-
-const prossime = {
-  social: prossima('social', 'Social', 'Secondo passo del progetto: Instagram e Facebook.', [
-    'Calendario dei post e bozze.',
-    'Pubblicazione programmata tramite uno script privato: la chiave di Meta non sta mai nel codice.'
-  ])
-};
 
 const GRUPPI = [
   ['', [panoramica]],
@@ -36,7 +29,7 @@ const GRUPPI = [
   ['Controllo', [banca, cassa]],
   ['Soci', [soci]],
   ['Risultati', [bilancio]],
-  ['-', [prossime.social, amministrazione]]
+  ['-', [social, amministrazione]]
 ];
 const SCHEDE = GRUPPI.flatMap(g => g[1]);
 

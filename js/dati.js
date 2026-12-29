@@ -3,8 +3,8 @@ import { CONFIG } from './config.js';
 import { api, foglioId, scaricaFile } from './google.js';
 import { leggiFoglio } from './foglio.js';
 
-const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi', 'contributi', 'conte', 'promemoria'];
-export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], promemoria: [], impostazioni: {} };
+const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi', 'contributi', 'conte', 'promemoria', 'social'];
+export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], promemoria: [], social: [], impostazioni: {} };
 
 let magazzino = null;
 export let modalita = 'prova';
@@ -109,7 +109,7 @@ const prova = {
 };
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
-const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', piattaforma: 'Piattaforma', anticipi: 'Anticipi', contributi: 'Contributi', conte: 'Conte cassa', promemoria: 'Promemoria', impostazioni: 'Impostazioni' };
+const SCHEDE = { movimenti: 'Movimenti', categorie: 'Categorie', conti: 'Conti', registro: 'Registro', sede: 'Sede', banca: 'Banca', piattaforma: 'Piattaforma', anticipi: 'Anticipi', contributi: 'Contributi', conte: 'Conte cassa', promemoria: 'Promemoria', social: 'Social', impostazioni: 'Impostazioni' };
 const COLONNE = {
   movimenti: ['id', 'data', 'descrizione', 'importo', 'tipo', 'categoria', 'conto', 'contoDest', 'documento', 'nota', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'tipoDoc', 'allegato', 'ritenuta', 'f24'],
   categorie: ['id', 'nome', 'tipo', 'voce', 'attiva'],
@@ -122,18 +122,19 @@ const COLONNE = {
   contributi: ['id', 'movimento', 'da', 'progetto', 'scadenza', 'spese', 'ricevuta', 'ricevutaIl', 'rendicontatoIl', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'voci', 'relazione', 'annoFin'],
   conte: ['id', 'data', 'conto', 'contato', 'atteso', 'tagli', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'eliminato', 'modificatoDa', 'modificatoIl', 'dopo'],
   promemoria: ['id', 'data', 'testo', 'ripete', 'dal', 'fatto', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
+  social: ['id', 'data', 'ora', 'tipo', 'titolo', 'argomento', 'note', 'fb', 'ig', 'testo', 'foto', 'controlli', 'stato', 'gruppo', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   impostazioni: ['chiave', 'valore']
 };
 const NUMERI = new Set(['importo', 'saldoIniziale', 'contato', 'atteso']);
 const DATE = new Set(['data', 'valuta', 'scadenza', 'ricevutaIl', 'rendicontatoIl', 'dataPagamento', 'dataRegistrazione', 'dal', 'fatto']);
 const giornoFoglio = v => new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10);
-const SI_NO = new Set(['eliminato', 'attiva']);
+const SI_NO = new Set(['eliminato', 'attiva', 'fb', 'ig']);
 const lettera = n => { let s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 const ultimaColonna = t => lettera(COLONNE[t].length - 1);
 const cella = v => v === undefined || v === null ? '' : v;
 const rigaDi = (t, r) => COLONNE[t].map(c => cella(r[c]));
 
-const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map(), piattaforma: new Map(), anticipi: new Map(), contributi: new Map(), conte: new Map(), promemoria: new Map() };
+const righe = { movimenti: new Map(), categorie: new Map(), conti: new Map(), registro: new Map(), sede: new Map(), banca: new Map(), piattaforma: new Map(), anticipi: new Map(), contributi: new Map(), conte: new Map(), promemoria: new Map(), social: new Map() };
 
 async function assicuraSchede(id) {
   const r = await api('GET', `${SHEETS}/${encodeURIComponent(id)}?fields=sheets.properties.title`);
@@ -523,7 +524,7 @@ export async function carica(m) {
 let chiAttuale = '?';
 export function impostaChi(nome) { chiAttuale = nome || '?'; }
 
-const ANNULLABILI = new Set(['movimenti', 'sede', 'banca', 'anticipi', 'contributi', 'conte', 'promemoria']);
+const ANNULLABILI = new Set(['movimenti', 'sede', 'banca', 'anticipi', 'contributi', 'conte', 'promemoria', 'social']);
 const senzaFirma = r => { if (!r || r.eliminato) return ''; const { modificatoDa, modificatoIl, ...x } = r; return JSON.stringify(x); };
 let passi = [], giro = 0, giroAperto = false;
 function ricorda(tabella, id, prima, dopo) {

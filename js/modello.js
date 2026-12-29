@@ -541,7 +541,7 @@ export function configurazioneIniziale() {
 export function statoSimulazione() {
   const c = configurazioneIniziale();
   return {
-    movimenti: [], categorie: c.categorie, conti: c.conti, registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], promemoria: [],
+    movimenti: [], categorie: c.categorie, conti: c.conti, registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], promemoria: [], social: [],
     impostazioni: { ...c.impostazioni, nomeSezione: 'CAI Sezione di Cameri (simulazione)', inizioConti: '2025-01-01', quoteCentrale: JSON.stringify({ ord: 27.5, fam: 15.25, gio: 9.5, ass1: 12.5, ass2: 5.15 }) }
   };
 }
