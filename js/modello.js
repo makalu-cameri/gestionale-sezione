@@ -541,7 +541,7 @@ export function configurazioneIniziale() {
 export function statoSimulazione() {
   const c = configurazioneIniziale();
   return {
-    movimenti: [], categorie: c.categorie, conti: c.conti, registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [],
+    movimenti: [], categorie: c.categorie, conti: c.conti, registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], promemoria: [],
     impostazioni: { ...c.impostazioni, nomeSezione: 'CAI Sezione di Cameri (simulazione)', inizioConti: '2025-01-01', quoteCentrale: JSON.stringify({ ord: 27.5, fam: 15.25, gio: 9.5, ass1: 12.5, ass2: 5.15 }) }
   };
 }
@@ -575,6 +575,17 @@ export const rendicontiAperti = db => attivi(db).filter(m => m.tipo === 'E').map
   const t = tipoContributo(db, m), c = t && (db.contributi || []).find(x => x.movimento === m.id && !x.eliminato) || null;
   return t && t.id !== 'altro' ? { m, t, c, entro: (c && c.scadenza) || (t.id === 'cinque' ? traUnAnno(m.data) : '') } : null;
 }).filter(x => x && x.entro && !(x.c && x.c.rendicontatoIl)).sort((a, b) => a.entro.localeCompare(b.entro));
+
+export function prossimaVolta(p, oggi) {
+  if (!p.ripete) return '';
+  const [a, m, g] = (p.dal || p.data).split('-').map(Number), dopo = p.data > oggi ? p.data : oggi;
+  for (let k = 1; ; k++) {
+    const mesi = m - 1 + k * (p.ripete === 'anno' ? 12 : 1), anno = a + Math.floor(mesi / 12), mese = mesi % 12;
+    const d = new Date(Date.UTC(anno, mese, Math.min(g, new Date(Date.UTC(anno, mese + 1, 0)).getUTCDate()))).toISOString().slice(0, 10);
+    if (d > dopo) return d;
+  }
+}
+export const promemoriaAperti = db => (db.promemoria || []).filter(p => !p.eliminato && !p.fatto && p.data);
 
 export const COLORI_GRUPPI = ['#3f73b8', '#e39a4a', '#7a5fc0', '#14a096', '#a45f3c', '#e58ab0'];
 const GRUPPI_BASE = {

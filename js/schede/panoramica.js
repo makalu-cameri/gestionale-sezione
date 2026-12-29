@@ -1,8 +1,8 @@
 import { scaricaExcel } from '../brogliaccio.js';
 import { saldiVeri, soldiPerGiorno } from './banca.js';
 import { finestraConto } from './cassa.js';
-import { salva } from '../dati.js';
-import { saldi, attivi, contabili, euro, esc, dataIt, MESI, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, titoloMovimento, f24Aperti, rendicontiAperti, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
+import { salva, elimina } from '../dati.js';
+import { saldi, attivi, contabili, euro, esc, dataIt, MESI, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, titoloMovimento, f24Aperti, rendicontiAperti, promemoriaAperti, prossimaVolta, nuovoId, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -79,6 +79,23 @@ export default {
     el.onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
+      if (b.dataset.avTutti) {
+        const altri = el.querySelector('#avAltri'), apro = altri.hidden, niente = el.querySelector('.av-niente');
+        altri.hidden = !apro; b.setAttribute('aria-expanded', String(apro));
+        if (niente) niente.hidden = apro;
+        b.textContent = apro ? 'Chiudi' : `Vedi tutti (${b.dataset.avTutti})`;
+        return;
+      }
+      if (b.dataset.prNuovo) { finestraPromemoria(ctx); return; }
+      if (b.dataset.prApri) { finestraPromemoria(ctx, db.promemoria.find(p => p.id === b.dataset.prApri)); return; }
+      if (b.dataset.prFatto) {
+        if (b.dataset.conferma !== '1') { b.dataset.conferma = '1'; b.textContent = 'Conferma'; return; }
+        const p = promemoriaAperti(db).find(x => x.id === b.dataset.prFatto), chi = ctx.utente.nome;
+        if (!p) { ctx.ridisegna(); return; }
+        const poi = prossimaVolta(p, oggi());
+        salva('promemoria', { ...p, ...(poi ? { data: poi } : { fatto: oggi() }), modificatoDa: chi, modificatoIl: new Date().toISOString() }, chi, `Promemoria fatto: ${p.testo}`);
+        ctx.avviso(poi ? `Fatto. Il prossimo è il ${dataIt(poi)}.` : 'Promemoria fatto.'); ctx.ridisegna(); return;
+      }
       if (b.dataset.f24Apri) { ctx.vai('spese', { apri: b.dataset.f24Apri }); return; }
       if (b.dataset.rend) { ctx.vai('contributi', { rendiconto: b.dataset.rend }); return; }
       if (b.dataset.f24Banca) { ctx.vai('banca'); return; }
@@ -100,7 +117,7 @@ export default {
 
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 function avvisi(db) {
-  const vicino = { f24: 14, rend: 60 };
+  const vicino = { f24: 14, rend: 30, mio: 14 };
   const elenco = [
     ...f24Aperti(db).map(({ m, importo, pagata, entro }) => ({ tipo: 'f24', entro, id: m.id,
       titolo: entro ? `F24 di ${euro(importo)} da pagare entro` : `F24 di ${euro(importo)}: associa la spesa in Banca per sapere la scadenza`,
@@ -109,18 +126,57 @@ function avvisi(db) {
     ...rendicontiAperti(db).map(({ m, t, c, entro }) => ({ tipo: 'rend', entro, id: m.id,
       titolo: `Rendiconto ${t.id === 'cinque' ? 'del 5 per mille' : 'del contributo'} da fare entro`,
       sotto: `${euro(m.importo)} ricevuti il ${dataIt(m.data)}${c && c.da ? ` da ${esc(c.da)}` : ''}`,
-      bottone: `<button type="button" class="b" data-rend="${esc(m.id)}">Prepara</button>` }))
+      bottone: `<button type="button" class="b" data-rend="${esc(m.id)}">Prepara</button>` })),
+    ...promemoriaAperti(db).map(p => ({ tipo: 'mio', entro: p.data, id: p.id, titolo: esc(p.testo),
+      sotto: `Entro ${GIORNI[new Date(p.data + 'T12:00').getDay()]} ${dataIt(p.data)}${p.ripete ? ` · ${RIPETE[p.ripete].toLowerCase()}` : ''} · <button type="button" class="link" data-pr-apri="${esc(p.id)}">Modifica</button>`,
+      bottone: `<button type="button" class="b" data-pr-fatto="${esc(p.id)}">Fatto</button>` }))
   ].sort((a, b) => (a.entro || '9').localeCompare(b.entro || '9'));
-  if (!elenco.length) return '<div class="av av-vuoto">Non ci sono avvisi</div>';
   const manca = d => Math.round((Date.parse(d) - Date.parse(oggi())) / 864e5);
-  return `<section class="av" aria-label="Avvisi">${elenco.map(x => {
+  const riga = x => {
     const g = x.entro ? manca(x.entro) : null;
     return `<div class="av-r ${g === null ? '' : g < 0 ? 'av-tardi' : g <= vicino[x.tipo] ? 'av-presto' : ''}">
       <span class="av-g">${x.entro ? `<b class="num">${Number(x.entro.slice(8))}</b><small>${MESI[Number(x.entro.slice(5, 7)) - 1]}</small>` : '<b>?</b>'}</span>
-      <span class="av-t"><b>${x.titolo}${x.entro ? ` ${GIORNI[new Date(x.entro + 'T12:00').getDay()]} ${dataIt(x.entro)}` : ''}</b><small>${x.sotto}</small></span>
+      <span class="av-t"><b>${x.titolo}${x.entro && x.tipo !== 'mio' ? ` ${GIORNI[new Date(x.entro + 'T12:00').getDay()]} ${dataIt(x.entro)}` : ''}</b><small>${x.sotto}</small></span>
       ${x.entro ? `<span class="av-q">${g < 0 ? `scaduto da ${-g} ${g === -1 ? 'giorno' : 'giorni'}` : g === 0 ? 'oggi' : g === 1 ? 'domani' : `tra ${g} giorni`}</span>` : ''}${x.bottone}
     </div>`;
-  }).join('')}</section>`;
+  };
+  const presto = elenco.filter(x => !x.entro || manca(x.entro) <= 30), dopo = elenco.filter(x => !presto.includes(x));
+  return `<section class="av" aria-label="Avvisi">${presto.map(riga).join('')}${dopo.length ? `<div class="av-altri" id="avAltri" hidden>${dopo.map(riga).join('')}</div>` : ''}<div class="av-fondo">
+    ${presto.length ? '' : `<span class="av-niente">${dopo.length ? 'Niente da fare nei prossimi 30 giorni' : 'Non ci sono avvisi'}</span>`}
+    ${dopo.length ? `<button type="button" class="link" data-av-tutti="${elenco.length}" aria-expanded="false" aria-controls="avAltri">Vedi tutti (${elenco.length})</button>` : ''}
+    <button type="button" class="link av-nuovo" data-pr-nuovo="1">+ Promemoria</button></div></section>`;
+}
+
+const RIPETE = { '': 'Mai', mese: 'Ogni mese', anno: 'Ogni anno' };
+function finestraPromemoria(ctx, p) {
+  let ripete = p ? p.ripete : '';
+  ctx.apriFinestra(`
+    <form class="modulo" id="prMod" novalidate>
+      <h2>${p ? 'Modifica promemoria' : 'Nuovo promemoria'}</h2>
+      <label class="campo">Cosa devi ricordare<input type="text" id="prTesto" maxlength="120" value="${esc(p ? p.testo : '')}"></label>
+      <label class="campo">Entro quando<input type="date" id="prData" value="${esc(p ? p.data : '')}"></label>
+      <div class="campo">Si ripete<div class="seg" role="group" aria-label="Si ripete">${Object.entries(RIPETE).map(([k, n]) => `<button type="button" data-rip="${k}" aria-pressed="${k === ripete}">${n}</button>`).join('')}</div></div>
+      <div class="err" id="prErr" role="alert"></div>
+      <div class="riga-bottoni"><span>${p ? '<button type="button" class="b b-peri" id="prElimina">Elimina</button>' : ''}</span><button type="submit" class="b b-pri">Salva</button></div>
+    </form>`, fin => {
+    const $ = s => fin.querySelector(s), chi = ctx.utente.nome;
+    if (!p) $('#prTesto').focus();
+    fin.querySelectorAll('[data-rip]').forEach(b => b.onclick = () => { ripete = b.dataset.rip; fin.querySelectorAll('[data-rip]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+    $('#prMod').onsubmit = e => {
+      e.preventDefault();
+      const testo = $('#prTesto').value.trim(), data = $('#prData').value, ora = new Date().toISOString();
+      if (!testo || !data) { $('#prErr').textContent = !testo ? 'Scrivi cosa devi ricordare.' : 'Scegli il giorno.'; $(testo ? '#prData' : '#prTesto').focus(); return; }
+      const dal = p && p.data === data ? p.dal || data : data;
+      salva('promemoria', p ? { ...p, testo, data, ripete, dal, modificatoDa: chi, modificatoIl: ora } : { id: nuovoId('prm-'), data, testo, ripete, dal, fatto: '', inseritoDa: chi, inseritoIl: ora, modificatoDa: '', modificatoIl: '', eliminato: false }, chi, `Promemoria: ${testo}`);
+      ctx.chiudiFinestra(); ctx.avviso(p ? 'Promemoria modificato.' : 'Promemoria salvato.'); ctx.ridisegna();
+    };
+    const del = $('#prElimina');
+    if (del) del.onclick = () => {
+      if (del.dataset.conferma !== '1') { del.dataset.conferma = '1'; del.textContent = 'Conferma eliminazione'; return; }
+      elimina('promemoria', p.id, chi, `Promemoria: ${p.testo}`);
+      ctx.chiudiFinestra(); ctx.avviso('Promemoria eliminato.'); ctx.ridisegna();
+    };
+  });
 }
 
 const tondi = v => Math.round(v * 100) / 100;
