@@ -1,4 +1,4 @@
-import { statoSimulazione, configurazioneIniziale, nuovoId, attivitaPalestra, leggiImporto } from './modello.js';
+import { statoSimulazione, configurazioneIniziale, nuovoId, attivitaPalestra, leggiImporto, POS_TRANSITO, NOME_TRANSITO } from './modello.js';
 import { CONFIG } from './config.js';
 import { api, foglioId, scaricaFile } from './google.js';
 import { leggiFoglio } from './foglio.js';
@@ -120,7 +120,7 @@ const COLONNE = {
   piattaforma: ['id', 'anno', 'idCai', 'uuid', 'cognome', 'nome', 'categoria', 'capoNucleo', 'annoPrima', 'dataPagamento', 'dataRegistrazione', 'caricatoIl'],
   anticipi: ['id', 'data', 'socio', 'descrizione', 'categoria', 'importo', 'tipoDoc', 'documento', 'allegato', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato'],
   contributi: ['id', 'movimento', 'da', 'progetto', 'scadenza', 'spese', 'ricevuta', 'ricevutaIl', 'rendicontatoIl', 'inseritoDa', 'inseritoIl', 'modificatoDa', 'modificatoIl', 'eliminato', 'voci', 'relazione', 'annoFin'],
-  conte: ['id', 'data', 'conto', 'contato', 'atteso', 'tagli', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'eliminato', 'modificatoDa', 'modificatoIl'],
+  conte: ['id', 'data', 'conto', 'contato', 'atteso', 'tagli', 'nota', 'movimento', 'inseritoDa', 'inseritoIl', 'eliminato', 'modificatoDa', 'modificatoIl', 'dopo'],
   impostazioni: ['chiave', 'valore']
 };
 const NUMERI = new Set(['importo', 'saldoIniziale', 'contato', 'atteso']);
@@ -514,6 +514,8 @@ export async function carica(m) {
   const d = await magazzino.leggi();
   for (const t of TABELLE) db[t] = Array.isArray(d[t]) ? d[t] : [];
   db.impostazioni = d.impostazioni || {};
+  const arrivo = db.conti.find(c => c.id === POS_TRANSITO);
+  if (arrivo && arrivo.nome === 'POS e bonifici in transito') arrivo.nome = NOME_TRANSITO;
   return db;
 }
 

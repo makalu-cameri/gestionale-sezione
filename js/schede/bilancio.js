@@ -1,4 +1,4 @@
-import { AREE, VOCI, rendiconto, saldi, valore, nomeVoce, euro, esc, contabili, mancantiAperti, POS_TRANSITO } from '../modello.js';
+import { AREE, VOCI, rendiconto, saldi, valore, nomeVoce, euro, esc, contabili, mancantiAperti, POS_TRANSITO, nomeTransito } from '../modello.js';
 
 export default {
   id: 'bilancio',
@@ -59,7 +59,7 @@ export default {
       Cassa e banca al 31/12/${prec} ${euro(cbFineP)} ${avanzo < 0 ? '− disavanzo' : '+ avanzo'} ${euro(Math.abs(avanzo))}${esclusi ? ` ${esclusi < 0 ? '−' : '+'} fuori dal bilancio ${euro(Math.abs(esclusi))}` : ''}${inViaggio ? ` ${inViaggio < 0 ? '+ arrivati dall\'anno prima' : '− non ancora in banca'} ${euro(Math.abs(inViaggio))}` : ''}
       = ${euro(atteso)}${quadra ? '' : `; cassa e banca al 31/12/${anno} ${euro(cbFine)}`}.
       ${quadra ? '' : `<br>Differenza: <b>${euro(scarto)}</b>. Possibili cause: ${fuoriSchema ? `${fuoriSchema === 1 ? '1 voce delle categorie non esiste' : `${fuoriSchema} voci delle categorie non esistono`} nello schema del Modello D; ` : ''}movimenti o giroconti su conti eliminati o mancanti;
-        saldi iniziali dei conti (Amministrazione › Conti) da ricontrollare.`}
+        saldi iniziali dei conti (Amministrazione › Conti e casse) da ricontrollare.`}
     </div>`;
 
     const lista = contabili(db).filter(m => m.pagato), y = d => Number(d.slice(0, 4));
@@ -75,7 +75,7 @@ export default {
     el.innerHTML = `<div class="bil">
       <div class="spiega warn no-stampa">Bozza calcolata dai movimenti. Le voci seguono lo schema del Modello D
         (rendiconto per cassa, DM 5 marzo 2020); l'abbinamento categoria → voce è un esempio da verificare con il commercialista
-        e si cambia in Amministrazione › Categorie.</div>
+        e si cambia in Amministrazione › Categorie e voci di bilancio.</div>
       ${senza ? `<div class="spiega warn no-stampa">${senza === 1 ? `1 movimento del ${anno} non ha una categoria ed è escluso dal rendiconto.` : `${senza} movimenti del ${anno} non hanno una categoria e sono esclusi dal rendiconto.`}
         <button class="link" id="vediSenza">${senza === 1 ? 'Sistemalo' : 'Sistemali'} nei movimenti</button></div>` : ''}
       ${negative ? `<div class="spiega warn no-stampa">${negative === 1 ? 'Una voce ha' : `${negative} voci hanno`} una cifra negativa (in arancione): i rimborsi o gli storni registrati con quella categoria superano gli importi.
@@ -97,7 +97,7 @@ export default {
           <tr class="tot"><td>Cassa e banca al 31/12</td><td class="v num">${euro(cbFine)}</td><td class="v num">${euro(cbFineP)}</td></tr>
           <tr><td style="padding-left:24px">Cassa</td><td class="v num">${euro(inCassa(sFine))}</td><td class="v num">${euro(inCassa(sFineP))}</td></tr>
           <tr><td style="padding-left:24px">Depositi bancari e postali</td><td class="v num">${euro(somma(sFine, 'banca'))}</td><td class="v num">${euro(somma(sFineP, 'banca'))}</td></tr>
-          ${arrivo(sFine) || arrivo(sFineP) ? `<tr><td style="padding-left:24px">In arrivo in banca</td><td class="v num">${euro(arrivo(sFine))}</td><td class="v num">${euro(arrivo(sFineP))}</td></tr>` : ''}
+          ${arrivo(sFine) || arrivo(sFineP) ? `<tr><td style="padding-left:24px">${esc(nomeTransito(db))}</td><td class="v num">${euro(arrivo(sFine))}</td><td class="v num">${euro(arrivo(sFineP))}</td></tr>` : ''}
           <tr><td>Costi e proventi figurativi</td><td class="v num muto">–</td><td class="v num muto">–</td></tr>
         </table>
         <p class="muto no-stampa" style="padding:10px 16px 12px;font-size:13px">Imposte, investimenti, disinvestimenti, finanziamenti e costi/proventi figurativi non sono ancora gestiti: per ora valgono zero,

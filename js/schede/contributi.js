@@ -1,8 +1,8 @@
 import { salva, elimina, salvaImpostazioni, caricaDocumento, linkDocumento } from '../dati.js';
 import { origine } from '../origine.js';
-import { aggiornaDifferenze } from './cassa.js';
+import { aggiornaDifferenze, primaODopo } from './cassa.js';
 import { apriStampa } from '../visore.js';
-import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto, tondo, traUnAnno, rendicontiAperti, pagataIl, privoDocumento } from '../modello.js';
+import { contabili, attivi, euro, esc, dataIt, oggi, leggiImporto, nuovoId, TIPI_CONTRIBUTO, tipoContributo, sedeAttive, nomeCompleto, tondo, traUnAnno, rendicontiAperti, pagataIl, privoDocumento, POS_TRANSITO } from '../modello.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const SOGLIA = 10000;
@@ -26,7 +26,8 @@ function chiDa(db, m, c) {
   const nomi = [...new Set(righeSede(db, m).map(nomeCompleto).filter(Boolean))];
   return nomi.join(', ');
 }
-function inContanti(db, m) { return (db.conti.find(c => c.id === m.conto) || {}).tipo === 'cassa'; }
+const cassaVera = (db, id) => id !== POS_TRANSITO && (db.conti.find(c => c.id === id) || {}).tipo === 'cassa';
+function inContanti(db, m) { return cassaVera(db, m.conto); }
 
 function stampa(ctx, titolo, corpo) {
   apriStampa(titolo, `<!doctype html><html lang="it"><head><meta charset="utf-8"><title>${esc(titolo)}</title><style>
@@ -77,7 +78,7 @@ export default {
 
     el.innerHTML = `<div class="griglia" style="gap:16px">
       ${tondo({
-        sx: ['Da chi', [['Privati e CAI', euro(somma('privati'))], ['5 per mille', euro(somma('cinque'))], ['Enti pubblici', euro(pubblici)], ['Altro', euro(somma('altro'))]]],
+        sx: ['Da chi', [['Privati e CAI', euro(somma('privati'))], ['5 per mille', euro(somma('cinque'))], ['Enti pubblici', euro(pubblici)], ['Donazioni e altro', euro(somma('altro'))]]],
         tot: ['Ricevuti', euro(anno_.reduce((t, x) => t + x.m.importo, 0))],
         dx: ['Da sistemare', [['Senza ricevuta', senzaRic], ['Da rendicontare', aperti.length]]]
       })}
@@ -99,7 +100,7 @@ export default {
         ${mesi.length ? mesi.map(g => `<div class="sp-mese"><span>${MESI_LUNGHI[g.k]}</span><span class="num">${euro(g.tot)}</span></div>
           ${g.righe.map(x => `<button type="button" class="sp-riga" data-mov="${esc(x.m.id)}">
             <span class="dt num">${dataIt(x.m.data)}</span>
-            <span class="sp-cosa"><b>${esc(x.da || x.m.descrizione)}</b><small>${esc(x.t.nome)}${x.c && x.c.progetto ? ' · ' + esc(x.c.progetto) : x.da ? ' · ' + esc(x.m.descrizione) : ''} · ${esc(conto[x.m.conto] || '')}</small></span>
+            <span class="sp-cosa"><b>${esc(x.da || x.m.descrizione)}</b><small>${esc([x.t.nome, x.c && x.c.progetto || (x.da ? x.m.descrizione : ''), conto[x.m.conto]].filter((v, i, l) => v && v !== (x.da || x.m.descrizione) && l.indexOf(v) === i).join(' · '))}</small></span>
             <span class="sp-doc">${segni(x)}</span>
             <span class="num e">${euro(x.m.importo)}</span>
           </button>`).join('')}`).join('')
@@ -142,6 +143,7 @@ function apri(ctx, m, pre, qui) {
   const r = m || { data: oggi().startsWith(String(ctx.anno)) ? oggi() : `${ctx.anno}-12-31`, importo: '', descrizione: '', categoria: '', documento: '', allegato: '', nota: '', conto: (db.conti.find(x => x.tipo === 'banca') || db.conti[0] || {}).id, ...(pre || {}) };
   let tipo = (m && tipoContributo(db, m) || TIPI_CONTRIBUTO.find(t => t.id === 'privati')).id;
   let categoria = r.categoria;
+  let scadAuto = tipo === 'cinque' && c0 && c0.scadenza === traUnAnno(r.data) ? c0.scadenza : '';
   let contoSel = r.conto;
   let allegato = r.allegato || '';
   let file = null;
@@ -160,6 +162,7 @@ function apri(ctx, m, pre, qui) {
       <label class="campo"><span id="ctDaL">Da chi (facoltativo)</span><input type="text" id="ctDa" value="${esc(m ? chiDa(db, m, c0) : '')}" maxlength="120"></label>
       ${o ? `<div class="voce-info">${o.testo}${sedeR.length > 1 ? ' Riunisce le donazioni di più persone della stessa serata: la ricevuta si può fare solo per un donatore alla volta.' : ''} <button type="button" class="link" id="ctOrig">Apri ${esc(o.nome)}</button></div>` : ''}
       <div class="campo"${qui ? ' hidden' : ''}>Arrivato su<div class="seg sp-pagata" role="group" aria-label="Conto">${db.conti.map(x => `<button type="button" data-c="${esc(x.id)}" ${lockF}>${esc(x.nome)}</button>`).join('')}</div></div>
+      <div class="ca-conte" id="ctConte" hidden></div>
       <div class="voce-info" id="ctInfo"></div>
       <label class="campo" id="ctProgL"><span id="ctProgT"></span><input type="text" id="ctProg" value="${esc(c0 ? c0.progetto : '')}" maxlength="160"></label>
       <div id="ctRend">
@@ -176,7 +179,10 @@ function apri(ctx, m, pre, qui) {
       </div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
+    const pd = qui || solo || fissi ? null : primaODopo(ctx, $('#ctConte'), m, () => ({ tipo: 'E', data: $('#ctData').value, conto: contoSel, importo: leggiImporto($('#ctImp').value) || 0 }));
+    if (pd) $('#ctMod').addEventListener('input', () => pd.disegna());
     const segna = () => {
+      if (pd) pd.disegna();
       fin.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === tipo)));
       fin.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === contoSel)));
       const cats = catDi(tipo);
@@ -188,12 +194,12 @@ function apri(ctx, m, pre, qui) {
       $('#ctProgT').textContent = don ? 'Che cos\'è (facoltativo)' : 'Per quale progetto o finalità (facoltativo)';
       $('#ctProg').placeholder = don ? 'Es. Donazione' : 'Es. Manutenzione sentieri';
       $('#ctRend').hidden = don;
-      const contanti = (db.conti.find(x => x.id === contoSel) || {}).tipo === 'cassa';
+      const contanti = cassaVera(db, contoSel);
       $('#ctInfo').textContent = don ? (contanti ? 'Se è una donazione in contanti, non dà diritto a sconti sulle tasse per chi dona.' : `Se è una donazione, chi l'ha fatta può chiedere la ricevuta per lo sconto sulle tasse: ${qui ? 'la prepari poi in Contributi e donazioni' : 'dopo il salvataggio usa il pulsante Ricevuta'}.`)
         : tipo === 'cinque' ? 'Il 5 per mille va speso per le attività della Sezione e rendicontato entro 12 mesi dall\'accredito.' : 'Se il bando chiede un rendiconto, inserisci la scadenza: poi lo prepari col pulsante Rendiconto.';
       $('#ctRic').hidden = nuovo || !don || contanti || sedeR.length > 1;
       $('#ctStRend').hidden = nuovo || don;
-      if (tipo === 'cinque' && !$('#ctScad').value && $('#ctData').value) $('#ctScad').value = traUnAnno($('#ctData').value);
+      if (!$('#ctScad').value || $('#ctScad').value === scadAuto) $('#ctScad').value = scadAuto = tipo === 'cinque' && $('#ctData').value ? traUnAnno($('#ctData').value) : '';
     };
     const disegnaAll = () => {
       const url = linkDocumento(allegato);
@@ -230,7 +236,7 @@ function apri(ctx, m, pre, qui) {
       const err = !data ? 'Inserisci la data.' : !(importo > 0) ? 'Inserisci un importo maggiore di zero (es. 50,00).' : qui && importo > Number(pre.importo) + 0.004 ? `Al massimo ${euro(Number(pre.importo))}: è quanto resta da associare.` : !categoria ? 'Manca una categoria con questa voce di bilancio: aggiungila in Amministrazione.' : '';
       if (err) { $('#ctErr').textContent = err; return; }
       const chi = ctx.utente.nome, ora = new Date().toISOString();
-      const cosa = tipo === 'altro' ? $('#ctProg').value.trim() || 'Altro contributo' : TIPI_CONTRIBUTO.find(x => x.id === tipo).nome;
+      const cosa = (tipo === 'altro' && $('#ctProg').value.trim()) || TIPI_CONTRIBUTO.find(x => x.id === tipo).nome;
       if (file && !solo) {
         $('#ctSalva').disabled = true; $('#ctSalva').textContent = 'Carico il documento…'; $('#ctErr').textContent = '';
         try { allegato = await caricaDocumento(file, `${data} ${da || cosa}`); }
@@ -242,6 +248,7 @@ function apri(ctx, m, pre, qui) {
       if (qui && !scritto) return;
       const mov = scritto || (solo ? m : { ...(m || { contoDest: '' }), id: m ? m.id : nuovoId('m'), tipo: 'E', data, importo, descrizione, categoria, conto: fissi ? m.conto : contoSel, documento: $('#ctDoc').value.trim(), allegato, nota: $('#ctNota').value.trim(), eliminato: false,
         ...(nuovo ? { inseritoDa: chi, inseritoIl: ora } : { modificatoDa: chi, modificatoIl: ora }) });
+      if (pd) pd.salva(mov.id);
       if (!solo && !qui) salva('movimenti', mov, chi, `${descrizione} ${euro(importo)}`);
       salva('contributi', { ...(c0 || { id: 'ctb-' + mov.id, ricevuta: '', ricevutaIl: '', inseritoDa: chi, inseritoIl: ora }), movimento: mov.id, da,
         progetto: $('#ctProg').value.trim(), scadenza: don ? '' : $('#ctScad').value, rendicontatoIl: don || !c0 ? '' : c0.rendicontatoIl,
@@ -249,7 +256,7 @@ function apri(ctx, m, pre, qui) {
       if (qui) { qui.dopo(); return; }
       aggiornaDifferenze(ctx, m, mov);
       ctx.chiudiFinestra();
-      ctx.avviso(nuovo ? (don && (db.conti.find(x => x.id === contoSel) || {}).tipo !== 'cassa' ? 'Registrato: se serve la ricevuta, riaprilo.' : 'Registrato.') : 'Modifica salvata.');
+      ctx.avviso(nuovo ? (don && !cassaVera(db, contoSel) ? 'Registrato: se serve la ricevuta, riaprilo.' : 'Registrato.') : 'Modifica salvata.');
       ctx.disegnaAnni?.();
       ctx.ridisegna();
     };
@@ -267,7 +274,7 @@ function ricevuta(ctx, m, c) {
   const imp = db.impostazioni;
   const numero = numeroRicevuta(db, c);
   const singolo = righeSede(db, m).length <= 1;
-  let metodo = (db.conti.find(x => x.id === m.conto) || {}).tipo === 'cassa' ? 'contanti' : 'bonifico';
+  let metodo = inContanti(db, m) ? 'contanti' : 'bonifico';
   ctx.apriFinestra(`
     <form class="modulo" id="rcMod" novalidate>
       <h2>Ricevuta n. ${esc(numero)}</h2>
@@ -318,7 +325,7 @@ function ricevuta(ctx, m, c) {
         <p>${metodo === 'contanti' ? 'Poiché l\'erogazione è stata versata in contanti, non dà diritto alle agevolazioni fiscali previste per le erogazioni liberali.' : 'L\'erogazione può essere detratta o dedotta dal donatore ai sensi dell\'art. 83 del D.Lgs. 117/2017 (Codice del Terzo settore), nei limiti e alle condizioni previsti dalla legge.'}</p>
         <p>Cameri, ${dataIt(oggi())}</p>
         <div class="firma">${ente.firmaRicevute ? esc(ente.firmaRicevute) + '<br>' : ''}_____________________________<br><small>firma</small></div>`);
-      apri(ctx, m);
+      ctx.chiudiFinestra();
       ctx.ridisegna();
       if (num !== numero) ctx.avviso(`Il numero ${numero} era già stato usato: la ricevuta ha il n. ${num}.`);
     };

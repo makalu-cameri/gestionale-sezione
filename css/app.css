@@ -125,6 +125,7 @@ select,input[type=text],input[type=date],input[type=search],input[type=password]
 .elenco{list-style:none;margin:0;padding:0}
 .elenco li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .elenco li:last-child{border-bottom:0}
+.totali{display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:4px;font-size:14px}
 .elenco button.link{text-align:left;font-weight:500;color:var(--ink)}
 .elenco button.link:hover{color:var(--brand-ink);text-decoration:underline}
 
@@ -942,3 +943,8 @@ button.pf-tot:hover{filter:brightness(1.08)}
 #spMod:has(.sp-file) [data-doc="nessuno"],.campo:has(+.sp-docdati .sp-file) :is([data-doc="nessuno"],[data-edoc="nessuno"]){display:none}
 @media (max-width:600px){.seg:has(>[data-doc],>[data-edoc]){display:flex;flex-wrap:wrap;gap:6px;border:0;border-radius:0;overflow:visible}
 .seg:has(>[data-doc],>[data-edoc]) button{border:1px solid var(--line-strong);border-radius:8px}}
+.ca-conte{display:grid;gap:12px}
+.ca-pd li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 0}
+.ca-pd .ca-c{flex:1 1 150px;min-width:0}
+.ca-pd .seg{flex:0 0 auto}
+.sede-conta{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:10px 16px}

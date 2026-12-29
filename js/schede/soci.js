@@ -238,7 +238,7 @@ function disegna(el, ctx) {
           <span class="so-stato"><span class="pillola warn">non registrato qui</span></span>
         </button>
         ${'pt:' + r.id === aperto ? `<div class="so-dett"><p class="muto" style="margin:4px 0">${infoPt(r)}${famiglia(r) ? `<br>${famiglia(r)}` : ''}</p>
-          <p class="warn-testo" style="margin:4px 0 0">È nella piattaforma CAI ma non risulta nessun pagamento registrato nel gestionale. Se ha pagato in sede, registralo in Serata in sede alla data giusta (con nome e cognome uguali alla piattaforma); se ha pagato con bonifico lo collegheremo dalla Banca.</p></div>` : ''}
+          <p class="warn-testo" style="margin:4px 0 0">È nella piattaforma CAI, ma qui non risulta il pagamento. Registralo in Serata in sede nel giorno in cui ha pagato, anche se ha pagato con bonifico. Scrivi nome e cognome come nella piattaforma.</p></div>` : ''}
       </div>`).join('')}</div>`
       : `<div class="vuoto">${soci.length || soloPt.length || primaConti.length ? 'Nessun socio con questi filtri.' : es ? `Nessun socio registrato in Serata in sede nel ${N}.` : `Nessun socio registrato per il tesseramento ${N}.`}</div>`;
   };

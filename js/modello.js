@@ -51,8 +51,8 @@ export function elencoVoci(tipo) {
   return out;
 }
 
-const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
-export const euro = n => EUR.format(n || 0);
+const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
+export const euro = n => EUR.format(Math.abs(n) >= 0.005 ? n : 0);
 export const dataIt = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '';
 export const oggi = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const MESI = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
@@ -75,7 +75,7 @@ export const TIPI_CONTRIBUTO = [
   { id: 'cinque', voce: 'A.E.5', nome: '5 per mille', plurale: '5 per mille' },
   { id: 'privati', voce: 'A.E.6', nome: 'Contributo da privati o CAI', plurale: 'Privati e CAI' },
   { id: 'pubblico', voce: 'A.E.8', nome: 'Contributo pubblico', plurale: 'Enti pubblici' },
-  { id: 'altro', voce: 'A.E.4', nome: 'Altro', plurale: 'Altro' }
+  { id: 'altro', voce: 'A.E.4', nome: 'Donazione o altro', plurale: 'Donazioni e altro' }
 ];
 export function tipoContributo(db, m) {
   const c = db.categorie.find(x => x.id === m.categoria);
@@ -393,7 +393,8 @@ export const primaDeiConti = (db, data) => !!inizioConti(db) && String(data).sli
 
 export function movimentiSede(db, data) {
   if (primaDeiConti(db, data)) return [];
-  const conti = contiSede(db);
+  const conti = contiSede(db), veri = new Set(db.conti.map(c => c.id)), scritti = {};
+  for (const m of db.movimenti) if (!m.eliminato && veri.has(m.conto) && String(m.id).startsWith(`sed-${data}-`)) scritti[String(m.id).split('-').pop()] = m.conto;
   const nomi = Object.fromEntries(db.categorie.map(c => [c.id, c.nome]));
   const gruppi = {};
   for (const r of sedeAttive(db)) {
@@ -406,12 +407,14 @@ export function movimentiSede(db, data) {
   return Object.entries(gruppi).filter(([, g]) => g.importo > 0.004).map(([k, g]) => ({
     id: `sed-${data}-${k}`, data, tipo: 'E', importo: Math.round(g.importo * 100) / 100,
     descrizione: `Serata in sede ${dataIt(data)} · ${nomi[g.categoria] || 'senza categoria'} · ${g.metodo}`,
-    categoria: g.categoria, conto: conti[g.metodo] || '', contoDest: '', documento: 'Serata in sede',
+    categoria: g.categoria, conto: scritti[String(g.metodo).toLowerCase()] || conti[g.metodo] || '', contoDest: '', documento: 'Serata in sede',
     nota: Object.entries(g.voci).map(([d, n]) => `${n} × ${d}`).join(', ')
   }));
 }
 
 export const POS_TRANSITO = 'pos_transito';
+export const NOME_TRANSITO = 'In arrivo in banca';
+export const nomeTransito = db => (db.conti.find(c => c.id === POS_TRANSITO) || {}).nome || NOME_TRANSITO;
 
 function dataIso(t) {
   const m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/.exec(String(t).trim());

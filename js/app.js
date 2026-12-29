@@ -10,7 +10,7 @@ import panoramica from './schede/panoramica.js';
 import primaNota from './schede/primanota.js';
 import bilancio from './schede/bilancio.js';
 import amministrazione from './schede/amministrazione.js';
-import palestra, { allineaPalestra } from './schede/palestra.js';
+import palestra, { allineaPalestra, avvisaEsito } from './schede/palestra.js';
 import sede from './schede/sede.js';
 import banca, { righeDaSistemare } from './schede/banca.js';
 import soci from './schede/soci.js';
@@ -74,7 +74,7 @@ function offri(testo, lista) {
 }
 function viaAvviso() { $('#avviso').classList.remove('on'); }
 
-let statoFinestra = '', toccata = false, daBanca = null;
+let statoFinestra = '', toccata = false, daBanca = null, paginaFinestra = '';
 const X_FINESTRA = '<div class="x-zona"><button type="button" class="x-chiudi" aria-label="Chiudi" title="Chiudi">×</button></div>';
 function fotoFinestra(f) {
   return [...f.querySelectorAll('input,select,textarea,button')].filter(x => !x.closest('.x-zona,.salva-chiedi')).map(x =>
@@ -90,7 +90,7 @@ function apriFinestra(html, quandoAperta) {
   if (typeof f.showModal === 'function') f.showModal(); else f.setAttribute('open', '');
   if (quandoAperta) quandoAperta(f);
   if (!f.querySelector(':scope > .x-zona')) f.insertAdjacentHTML('afterbegin', X_FINESTRA);
-  statoFinestra = fotoFinestra(f); toccata = false;
+  statoFinestra = fotoFinestra(f); toccata = false; paginaFinestra = location.hash;
 }
 function chiudiFinestra() {
   const f = $('#finestra');
@@ -171,6 +171,15 @@ function mostra(id) {
   vista.innerHTML = '';
   s.disegna(vista, ctx, $('#azioni'));
 }
+window.addEventListener('hashchange', e => {
+  const f = $('#finestra');
+  document.querySelectorAll('dialog[open]:not(#finestra):not(#scaduta)').forEach(d => d.close());
+  if (!f.open || paginaFinestra === location.hash) return;
+  f.querySelector('.x-chiudi')?.click();
+  if (!f.open) return;
+  e.stopImmediatePropagation();
+  history.pushState(null, '', paginaFinestra || location.pathname + location.search);
+}, true);
 window.addEventListener('hashchange', () => { if (ctx.utente.nome) mostra(location.hash.replace('#/', '')); });
 
 function chiudiMenu() { $('#lato').classList.remove('aperto'); $('#velo').hidden = true; $('#apriMenu').setAttribute('aria-expanded', 'false'); }
@@ -179,7 +188,8 @@ $('#velo').onclick = chiudiMenu;
 
 function disegnaAnni() {
   const anni = new Set([...db.movimenti, ...db.banca.filter(r => !r.eliminato && r.data)].map(r => Number(r.data.slice(0, 4))));
-  anni.add(Number(db.impostazioni.annoCorrente) || new Date().getFullYear());
+  anni.add(new Date().getFullYear());
+  if (Number(db.impostazioni.annoCorrente)) anni.add(Number(db.impostazioni.annoCorrente));
   if (new Date().getMonth() >= 10) anni.add(new Date().getFullYear() + 1);
   anni.add(ctx.anno);
   const elenco = [...anni].sort((a, b) => b - a);
@@ -280,7 +290,7 @@ $('#accCrea').onclick = async () => {
     ricordaFoglio(id);
     await entra('google');
     await fineSalita();
-    avviso('Foglio dei dati creato. Imposta i saldi iniziali in Amministrazione › Conti.');
+    avviso('Foglio dei dati creato. Imposta i saldi iniziali in Amministrazione › Conti e casse.');
   } catch (e) { fermaSalita(); mostraAccesso('foglio', 'Creazione non riuscita: ' + e.message); }
   finally { $('#accCrea').disabled = false; }
 };
@@ -327,7 +337,7 @@ async function entra(m) {
   mostra(location.hash.replace('#/', '') || 'panoramica');
   if (attuale !== 'palestra') allineaPalestra(ctx).then(e => {
     if (!e.fatti || attuale === 'palestra') return;
-    ctx.avviso(`Palestra: ${e.fatti === 1 ? 'registrato 1 movimento' : `registrati ${e.fatti} movimenti`}.${e.inBanca ? ` ${e.inBanca} ${e.inBanca === 1 ? 'riga della banca' : 'righe della banca'} da ricontrollare.` : ''}`);
+    avvisaEsito(ctx, e);
     if (['panoramica', 'prima-nota', 'bilancio', 'cassa'].includes(attuale) && !$('#finestra').open) mostra(attuale);
   }).catch(() => {});
 }

@@ -2,7 +2,7 @@ import { salva, elimina } from '../dati.js';
 import { contabili, senzaDocumento, euro, esc, dataIt, MESI, nomeVoce, leggiImporto, valore, tipoContributo, latoDi, fila, titoloMovimento } from '../modello.js';
 import { origine } from '../origine.js';
 import { daAssociare } from './banca.js';
-import { aggiornaDifferenze } from './cassa.js';
+import { aggiornaDifferenze, primaODopo } from './cassa.js';
 import { apriRegistrazione } from './sede.js';
 
 const VUOTO = { q: '', tipo: '', conto: '', categoria: '', mese: '', senzaDoc: false, senzaCat: false, senzaBanca: false, voce: '', origine: '' };
@@ -308,6 +308,7 @@ function modifica(ctx, m, o) {
         <label class="campo"><span id="lConto">Conto</span><select id="mConto" ${fis}>${opzConti(mov.conto)}</select></label>
       </div>
       <label class="campo" id="lDest" hidden>Verso il conto<select id="mDest" ${fis}>${opzConti(mov.contoDest || 'banca')}</select></label>
+      <div class="ca-conte" id="mConte" hidden></div>
       <div class="voce-info" id="mVoce"></div>
       <label class="campo">Documento (n. fattura o scontrino)<input type="text" id="mDoc" value="${esc(mov.documento)}" placeholder="Es. Fattura 12/2026" maxlength="120"></label>
       <label class="campo">Nota<textarea id="mNota" rows="2" maxlength="500">${esc(mov.nota)}</textarea></label>
@@ -321,7 +322,10 @@ function modifica(ctx, m, o) {
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
     let tipo = mov.tipo;
+    const pd = fissi ? null : primaODopo(ctx, $('#mConte'), m, () => ({ tipo, data: $('#mData').value, conto: $('#mConto').value, contoDest: $('#mDest').value, importo: leggiImporto($('#mImp').value) || 0 }));
+    if (pd) $('#modMov').addEventListener('input', () => pd.disegna());
     const aggiornaTipo = () => {
+      if (pd) pd.disegna();
       fin.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === tipo)));
       const g = tipo === 'G';
       $('#lCat').hidden = g; $('#lDest').hidden = !g;
@@ -379,6 +383,7 @@ function modifica(ctx, m, o) {
         documento: $('#mDoc').value.trim(), nota: $('#mNota').value.trim(), eliminato: false,
         modificatoDa: ctx.utente.nome, modificatoIl: new Date().toISOString()
       };
+      if (pd) pd.salva(rec.id);
       salva('movimenti', rec, ctx.utente.nome, `${descr} ${euro(importo)}`).catch(er => ctx.avviso('Salvataggio non riuscito: ' + er.message));
       aggiornaDifferenze(ctx, mov, rec);
       ctx.chiudiFinestra();

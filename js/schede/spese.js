@@ -1,8 +1,8 @@
 import { salva, elimina, caricaDocumento, linkDocumento } from '../dati.js';
-import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, SCELTE_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId, tondo, scadenzaF24, pagataIl } from '../modello.js';
+import { attivi, contabili, euro, esc, dataIt, oggi, leggiImporto, TIPI_DOC, SCELTE_DOC, senzaDocumento, anticipiAperti, sedeAttive, nomeCompleto, collegatiDi, nuovoId, tondo, scadenzaF24, pagataIl, POS_TRANSITO } from '../modello.js';
 import { origine } from '../origine.js';
 import { togliSpesa } from './banca.js';
-import { aggiornaDifferenze } from './cassa.js';
+import { aggiornaDifferenze, primaODopo } from './cassa.js';
 
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 let q = '', senzaDoc = false;
@@ -128,7 +128,7 @@ function apri(ctx, m, ant, da, max, qui) {
   const autoPrima = !!r.documento && !r.allegato && r.documento === numAuto(r.tipoDoc, r.data);
   const soci = [...new Set([...sedeAttive(db).map(nomeCompleto), ...(db.anticipi || []).map(a => a.socio)].filter(Boolean))].sort();
   const categorie = db.categorie.filter(c => (c.tipo === 'U' && c.attiva !== false) || c.id === r.categoria).sort((a, b) => a.nome.localeCompare(b.nome));
-  const opzPagata = db.conti.map(c => [c.id, c.nome]), opzRimb = [...db.conti.filter(c => ['banca', 'cassa'].includes(c.tipo) && c.id !== 'pos_transito').map(c => [c.id, c.nome]), ['', 'Non ancora']];
+  const opzPagata = db.conti.filter(c => c.id !== POS_TRANSITO || c.id === pagata).map(c => [c.id, c.nome]), opzRimb = [...db.conti.filter(c => ['banca', 'cassa'].includes(c.tipo) && c.id !== 'pos_transito').map(c => [c.id, c.nome]), ['', 'Non ancora']];
   const o = m ? origine(db, m) : null;
   const sola = !!(o && o.soloLettura);
   const fissi = !!(o && o.fissi);
@@ -162,7 +162,8 @@ function apri(ctx, m, ant, da, max, qui) {
       <div class="campo" id="spPagL">Pagata con<div class="seg sp-pagata" role="group" aria-label="Pagata con">${opzPagata.map(([id, n]) => `<button type="button" data-pag="${esc(id)}">${esc(n)}</button>`).join('')}</div></div>
       <label class="campo" id="spSocioL" hidden>Quale socio<input type="text" id="spSocio" list="spSoci" placeholder="Nome e cognome" maxlength="80" value="${esc(antDi ? antDi.socio : '')}"><datalist id="spSoci">${soci.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
       <div class="campo" id="spRimL" hidden>Rimborsato con<div class="seg sp-pagata" role="group" aria-label="Rimborsato con">${opzRimb.map(([id, n]) => `<button type="button" data-rim="${esc(id)}">${esc(n)}</button>`).join('')}</div></div>
-      ${nuovo ? `<label class="campo" id="spRimD" hidden>Rimborsato il<input type="date" id="spRimData" value="${esc(da ? da.data : oggi())}"></label>` : ''}`}
+      ${nuovo ? `<label class="campo" id="spRimD" hidden>Rimborsato il<input type="date" id="spRimData" value="${esc(da ? da.data : oggi())}"></label>` : ''}
+      <div class="ca-conte" id="spConte" hidden></div>`}
       <label class="campo sp-docdati">Numero del documento (facoltativo)<input type="text" id="spNum" value="${esc(r.documento && r.documento === numAuto(r.tipoDoc, r.data) ? '' : r.documento)}" placeholder="Es. 123/2026" maxlength="120"></label>
       <div class="campo sp-docdati">Foto o PDF del documento<div id="spAll"></div></div>
       <label class="campo">Nota<textarea id="spNota" rows="2" maxlength="500">${esc(r.nota)}</textarea></label>
@@ -174,7 +175,7 @@ function apri(ctx, m, ant, da, max, qui) {
       </div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
-    let file = null;
+    let file = null, pd = null;
     const conRit = () => tipoDoc === 'fattura' && !socioPaga && !ant;
     const segnaRit = () => {
       const si = conRit() && rit === 'si', contanti = (db.conti.find(c => c.id === pagata) || {}).tipo === 'cassa' && pagata !== 'pos_transito';
@@ -188,6 +189,7 @@ function apri(ctx, m, ant, da, max, qui) {
     };
     const segna = () => {
       segnaRit();
+      if (pd) pd.disegna();
       $('#spDataT').textContent = tipoDoc === 'nessuno' ? 'Data della spesa' : 'Data del documento';
       fin.querySelectorAll('[data-doc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.doc === tipoDoc)));
       fin.querySelectorAll('[data-pag]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pag === pagata)));
@@ -220,6 +222,10 @@ function apri(ctx, m, ant, da, max, qui) {
     if (sola || fissi || (qui && nuovo)) fin.querySelectorAll('[data-pag], [data-rim]').forEach(b => b.disabled = true);
     if (sola || (antDi && !antQui)) fin.querySelectorAll('[data-chi]').forEach(b => b.disabled = true);
     if (sola) fin.querySelectorAll('#spMod input, #spMod select, #spMod textarea, [data-doc], [data-rit]').forEach(x => x.disabled = true);
+    if (!ant && !sola && !qui) {
+      pd = primaODopo(ctx, $('#spConte'), m, () => ({ tipo: 'U', data: bloccati ? m.data : nuovo && socioPaga && rimborso ? $('#spRimData').value : $('#spData').value, conto: fissi ? m.conto : socioPaga ? rimborso : pagata, importo: leggiImporto($('#spImp').value) || 0 }));
+      $('#spMod').addEventListener('input', () => pd.disegna());
+    }
     segna(); disegnaAll();
     if (qui) $('#spDes').focus({ preventScroll: true }); else if (nuovo) setTimeout(() => $('#spImp').focus(), 30);
 
@@ -276,6 +282,7 @@ function apri(ctx, m, ant, da, max, qui) {
       if (!ant && !aperta) {
         const id = m ? m.id : nuovoId('m');
         if (nuovo) scritta = id;
+        if (pd) pd.salva(id);
         salva('movimenti', { ...(m || { contoDest: '' }), ...comune, id, ritenuta: ritenuta > 0 ? ritenuta : conRit() && rit === 'no' ? 'no' : '', f24: ritenuta > 0 ? f24 : '', data: uscita, tipo: 'U', conto: fissi ? m.conto : socioPaga ? rimborso : pagata, ...firma }, chi, `${descr} ${euro(importo)}`);
         if (socioPaga && !antDi) salva('anticipi', { ...comune, id: `rsp-${id}`, socio, movimento: id, inseritoDa: chi, inseritoIl: ora }, chi, `Rimborso a ${socio}: ${descr} ${euro(importo)}`);
         else if (socioPaga && (antDi.socio !== socio || Number(antDi.importo) !== importo)) salva('anticipi', { ...antDi, socio, importo, modificatoDa: chi, modificatoIl: ora }, chi, `Rimborso a ${socio}: ${descr} ${euro(importo)}`);
@@ -303,14 +310,17 @@ function rimborsa(ctx, elenco, socio) {
         <label class="campo">Data del rimborso<input type="date" id="rbData" value="${oggi()}" required></label>
         <div class="campo">Totale<b class="num sp-tot" id="rbTot"></b></div>
       </div>
-      <div class="campo">Pagato con<div class="seg" role="group" aria-label="Pagato con">${db.conti.map(c => `<button type="button" data-c="${esc(c.id)}">${esc(c.nome)}</button>`).join('')}</div></div>
+      <div class="campo">Pagato con<div class="seg" role="group" aria-label="Pagato con">${db.conti.filter(c => c.id !== POS_TRANSITO).map(c => `<button type="button" data-c="${esc(c.id)}">${esc(c.nome)}</button>`).join('')}</div></div>
+      <div class="ca-conte" id="rbConte" hidden></div>
       <div class="voce-info" id="rbInfo"></div>
       <div class="err" id="rbErr" role="alert"></div>
       <div class="riga-bottoni"><span></span><span class="riga-bottoni"><button type="button" class="b" id="rbAnnulla">Annulla</button><button type="submit" class="b b-pri">Registra rimborso</button></span></div>
     </form>`, fin => {
     const $ = s => fin.querySelector(s);
     const scelti = () => elenco.filter(a => fin.querySelector(`[data-a="${CSS.escape(a.id)}"]`).checked);
+    const totale = () => scelti().reduce((t, a) => t + Number(a.importo || 0), 0), pd = primaODopo(ctx, $('#rbConte'), null, () => ({ tipo: 'U', data: $('#rbData').value, conto, importo: totale() }));
     const aggiorna = () => {
+      pd.disegna();
       $('#rbTot').textContent = euro(scelti().reduce((t, a) => t + Number(a.importo || 0), 0));
       fin.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === conto)));
       const banca = (db.conti.find(c => c.id === conto) || {}).tipo === 'banca';
@@ -318,6 +328,7 @@ function rimborsa(ctx, elenco, socio) {
     };
     fin.querySelectorAll('[data-a]').forEach(c => c.onchange = aggiorna);
     fin.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { conto = b.dataset.c; aggiorna(); });
+    $('#rbData').oninput = aggiorna;
     $('#rbAnnulla').onclick = ctx.chiudiFinestra;
     aggiorna();
     $('#rbMod').onsubmit = e => {
@@ -325,13 +336,16 @@ function rimborsa(ctx, elenco, socio) {
       const data = $('#rbData').value, sel = scelti();
       if (!data || !sel.length) { $('#rbErr').textContent = !data ? 'Inserisci la data del rimborso.' : 'Scegli almeno una spesa.'; return; }
       const chi = ctx.utente.nome, ora = new Date().toISOString();
+      const ids = [];
       for (const a of sel) {
         let id = `rim-${a.id}`, n = 1;
         while (db.movimenti.some(x => x.id === id)) id = `rim-${a.id}-${++n}`;
+        ids.push(id);
         salva('movimenti', { id, data, descrizione: `Rimborso a ${socio}: ${a.descrizione}`, importo: Number(a.importo), tipo: 'U', categoria: a.categoria, conto, contoDest: '',
           documento: a.documento, tipoDoc: a.tipoDoc, allegato: a.allegato, nota: a.nota, inseritoDa: chi, inseritoIl: ora, eliminato: false }, chi, `Rimborso a ${socio}: ${a.descrizione} ${euro(Number(a.importo))}`);
         salva('anticipi', { ...a, movimento: id, modificatoDa: chi, modificatoIl: ora }, chi, `Rimborsata a ${socio}`);
       }
+      pd.salva(...ids);
       ctx.chiudiFinestra();
       aggiornaDifferenze(ctx, { conto, data });
       ctx.avviso(`Rimborso a ${socio} registrato: ${euro(sel.reduce((t, a) => t + Number(a.importo || 0), 0))}.`);

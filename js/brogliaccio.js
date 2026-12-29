@@ -1,5 +1,5 @@
 import { contabili, dataIt, euro, sedeAttive, nomeCompleto, collegatiDi, titoloMovimento, latoDi, oggi, POS_TRANSITO, TIPI_DOC, senzaDocumento } from './modello.js';
-import { righeConNomi, saldiVeri, casseVere, conteDi, inArrivo } from './schede/banca.js';
+import { righeConNomi, saldiVeri, casseVere, conteDi, inArrivo, dopoConta } from './schede/banca.js';
 import { effetto } from './schede/cassa.js';
 import { excel } from './excel.js';
 
@@ -28,7 +28,7 @@ export function fogliAnno(db, anno) {
   const rimborsi = new Map((db.anticipi || []).filter(a => !a.eliminato && a.movimento).map(a => [a.movimento, `Rimborso a ${a.socio}`]));
   const cosa = m => String(m.id).startsWith('sed-') ? 'Serata in sede' : titoloMovimento(m);
   const nomi = m => rimborsi.get(m.id) || [...(persone.get(m.id) || [])].filter(([, v]) => v).map(([n, v]) => `${n} ${euro(v)}`).join(', ');
-  const nomeConto = id => id === POS_TRANSITO ? 'POS e bonifici in arrivo' : (db.conti.find(c => c.id === id) || {}).nome || '';
+  const nomeConto = id => (db.conti.find(c => c.id === id) || {}).nome || '';
 
   const collegati = new Set((db.banca || []).filter(r => !r.eliminato).flatMap(collegatiDi));
   const righeB = [
@@ -44,11 +44,11 @@ export function fogliAnno(db, anno) {
   ];
   for (const x of righeB) { s = t2(s + x.v); const n = conto.length + 1; conto.push([{ v: x.data, s: 'data' }, soldi(x.v), x.cosa, x.cat, x.ok ? x.ass : { v: !x.ass ? 'Da sistemare' : x.ass.startsWith('Da confermare') ? x.ass : `Da sistemare: ${x.ass}`, s: 'avviso' }, avviso(x.doc), { v: s, s: 'euro', f: `G${n - 1}+B${n}` }]); }
 
-  const eventi = [];
-  for (const m of tutti) for (const c of casse) { const v = t2(effetto(m, c.id)); if (v) eventi.push({ data: m.data, c, v, cosa: cosa(m), cat: m.tipo === 'G' ? 'Spostamento' : nomeCat(m), ass: m.tipo === 'G' ? nomeConto(v < 0 ? m.contoDest : m.conto) : nomi(m), doc: documento(m, cat) }); }
+  const eventi = [], conteAl = (id, g) => conteDi(db, id).filter(k => k.data === g).reverse();
+  for (const m of tutti) for (const c of casse) { const v = t2(effetto(m, c.id)); if (v) eventi.push({ data: m.data, c, v, ord: conteAl(c.id, m.data).reduce((o, k, i) => dopoConta(m, k) ? 2 * i + 2 : o, 0), cosa: cosa(m), cat: m.tipo === 'G' ? 'Spostamento' : nomeCat(m), ass: m.tipo === 'G' ? nomeConto(v < 0 ? m.contoDest : m.conto) : nomi(m), doc: documento(m, cat) }); }
   for (const x of inArrivo(db)) { const c = casse.find(k => k.id === x.conto); if (c && dentro(x.data)) eventi.push({ data: x.data, c, v: x.c / 100, cosa: x.c < 0 ? 'Contanti portati in banca' : 'Contanti presi dalla banca', cat: 'Spostamento', ass: { v: 'Da confermare in Banca', s: 'avviso' } }); }
-  for (const c of casse) for (const k of conteDi(db, c.id).filter(k => dentro(k.data))) eventi.push({ data: k.data, c, conta: Number(k.contato) });
-  eventi.sort((a, b) => a.data.localeCompare(b.data) || (a.conta === undefined ? 0 : 1) - (b.conta === undefined ? 0 : 1));
+  for (const c of casse) for (const k of conteDi(db, c.id).filter(k => dentro(k.data))) eventi.push({ data: k.data, c, conta: Number(k.contato), ord: 2 * conteAl(c.id, k.data).indexOf(k) + 1 });
+  eventi.sort((a, b) => a.data.localeCompare(b.data) || (a.ord || 0) - (b.ord || 0));
   const breve = c => c.nome.replace(/^Cassa\s+/i, '').replace(/^./, l => l.toUpperCase());
   const sal = Object.fromEntries(casse.map(c => [c.id, t2(inizio[c.id] || 0)])), primaCol = 7, L = i => String.fromCharCode(65 + primaCol + i);
   const cassa = [
@@ -75,7 +75,7 @@ export function fogliAnno(db, anno) {
   const testa = (...v) => R.push(v.map((k, i) => ({ v: k, s: i ? 'testaDx' : 'testa' })));
   testa('Dove sono i soldi', 'A inizio anno', 'Differenza', fine === fineAnno ? 'A fine anno' : 'Oggi');
   const q = R.length + 1, ordine = [...db.conti].sort((a, b) => (a.id === POS_TRANSITO) - (b.id === POS_TRANSITO));
-  for (const c of ordine) { const n = R.length + 1, a = t2(inizio[c.id] || 0), b = t2(oggiS[c.id] || 0); R.push([c.id === POS_TRANSITO ? 'In arrivo in banca' : c.nome, { v: a, s: 'euro' }, { v: t2(b - a), s: b < a ? 'esce' : 'entra', f: `D${n}-B${n}` }, { v: b, s: 'euro' }]); }
+  for (const c of ordine) { const n = R.length + 1, a = t2(inizio[c.id] || 0), b = t2(oggiS[c.id] || 0); R.push([c.nome, { v: a, s: 'euro' }, { v: t2(b - a), s: b < a ? 'esce' : 'entra', f: `D${n}-B${n}` }, { v: b, s: 'euro' }]); }
   const somma = (nome, da, tot) => { const a = R.length; R.push([{ v: nome, s: 'totale' }, ...tot.map((v, i) => ({ v: t2(v), s: 'euroTotale', f: a >= da ? `SUM(${col3(i)}${da}:${col3(i)}${a})` : undefined }))]); return R.length; };
   const col3 = i => 'BCD'[i], tA = ordine.reduce((t, c) => t + (inizio[c.id] || 0), 0), tB = ordine.reduce((t, c) => t + (oggiS[c.id] || 0), 0);
   somma('Totale', q, [tA, tB - tA, tB]);

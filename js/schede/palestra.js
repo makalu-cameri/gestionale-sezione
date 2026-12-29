@@ -1,4 +1,4 @@
-import { euro, esc, MESI, oggi, dataIt, versamentiPalestra, collegatiDi, SERATE, GIOVANI, attivitaPalestra, movimentoTransazione } from '../modello.js';
+import { euro, esc, MESI, oggi, dataIt, versamentiPalestra, collegatiDi, SERATE, GIOVANI, attivitaPalestra, movimentoTransazione, POS_TRANSITO } from '../modello.js';
 import { chiediPalestra, creaPonte, condividiPonte, leggiPonteTutto, accessiFoglio, salvaImpostazioni, salvaMolti, ponteSimulazione, caricaPonteSimulazione, dimenticaPassi } from '../dati.js';
 import { saldiVeri, metodoMov, metodoRiga } from './banca.js';
 
@@ -55,9 +55,11 @@ const diverso = (m, v) => Math.abs(Number(m.importo) - v.importo) > 0.004
   || /Corsi giovani/i.test(m.descrizione || '')
   || (v.id.startsWith('pal-t-') && (m.data !== v.data || m.descrizione !== v.descrizione));
 
+const primoMese = tx => tx.reduce((p, t) => !p || t.mese < p ? t.mese : p, '');
+
 function piano(ctx, totali, tx, R) {
   const conTx = new Set(tx.map(t => `${t.mese}|${t.attivita}`));
-  const meseTx = new Set(tx.map(t => t.mese));
+  const meseTx = new Set(tx.map(t => t.mese)), primo = primoMese(tx);
   const voluti = [
     ...tx.filter(t => !senzaMetodo(t)).map(t => movimentoTransazione(t, R)),
     ...totali.filter(r => !conTx.has(`${r.mese}|${r.attivita}`) && !r.stima && !senzaMetodo(r)).map(r => movimentoDi(r, R))
@@ -83,7 +85,7 @@ function piano(ctx, totali, tx, R) {
     const s = di(mese);
     s.registrati++;
     if (ids.has(m.id)) continue;
-    if (t && !meseTx.has(mese)) s.bloccato = true;
+    if (t && !meseTx.has(mese) && !(primo && mese > primo)) s.bloccato = true;
     else s.obsoleti.push(m);
   }
   for (const s of Object.values(mesi)) {
@@ -103,7 +105,7 @@ function attivitaMov(m) {
 }
 function metodoIncasso(db, m, righe) {
   const conto = db.conti.find(c => c.id === m.conto), id = String(m.id);
-  if (conto && conto.tipo === 'cassa') return 'Contanti';
+  if (conto && conto.tipo === 'cassa' && conto.id !== POS_TRANSITO) return 'Contanti';
   const mese = /-(pos|bonifico|contanti)$/.exec(id), dalNome = metodoMov(db, { ...m, nota: id.startsWith('pal-') ? m.nota : '', documento: '' }), riga = righe.get(id);
   return [mese && { pos: 'POS', bonifico: 'Bonifico', contanti: 'Contanti' }[mese[1]], dalNome, riga && metodoRiga(riga)].find(x => CON_CONTO.includes(x)) || 'Non indicato';
 }
@@ -200,15 +202,19 @@ function registra(ctx, st, nome) {
   return st.daFare;
 }
 
+const NIENTE = { fatti: 0, nuovi: 0, corretti: 0, tolti: 0, inBanca: 0, mesi: 0 };
+
 function allinea(ctx, totali, transazioni) {
   const tx = transazioni || [];
-  const esito = { fatti: 0, inBanca: 0, mesi: 0 };
+  const esito = { ...NIENTE }, primo = primoMese(tx);
   const anni = new Set([...tx, ...totali.filter(r => !r.stima)].map(r => r.mese.slice(0, 4)));
   if (!anni.size) return esito;
   const stati = piano(ctx, totali, tx, regole(ctx));
   for (const mese of Object.keys(stati).sort()) {
     const s = stati[mese];
-    if (!s.daFare || s.mancano || s.bloccato || !anni.has(mese.slice(0, 4))) continue;
+    if (!s.daFare || s.mancano || s.bloccato || !(anni.has(mese.slice(0, 4)) || (primo && mese > primo))) continue;
+    const tornati = s.aggiornati.filter(x => x.m.eliminato).length;
+    esito.nuovi += s.nuovi.length + tornati; esito.corretti += s.aggiornati.length - tornati; esito.tolti += s.obsoleti.length;
     esito.fatti += registra(ctx, s, `${MESI_LUNGHI[Number(mese.slice(5, 7)) - 1]} ${mese.slice(0, 4)}`);
     esito.inBanca += s.inBanca;
     esito.mesi++;
@@ -231,7 +237,7 @@ let inCorso = null;
 
 function corsa(ctx) {
   if (!inCorso) inCorso = leggi(ctx)
-    .then(d => ({ d, esito: d ? allinea(ctx, d.totali, d.transazioni) : { fatti: 0, inBanca: 0, mesi: 0 } }))
+    .then(d => ({ d, esito: d ? allinea(ctx, d.totali, d.transazioni) : { ...NIENTE } }))
     .finally(() => { inCorso = null; });
   return inCorso;
 }
@@ -240,9 +246,13 @@ export async function allineaPalestra(ctx) {
   return (await corsa(ctx)).esito;
 }
 
-function avvisaEsito(ctx, e) {
+let caricato = '';
+export function avvisaEsito(ctx, e) {
+  const prima = caricato;
+  caricato = '';
   if (!e.fatti) return;
-  ctx.avviso(`Palestra: ${e.fatti === 1 ? 'registrato 1 movimento' : `registrati ${e.fatti} movimenti`}.${e.inBanca ? ` ${e.inBanca} ${e.inBanca === 1 ? 'riga della banca' : 'righe della banca'} da ricontrollare.` : ''}`);
+  const parti = [['registrat', e.nuovi], ['corrett', e.corretti], ['tolt', e.tolti]].filter(([, n]) => n).map(([p, n], i) => `${p}${n === 1 ? 'o' : 'i'} ${i ? n : pagamenti(n)}`);
+  ctx.avviso(`${prima ? prima + ' ' : ''}Palestra: ${parti.join(', ')}.${e.inBanca ? ` ${e.inBanca} ${e.inBanca === 1 ? 'riga della banca' : 'righe della banca'} da ricontrollare.` : ''}`);
 }
 
 function aggiorna(el, ctx, d) {
@@ -356,7 +366,7 @@ function mostra(el, ctx, d) {
   const tasto = `<button type="button" class="pf-agg" id="palAgg"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4.5V11h-6.5"/></svg><span><b>Aggiorna ora da gestionale palestra</b>${giorno ? `<small>ultima volta il ${esc(giorno)}</small>` : ''}</span></button>`;
   const nota = `${I.stimati ? `<p class="muto" style="margin-bottom:0">${I.stimati === 1 ? 'Escluso 1 movimento stimato' : `Esclusi ${I.stimati} movimenti stimati`}.</p>` : ''}
       ${mancaRegola ? '<p class="u" style="margin-bottom:0">I mesi senza categoria o conto si registrano appena li scegli in «Categorie e conti», qui sotto.</p>' : ''}
-      ${senzaAnno ? `<p class="u" style="margin-bottom:0">${senzaAnno} ${senzaAnno === 1 ? 'pagamento è' : 'pagamenti sono'} senza metodo (POS, contanti o bonifico) e non ${senzaAnno === 1 ? 'viene registrato' : 'vengono registrati'}: correggili nel gestionale della palestra.</p>` : ''}`;
+      ${senzaAnno ? `<p class="u" style="margin-bottom:0">${senzaAnno} ${senzaAnno === 1 ? 'pagamento è' : 'pagamenti sono'} senza metodo (POS, contanti o bonifico) e non ${senzaAnno === 1 ? 'viene registrato' : 'vengono registrati'}: ${senzaAnno === 1 ? 'correggilo' : 'correggili'} nel gestionale della palestra.</p>` : ''}`;
   const P = { mesi, anno: { tot: tot.tutto, tx: txAnno, att: perAtt, met: perMet }, stato: i => mesi[i].tot || statoDi(i).bloccato ? cellaStato(statoDi(i)) : '', nota };
 
   el.innerHTML = `<div class="griglia" style="gap:16px;grid-template-columns:minmax(0,1fr)">
@@ -403,7 +413,7 @@ function mostra(el, ctx, d) {
     err.textContent = 'Leggo il file…';
     try {
       const r = await caricaPonteSimulazione(f);
-      ctx.avviso(`Ponte caricato: ${r.righe} ${r.righe === 1 ? 'pagamento' : 'pagamenti'} (${r.nuove} ${r.nuove === 1 ? 'nuovo' : 'nuovi'}${r.tolte ? `, ${r.tolte} ${r.tolte === 1 ? 'tolto' : 'tolti'}` : ''}${r.scartate ? `, ${r.scartate} ${r.scartate === 1 ? 'riga scartata' : 'righe scartate'}` : ''}).`);
+      ctx.avviso(caricato = `Ponte caricato: ${r.righe} ${r.righe === 1 ? 'pagamento' : 'pagamenti'} (${r.nuove} ${r.nuove === 1 ? 'nuovo' : 'nuovi'}${r.tolte ? `, ${r.tolte} ${r.tolte === 1 ? 'tolto' : 'tolti'}` : ''}${r.scartate ? `, ${r.scartate} ${r.scartate === 1 ? 'riga scartata' : 'righe scartate'}` : ''}).`);
       ctx.ridisegna();
     } catch (e) { err.textContent = e.message; pf.value = ''; }
   };

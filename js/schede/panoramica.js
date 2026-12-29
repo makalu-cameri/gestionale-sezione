@@ -2,7 +2,7 @@ import { scaricaExcel } from '../brogliaccio.js';
 import { saldiVeri, soldiPerGiorno } from './banca.js';
 import { finestraConto } from './cassa.js';
 import { salva } from '../dati.js';
-import { saldi, attivi, contabili, euro, esc, dataIt, MESI, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, POS_TRANSITO, titoloMovimento, f24Aperti, rendicontiAperti, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
+import { saldi, attivi, contabili, euro, esc, dataIt, MESI, senzaDocumento, anticipiAperti, oggi, rendiconto, tondo, titoloMovimento, f24Aperti, rendicontiAperti, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
 
 export default {
   id: 'panoramica',
@@ -15,7 +15,6 @@ export default {
     const finoA = annoInCorso ? oggi() : `${anno}-12-31`;
     const s = saldiVeri(db, finoA), scritti = saldi(db, finoA);
     const diversi = db.conti.filter(c => c.tipo !== 'cassa' && Math.round((s[c.id] || 0) * 100) !== Math.round((scritti[c.id] || 0) * 100));
-    const breve = c => c.id === POS_TRANSITO ? 'In arrivo in banca' : c.nome;
     const futuri = annoInCorso ? attivi(db).filter(m => m.data > finoA).length : 0;
     const totaleLiquidita = db.conti.reduce((t, c) => t + (s[c.id] || 0), 0);
     const delAnno = contabili(db).filter(m => m.data.startsWith(String(anno)));
@@ -42,11 +41,11 @@ export default {
     <div class="griglia" style="gap:16px">
       ${avvisi(db)}
       ${tondo({
-        sx: ['Dove sono i soldi', db.conti.map(c => [breve(c), euro(s[c.id] || 0), `data-conto="${esc(c.id)}"`])],
+        sx: ['Dove sono i soldi', db.conti.map(c => [c.nome, euro(s[c.id] || 0), `data-conto="${esc(c.id)}"`])],
         tot: [annoInCorso ? 'Soldi oggi' : 'Soldi', euro(totaleLiquidita), annoInCorso ? '' : `al 31/12/${anno}`],
         dx: ["Com'è andato l'anno", [['Entrate', euro(ent), 'data-conto-di="E"', 'pf-e'], ['Uscite', euro(usc), 'data-conto-di="U"', 'pf-u'], [ent - usc >= 0 ? 'Avanzo' : 'Disavanzo', euro(ent - usc), 'data-conto-di="A"', 'pf-a']]],
         coda: linea,
-        sotto: [diversi.length ? `Senza le righe da sistemare in Banca: ${diversi.map(c => `${esc(breve(c))} ${euro(scritti[c.id] || 0)}`).join(' · ')}` : '', futuri ? `${futuri === 1 ? 'Escluso 1 movimento' : `Esclusi ${futuri} movimenti`} con data futura` : '']
+        sotto: [diversi.length ? `Senza le righe da sistemare in Banca: ${diversi.map(c => `${esc(c.nome)} ${euro(scritti[c.id] || 0)}`).join(' · ')}` : '', futuri ? `${futuri === 1 ? 'Escluso 1 movimento' : `Esclusi ${futuri} movimenti`} con data futura` : '']
       })}
 
       <div class="griglia g2">
@@ -72,7 +71,7 @@ export default {
       const { gruppi, di } = gruppiPanoramica(db), solo = lato => { const righe = vociAnno(delAnno, cat, lato).righe.filter(x => (di[x.id] || '') === id); return { righe, tot: tondi(righe.reduce((t, x) => t + x.tot, 0)) }; };
       apriVoci(ctx, `${(gruppi.find(g => g.id === id) || { nome: 'Senza gruppo' }).nome} ${anno}`, solo('E'), solo('U'));
     });
-    accendiLinea(el, giorni, anno, db.conti.map(c => [c.id, breve(c)]));
+    accendiLinea(el, giorni, anno, db.conti.map(c => [c.id, c.nome]));
     accendiMesi(el, mesi, i => {
       const delMese = delAnno.filter(m => Number(m.data.slice(5, 7)) === i + 1);
       apriVoci(ctx, `${NOMI_MESI[i]} ${anno}`, vociAnno(delMese, cat, 'E'), vociAnno(delMese, cat, 'U'));
@@ -94,7 +93,7 @@ export default {
       else if (b.dataset.vai === 'senzaDoc') ctx.vai('spese', { senzaDoc: true });
       else if (b.dataset.vai) ctx.vai('prima-nota', { [b.dataset.vai]: true });
       const c = db.conti.find(x => x.id === b.dataset.conto);
-      if (c) finestraConto(ctx, c, breve(c), anno, finoA, annoInCorso ? 'Oggi' : `Al 31/12/${anno}`);
+      if (c) finestraConto(ctx, c, c.nome, anno, finoA, annoInCorso ? 'Oggi' : `Al 31/12/${anno}`);
     };
   }
 };

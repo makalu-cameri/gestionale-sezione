@@ -1,5 +1,5 @@
 import { salva, elimina } from '../dati.js';
-import { aggiornaDifferenze } from './cassa.js';
+import { aggiornaDifferenze, contaSerata, segnaSerata, contaNuoviSerata } from './cassa.js';
 import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, daContributi, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi, fila } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
@@ -108,6 +108,7 @@ export function confronto(db, data) {
 function allinea(ctx, data) {
   const st = confronto(ctx.db, data);
   const chi = ctx.utente.nome, ora = new Date().toISOString();
+  contaNuoviSerata(ctx, data, [...st.nuovi, ...st.aggiornati.filter(x => x.m.eliminato).map(x => x.v)]);
   for (const v of st.nuovi) salva('movimenti', { ...v, inseritoDa: chi, inseritoIl: ora, eliminato: false }, chi, `${v.descrizione} ${euro(v.importo)}`);
   for (const { m, v } of st.aggiornati) salva('movimenti', { ...m, ...v, eliminato: false, modificatoDa: chi, modificatoIl: ora }, chi, `${v.descrizione}: ${euro(m.importo)} → ${euro(v.importo)}`);
   for (const m of st.obsoleti) salva('movimenti', { ...m, eliminato: true, documento: TOLTO, modificatoDa: chi, modificatoIl: ora }, chi, `${m.descrizione}: tolto`);
@@ -185,7 +186,7 @@ function disegna(el, ctx) {
   const altriMet = Object.keys(perMet).filter(m => !METODI_SEDE.includes(m) && Math.abs(perMet[m]) > 0.004);
   const spostata = bozza.visita && bozza.data && bozza.data !== giorno;
   const totale = delGiorno.reduce((t, r) => t + (Number(r.importo) || 0), 0);
-  const st = confronto(db, giorno);
+  const st = confronto(db, giorno), conta = contaSerata(db, giorno);
   const fuori = primaDeiConti(db, giorno);
   const nomiConti = Object.fromEntries(db.conti.map(c => [c.id, c.nome]));
   const nomi = [...new Set(sedeAttive(db).filter(r => r.cognome).map(r => r.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -251,6 +252,7 @@ function disegna(el, ctx) {
     </div>
     ${fuori ? `<div class="spiega">Prima dell'inizio dei conti (dal ${dataIt(inizioConti(db))}): vale solo per i soci, non entra in cassa né nel bilancio.</div>` : ''}
     ${fila([['Incassati', euro(totale)], ...METODI_SEDE.map(m => [m, euro(perMet[m])]), ...altriMet.map(m => [`${m || 'Metodo non indicato'}: da correggere`, euro(perMet[m]), '', 'pf-guaio'])])}
+    ${conta ? `<div class="carta sede-conta"><span>Contanti: prima o dopo la conta del ${dataIt(giorno).slice(0, 5)}?</span><div class="seg" role="group" aria-label="Contanti, prima o dopo la conta">${[[false, 'Prima'], [true, 'Dopo']].map(([k, t]) => `<button type="button" data-conta-dopo="${k ? 'si' : 'no'}" aria-pressed="${conta.dopo === k}">${t}</button>`).join('')}</div></div>` : ''}
     <div class="sede-corpo">
       <form class="carta modulo" id="fSede" autocomplete="off">
         <h2>${bozza.visita ? 'Modifica registrazione' : 'Chi è passato'}</h2>
@@ -317,6 +319,7 @@ function disegna(el, ctx) {
     el.querySelectorAll('[data-dett]').forEach(i => { bozza.voci[i.dataset.dett].dett = i.value; });
   };
   $('#fSede').oninput = leggiModulo;
+  el.querySelectorAll('[data-conta-dopo]').forEach(b => b.onclick = () => { leggiModulo(); segnaSerata(ctx, giorno, b.dataset.contaDopo === 'si'); ridisegna(); });
   const aggiornaBottone = () => {
     leggiModulo();
     const t = tonda(Object.values(bozza.voci).reduce((s, x) => s + (leggiImporto(x.importo) || 0), 0));

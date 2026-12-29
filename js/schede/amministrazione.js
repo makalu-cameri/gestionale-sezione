@@ -527,9 +527,11 @@ function listino(el, ctx) {
     el.querySelector('#qcConfronto').innerHTML = confronto();
     el.querySelector('#qcQuote').innerHTML = tabQuote();
   };
+  const foto = () => JSON.stringify(L.map(v => Object.entries(v).sort()));
+  const partenza = listinoProprio(db, A) ? null : { L: foto(), v: { sedeListinoAnni: db.impostazioni.sedeListinoAnni || '', sedeListino: db.impostazioni.sedeListino || '' } };
   const salvaL = (descr, origine) => {
     const copia = l => l.map(x => x.copia && x.id === origine.id ? inCopia(origine) : x);
-    salvaImpostazioni(origine && haCopie(db, origine.id) ? valoriTuttiGliAnni(db, A, altro, L, copia) : valoriAnno(db, A, altro, L), chi(ctx)).catch(errore(ctx));
+    salvaImpostazioni(partenza && partenza.L === foto() ? partenza.v : origine && haCopie(db, origine.id) ? valoriTuttiGliAnni(db, A, altro, L, copia) : valoriAnno(db, A, altro, L), chi(ctx)).catch(errore(ctx));
     aggiorna();
     ctx.avviso(descr || 'Salvato.');
   };
