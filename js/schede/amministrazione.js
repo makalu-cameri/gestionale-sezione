@@ -1,6 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, cestinaDocumento, attendiSalvataggi, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
-import { guidaInProva } from '../guida.js';
+import { guidaInProva, leggiGuida, apriGuida } from '../guida.js';
 import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, daContributi, valoriListino, listiniSedeAnni, listinoNegliAltriAnni, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
 
 const SEZIONI = [
@@ -90,10 +90,11 @@ function guida(el, ctx) {
   const info = !url ? '' : google
     ? [quando && !isNaN(quando) ? `Caricata il ${quando.toLocaleDateString('it-IT')}` : 'Caricata', imp.guidaCaricataDa ? `da ${esc(imp.guidaCaricataDa)}` : ''].filter(Boolean).join(' ') + '.'
     : `File scelto: ${esc(guidaProva.nome)}.`;
+  const telefono = matchMedia('(max-width:720px),(pointer:coarse)').matches && (google ? !!imp.guidaWeb : !!guidaProva);
   el.innerHTML = `<div class="carta guida" style="max-width:620px">
     <h2>Guida all'uso del gestionale</h2>
     <p class="muto" style="margin-top:0">Una guida passo passo per chi inizia: cosa c'è in ogni pagina e come si usa.</p>
-    ${url ? `<button type="button" class="b b-pri guida-apri" ${google ? `data-allegato="${esc(imp.guidaPdf)}"` : `data-indirizzo="${esc(url)}"`} data-titolo="Guida all'uso del gestionale">Apri la guida</button>
+    ${url ? `<button type="button" class="b b-pri guida-apri" ${telefono ? 'id="guidaTel"' : google ? `data-allegato="${esc(imp.guidaPdf)}"` : `data-indirizzo="${esc(url)}"`} data-titolo="Guida all'uso del gestionale">Apri la guida</button>
       <p class="muto">${info}</p>` : '<p><b>La guida non è ancora stata caricata.</b></p>'}
     <div class="riga-bottoni" style="justify-content:flex-start;margin-top:14px">
       <label class="b guida-carica" id="guidaEt">${url ? 'Sostituisci la guida' : 'Carica la guida'}<input type="file" id="guidaFile" accept=".pdf,.html,application/pdf,text/html" multiple hidden></label>
@@ -104,6 +105,7 @@ function guida(el, ctx) {
       ? 'I due file restano sul Drive, nella cartella dove si trova il foglio dei dati: li vede solo l\'account della Sezione. Se li sostituisci, quelli vecchi vanno nel cestino del Drive.'
       : 'Nella simulazione i file non vanno sul Drive: la guida si apre solo da questo browser e sparisce quando chiudi o ricarichi la pagina.'}</div>
   </div>`;
+  if (telefono && url) el.querySelector('#guidaTel').onclick = () => apriGuida(leggiGuida(ctx));
   const inp = el.querySelector('#guidaFile'), et = el.querySelector('#guidaEt'), err = el.querySelector('#guidaErr');
   inp.onchange = async () => {
     const file = [...inp.files]; if (!file.length) return;

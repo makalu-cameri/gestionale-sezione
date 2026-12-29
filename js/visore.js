@@ -56,11 +56,19 @@ export function apriStampa(titolo, html) {
   d.querySelector('#vsStampa').onclick = () => { f.contentWindow.focus(); f.contentWindow.print(); };
 }
 
-export function apriPagina(titolo, html, pronta) {
-  giro++;
-  const d = apri(titolo, `<iframe class="vs-bianco" title="${esc(titolo)}"></iframe>`), f = d.querySelector('iframe');
-  f.onload = () => pronta(f, () => d.close());
-  f.srcdoc = html;
+export async function apriPagina(titolo, attesa, pronta) {
+  const d = apri(titolo, '<p class="vs-attesa">Apro il documento…</p>'), mio = ++giro, corpo = d.querySelector('.vs-corpo');
+  try {
+    const html = await attesa;
+    if (mio !== giro) return;
+    corpo.innerHTML = `<iframe class="vs-bianco" title="${esc(titolo)}"></iframe>`;
+    const f = corpo.querySelector('iframe');
+    f.onload = () => pronta(f, () => d.close());
+    f.srcdoc = html;
+  } catch (e) {
+    if (mio !== giro) return;
+    corpo.innerHTML = `<p class="vs-attesa err">Non riesco ad aprire il documento: ${esc(e.message)}</p>`;
+  }
 }
 
 document.addEventListener('click', e => {

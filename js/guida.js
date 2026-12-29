@@ -86,14 +86,18 @@ const STILE = `html{font-size:16px}body{max-width:720px!important;padding:8px 24
 [data-gp].gp-qui,[data-gp].gp-qui>td{background:#ffe7a3!important}h1.gp-qui,h2.gp-qui{border-radius:4px;box-shadow:0 0 0 5px #ffe7a3}
 @media(max-width:720px){body{padding:4px 16px 60px!important}.figura,.pm-griglia{grid-template-columns:minmax(0,1fr)!important}.seg{flex-wrap:wrap}.k,.msg,.campo-k,.rimando{white-space:normal!important}.indice{columns:1!important}table,tbody,tr,td{display:block!important;width:auto!important}th{display:none!important}tr{padding:10px 0;border-bottom:1px solid #dce4ef}td{border:0!important;padding:2px 0!important}.schermo{max-width:100%;overflow:auto}}`;
 
-export function apriGuida(g, n) {
+function componi(g, n) {
   const d = g.pagina.cloneNode(true), st = d.createElement('style'), csp = d.createElement('meta');
   csp.setAttribute('http-equiv', 'Content-Security-Policy'); csp.content = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
   const vp = d.createElement('meta'); vp.name = 'viewport'; vp.content = 'width=device-width,initial-scale=1';
   st.textContent = STILE; d.head.prepend(csp, vp); d.head.append(st);
   const qui = d.querySelector(`[data-gp="${n}"]`);
   if (qui) qui.classList.add('gp-qui');
-  apriPagina('Guida all\'uso', '<!doctype html>' + d.documentElement.outerHTML, (f, chiudi) => {
+  return '<!doctype html>' + d.documentElement.outerHTML;
+}
+
+export function apriGuida(guida, n) {
+  apriPagina('Guida all\'uso', Promise.resolve(guida).then(g => componi(g, n)), (f, chiudi) => {
     const p = f.contentDocument, e = p.querySelector('.gp-qui');
     const porta = x => f.contentWindow.scrollTo(0, x.getBoundingClientRect().top + f.contentWindow.scrollY - 16);
     if (e) porta(e);
