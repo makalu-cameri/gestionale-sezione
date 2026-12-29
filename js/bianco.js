@@ -1,4 +1,5 @@
 const QUOTE = [1224, 4807];
+export const TAPPE = [[.2027, 'La Visaille'], [.3121, 'Combal'], [.604, 'Rifugio Gonella'], [.7956, 'Piton des Italiens'], [.8964, 'Capanna Vallot']];
 let dati = null;
 
 const SFONDO = `
@@ -98,7 +99,7 @@ function strada(t) {
   const t01 = passi.map(([a, b]) => .4 * a / km + .6 * b / su), fine = p.length - 1;
   const metri = lisce.map((q, i) => q * 1000 + (QUOTE[0] - lisce[0] * 1000) * (1 - t01[i]) + (QUOTE[1] - lisce[fine] * 1000) * t01[i]);
   const media = (i, r) => { const s = [0, 0, 0]; let n = 0; r = Math.min(r, i, fine - i); for (let k = i - r; k <= i + r; k++) { n++; for (let j = 0; j < 3; j++) s[j] += p[k][j]; } return s.map(v => v / n); };
-  return { p: p.map((c, i) => { const [x, y, z] = media(i, 5); return [x, Math.max(y, alta(x, z)) + .024, z]; }), t: t01, metri };
+  return { p: p.map((c, i) => { const [x, y, z] = media(i, 5); return [x, Math.max(y, alta(x, z)) + .024, z]; }), t: t01, metri, alta };
 }
 
 export function preparaMonte() {
@@ -146,6 +147,8 @@ export function accendiMonte(tela, d) {
   pelle(d.colore, 0); pelle(d.luce, 1);
   const cima = s.p[s.p.length - 1];
   const dove = p => { let a = 0, b = s.t.length - 1; while (b - a > 1) { const c = a + b >> 1; if (s.t[c] <= p) a = c; else b = c; } const k = Math.min(1, Math.max(0, (p - s.t[a]) / Math.max(1e-6, s.t[b] - s.t[a]))); return { punto: s.p[a].map((v, i) => misto(v, s.p[b][i], k)), metri: misto(s.metri[a], s.metri[b], k) }; };
+  const soste = TAPPE.map(([p]) => dove(p).punto);
+  const libera = (a, b) => { for (let k = .02; k < .6; k += .006) { const x = misto(a[0], b[0], k), y = misto(a[1], b[1], k), z = misto(a[2], b[2], k); if (y > 5) return true; if (s.alta(x, z) > y + .02) return false; } return true; };
   return {
     metri: p => dove(p).metri,
     spegni() { const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); },
@@ -172,6 +175,7 @@ export function accendiMonte(tela, d) {
       gl.depthFunc(gl.GREATER); riga(3.2, [1, .72, .38, .5], .28);
       gl.depthFunc(gl.LEQUAL); riga(13, [1, .55, .18, 0], 1); riga(3.4, [1, .80, .48, .5], 1);
       gl.disable(gl.DEPTH_TEST); usa(lume); gl.bindVertexArray(vuoto); gl.uniform3f(lume.u('uDove'), ...dove(p).punto); gl.uniform1f(lume.u('uGrande'), 46 * scala); gl.drawArrays(gl.POINTS, 0, 1);
+      return soste.map(c => { const v = [0, 1, 3].map(k => M[k] * c[0] + M[4 + k] * c[1] + M[8 + k] * c[2] + M[12 + k]); return { x: (v[0] / v[2] + 1) / 2 * tela.clientWidth, y: (1 - v[1] / v[2]) / 2 * tela.clientHeight, si: v[2] > 0 && libera(c, occhio) }; });
     }
   };
 }
