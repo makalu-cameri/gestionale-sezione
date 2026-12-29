@@ -445,6 +445,7 @@ dialog .modulo > h2:first-child,dialog .modulo > *:first-child h2{padding-right:
 .ce-voce{display:grid;grid-template-columns:84px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:none;text-align:left}
 .ce-voce:hover{background:var(--bg)}
 .ce-voce[aria-selected="true"]{background:var(--brand-soft)}
+.ce-guida{grid-template-columns:minmax(0,1fr)}
 .ce-data{font-size:13px;color:var(--muted)}
 .ce-cosa{display:flex;flex-direction:column;min-width:0}
 .ce-cosa b,.ce-cosa small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

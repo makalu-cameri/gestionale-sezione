@@ -2,6 +2,7 @@ import { esc, euro, dataIt, contabili, sedeAttive, nomeCompleto, chiaveSocio, an
 import { icona } from './icone.js';
 import { paginaDi, apriMovimento } from './schede/primanota.js';
 import { mostraVisita } from './schede/sede.js';
+import { leggiGuida, cercaGuida, apriGuida } from './guida.js';
 
 const f = document.querySelector('#cerca');
 const lettera = c => { const p = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); return p.length === c.length ? p : c; };
@@ -48,8 +49,8 @@ function segna(testo, parole) {
 
 export function apriCerca(ctx, cambiaAnno) {
   const voci = indice(ctx.db), aperti = new Set();
-  let scelto = 0, visibili = [];
-  f.innerHTML = `<div class="ce-campo">${icona('cerca')}<input type="search" placeholder="Nome, negozio o importo" aria-label="Cerca ovunque" autocomplete="off" spellcheck="false" enterkeyhint="search"><button type="button" class="ce-x" aria-label="Chiudi">×</button></div><div class="ce-esiti" role="listbox" aria-label="Risultati"></div>`;
+  let scelto = 0, visibili = [], guida = null;
+  f.innerHTML = `<div class="ce-campo">${icona('cerca')}<input type="search" placeholder="Nome, importo o domanda" aria-label="Cerca ovunque" autocomplete="off" spellcheck="false" enterkeyhint="search"><button type="button" class="ce-x" aria-label="Chiudi">×</button></div><div class="ce-esiti" role="listbox" aria-label="Risultati"></div>`;
   const campo = f.querySelector('input'), box = f.querySelector('.ce-esiti');
   const accendi = i => {
     const l = [...box.querySelectorAll('.ce-voce')];
@@ -64,7 +65,8 @@ export function apriCerca(ctx, cambiaAnno) {
     const prove = parole.map(p => /^\d/.test(p) ? (r => t => r.test(t))(new RegExp(`(^|[^\\d,.])${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)) : t => t.includes(p));
     const inizia = v => parole.every(p => (' ' + v.testo).split(p).slice(0, -1).some(x => /[^\p{L}\d]$/u.test(x)));
     const buoni = voci.filter(v => prove.every(x => x(v.testo))), primi = new Set(buoni.filter(inizia)), trovati = [...primi, ...buoni.filter(v => !primi.has(v))];
-    if (!trovati.length) { box.innerHTML = `<p class="ce-niente">Nessun risultato per «${esc(campo.value.trim())}»</p>`; return; }
+    const aiuti = guida ? cercaGuida(guida, campo.value, trovati.length > 0) : [];
+    if (!trovati.length && !aiuti.length) { box.innerHTML = `<p class="ce-niente">Nessun risultato per «${esc(campo.value.trim())}»</p>`; return; }
     const davanti = new Set([...primi].map(v => v.g));
     box.innerHTML = [...GRUPPI].sort((a, b) => davanti.has(b[0]) - davanti.has(a[0])).map(([g, nome]) => {
       const l = trovati.filter(v => v.g === g);
@@ -76,11 +78,15 @@ export function apriCerca(ctx, cambiaAnno) {
         const sotto = nomi.length ? `con ${nomi.slice(0, 3).join(', ')}` : v.sotto || (v.nomi.length ? `con ${v.nomi.slice(0, 2).join(', ')}${v.nomi.length > 2 ? ` e altri ${v.nomi.length - 2}` : ''}` : '');
         return `<button type="button" class="ce-voce" role="option" data-i="${visibili.length - 1}"><span class="ce-data num">${dataIt(v.data)}</span><span class="ce-cosa"><b>${segna(v.titolo, parole)}</b>${sotto ? `<small>${segna(sotto, parole)}</small>` : ''}</span>${v.importo === null ? '' : `<b class="num ${v.importo < 0 ? 'u' : 'e'}">${v.importo < 0 ? '−' : ''}${euro(Math.abs(v.importo))}</b>`}</button>`;
       }).join('')}${l.length > qui.length ? `<button type="button" class="ce-altri" data-g="${g}">Mostra tutti e ${l.length}</button>` : ''}</div>`;
-    }).join('');
+    }).join('') + (aiuti.length ? `<div class="ce-gruppo"><h3>${icona('documenti')}Guida</h3>${aiuti.map(p => {
+      visibili.push({ g: 'guida', id: p.n });
+      return `<button type="button" class="ce-voce ce-guida" role="option" data-i="${visibili.length - 1}"><span class="ce-cosa"><b>${esc(p.titolo)}</b>${p.capitolo === p.titolo ? '' : `<small>${esc(p.capitolo)}</small>`}</span></button>`;
+    }).join('')}</div>` : '');
     accendi(0);
   };
   const vai = v => {
     f.close();
+    if (v.g === 'guida') { apriGuida(guida, v.id); return; }
     if (v.anno && v.anno !== ctx.anno) cambiaAnno(v.anno);
     const prima = location.hash;
     if (v.g === 'sede') mostraVisita(ctx, v.id);
@@ -105,4 +111,5 @@ export function apriCerca(ctx, cambiaAnno) {
   f.onclose = () => { f.innerHTML = ''; };
   f.showModal();
   campo.focus();
+  leggiGuida(ctx).then(g => { if (!g || !campo.isConnected) return; guida = g; if (campo.value) mostra(); }).catch(() => {});
 }

@@ -1,5 +1,6 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, cestinaDocumento, attendiSalvataggi, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
+import { guidaInProva } from '../guida.js';
 import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, daContributi, valoriListino, listiniSedeAnni, listinoNegliAltriAnni, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
 
 const SEZIONI = [
@@ -95,32 +96,40 @@ function guida(el, ctx) {
     ${url ? `<button type="button" class="b b-pri guida-apri" ${google ? `data-allegato="${esc(imp.guidaPdf)}"` : `data-indirizzo="${esc(url)}"`} data-titolo="Guida all'uso del gestionale">Apri la guida</button>
       <p class="muto">${info}</p>` : '<p><b>La guida non è ancora stata caricata.</b></p>'}
     <div class="riga-bottoni" style="justify-content:flex-start;margin-top:14px">
-      <label class="b guida-carica" id="guidaEt">${url ? 'Sostituisci la guida' : 'Carica la guida (PDF)'}<input type="file" id="guidaFile" accept="application/pdf" hidden></label>
+      <label class="b guida-carica" id="guidaEt">${url ? 'Sostituisci la guida' : 'Carica la guida'}<input type="file" id="guidaFile" accept=".pdf,.html,application/pdf,text/html" multiple hidden></label>
     </div>
+    <p class="muto" style="margin:8px 0 0">Scegli insieme i due file: il PDF e la pagina web (.html).</p>
     <div class="err" id="guidaErr" role="alert"></div>
     <div class="spiega" style="margin-top:12px">${google
-      ? 'Il file resta sul Drive, nella cartella dove si trova il foglio dei dati: lo vede solo l\'account della Sezione. Se la sostituisci, quella vecchia va nel cestino del Drive.'
-      : 'Nella simulazione il file non va sul Drive: la guida si apre solo da questo browser e sparisce quando chiudi o ricarichi la pagina.'}</div>
+      ? 'I due file restano sul Drive, nella cartella dove si trova il foglio dei dati: li vede solo l\'account della Sezione. Se li sostituisci, quelli vecchi vanno nel cestino del Drive.'
+      : 'Nella simulazione i file non vanno sul Drive: la guida si apre solo da questo browser e sparisce quando chiudi o ricarichi la pagina.'}</div>
   </div>`;
   const inp = el.querySelector('#guidaFile'), et = el.querySelector('#guidaEt'), err = el.querySelector('#guidaErr');
   inp.onchange = async () => {
-    const f = inp.files[0]; if (!f) return;
-    if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) { err.textContent = 'Scegli un file PDF.'; inp.value = ''; return; }
+    const file = [...inp.files]; if (!file.length) return;
+    const f = file.find(x => /\.pdf$/i.test(x.name)), web = file.find(x => /\.html?$/i.test(x.name));
+    if (file.length !== 2 || !f || !web) { err.textContent = 'Scegli insieme i due file della guida: il PDF e la pagina web (.html).'; inp.value = ''; return; }
     err.textContent = '';
+    const testo = await web.text();
+    if (!/class="capitolo/.test(testo)) { err.textContent = 'Questa pagina web non è la guida del gestionale.'; inp.value = ''; return; }
     if (!google) {
       if (guidaProva) URL.revokeObjectURL(guidaProva.url);
       guidaProva = { url: URL.createObjectURL(f), nome: f.name };
+      guidaInProva(testo);
       ctx.avviso('Guida pronta da aprire (solo in questa simulazione).');
       ctx.ridisegna();
       return;
     }
     et.firstChild.textContent = 'Carico la guida…'; inp.disabled = true;
     try {
-      const vecchio = imp.guidaPdf;
+      const vecchi = [imp.guidaPdf, imp.guidaWeb].filter(Boolean);
       const id = await caricaDocumento(f, 'Guida all\'uso del gestionale');
+      let idWeb;
+      try { idWeb = await caricaDocumento(web, 'Guida all\'uso del gestionale'); }
+      catch (e) { try { await cestinaDocumento(id); } catch (x) {} throw e; }
       let salvato = true;
       try {
-        await salvaImpostazioni({ guidaPdf: id, guidaCaricataIl: new Date().toISOString(), guidaCaricataDa: chi(ctx) }, chi(ctx));
+        await salvaImpostazioni({ guidaPdf: id, guidaWeb: idWeb, guidaCaricataIl: new Date().toISOString(), guidaCaricataDa: chi(ctx) }, chi(ctx));
         await attendiSalvataggi();
       } catch (e) {
         salvato = false;
@@ -128,15 +137,15 @@ function guida(el, ctx) {
       }
       if (salvato) {
         let tolta = true;
-        if (vecchio && vecchio !== id) {
-          try { await cestinaDocumento(vecchio); } catch (e) { tolta = false; }
+        for (const v of vecchi) {
+          try { await cestinaDocumento(v); } catch (e) { tolta = false; }
         }
         ctx.avviso(tolta ? 'Guida caricata.' : 'Guida caricata. La guida vecchia non è stata tolta dal Drive: toglila a mano.');
       }
       if (sezione === 'guida' && document.querySelector('.schede-int [data-s="guida"][aria-selected="true"]')) ctx.ridisegna();
     } catch (e) {
       err.textContent = 'Guida non caricata: ' + e.message;
-      et.firstChild.textContent = url ? 'Sostituisci la guida' : 'Carica la guida (PDF)'; inp.disabled = false; inp.value = '';
+      et.firstChild.textContent = url ? 'Sostituisci la guida' : 'Carica la guida'; inp.disabled = false; inp.value = '';
     }
   };
 }

@@ -56,6 +56,13 @@ export function apriStampa(titolo, html) {
   d.querySelector('#vsStampa').onclick = () => { f.contentWindow.focus(); f.contentWindow.print(); };
 }
 
+export function apriPagina(titolo, html, pronta) {
+  giro++;
+  const d = apri(titolo, `<iframe class="vs-bianco" title="${esc(titolo)}"></iframe>`), f = d.querySelector('iframe');
+  f.onload = () => pronta(f, () => d.close());
+  f.srcdoc = html;
+}
+
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-allegato],[data-indirizzo]');
   if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
