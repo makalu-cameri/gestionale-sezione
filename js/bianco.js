@@ -147,7 +147,7 @@ export function accendiMonte(tela, d) {
   pelle(d.colore, 0); pelle(d.luce, 1);
   const cima = s.p[s.p.length - 1];
   const dove = p => { let a = 0, b = s.t.length - 1; while (b - a > 1) { const c = a + b >> 1; if (s.t[c] <= p) a = c; else b = c; } const k = Math.min(1, Math.max(0, (p - s.t[a]) / Math.max(1e-6, s.t[b] - s.t[a]))); return { punto: s.p[a].map((v, i) => misto(v, s.p[b][i], k)), metri: misto(s.metri[a], s.metri[b], k) }; };
-  const soste = TAPPE.map(([p]) => dove(p).punto);
+  const soste = [...TAPPE.map(([p]) => dove(p).punto), cima];
   const libera = (a, b) => { for (let k = .02; k < .6; k += .006) { const x = misto(a[0], b[0], k), y = misto(a[1], b[1], k), z = misto(a[2], b[2], k); if (y > 5) return true; if (s.alta(x, z) > y + .02) return false; } return true; };
   return {
     metri: p => dove(p).metri,

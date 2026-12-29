@@ -688,6 +688,9 @@ button.pf-voce:hover{filter:brightness(.94)}
 .sl-tappe span::before{content:"";position:absolute;left:-3.5px;top:-3.5px;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(214,112,30,.9)}
 .sl-tappe span::after{content:"";position:absolute;left:-.5px;bottom:4px;width:1px;height:calc(var(--su) - 14px);background:rgba(255,255,255,.75)}
 .sl-tappe b{position:absolute;left:0;bottom:calc(var(--su) - 11px);transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:600;line-height:22px;padding:0 9px;border-radius:11px;background:rgba(12,24,48,.62)}
+.sl-band{position:absolute;left:-3.5px;top:-56px;width:49px;height:56px;overflow:visible;pointer-events:none;filter:drop-shadow(0 2px 5px rgba(6,14,30,.45))}
+.sl-band g{transform:scale(0);transform-origin:4px 63px;transition:transform .45s cubic-bezier(.3,1.5,.5,1)}
+.salita.arrivo .sl-band g{transform:none}
 .sl-simbolo{width:72px;height:72px;border-radius:50%;background:#fff;position:relative;z-index:1}
 .sl-alt{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:14px;position:relative;z-index:1;text-align:center;text-shadow:0 1px 14px rgba(6,14,30,.75)}
 .sl-alt span{font:600 56px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
@@ -698,10 +701,18 @@ button.pf-voce:hover{filter:brightness(.94)}
 .salita.arrivo .sl-benv{opacity:1;transform:none}
 .sl-fonti{position:absolute;left:12px;right:12px;bottom:10px;z-index:1;text-align:center;font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 5px rgba(6,14,30,.7)}
 @media (max-width:640px){.sl-alt span{font-size:48px}}
-@media (max-height:520px){
+@media (max-height:750px) and (orientation:landscape){.sl-benv small{display:none}}
+@media (max-height:670px) and (orientation:landscape){.sl-band{top:-40px;left:-2.5px;width:35px;height:40px}}
+@media (max-height:620px) and (orientation:landscape){
+  .sl-simbolo{width:44px;height:44px}
+  .sl-benv{top:calc(5vh + 122px)}
+}
+@media (max-height:560px){
   .sl-simbolo{display:none}
   .salita{padding-top:0}
-  .sl-benv{top:86px}
+  .sl-benv{top:80px}
+  .sl-benv small{display:none}
+  .sl-band{top:-40px;left:-2.5px;width:35px;height:40px}
 }
 .elenco button.link[aria-current="date"]{font-weight:700;color:var(--brand-ink)}
 .guida-apri{display:inline-block;font-size:17px;padding:12px 26px;text-decoration:none}

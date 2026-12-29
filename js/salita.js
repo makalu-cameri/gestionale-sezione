@@ -43,6 +43,8 @@ export function avviaSalita() {
 
 function metti(segni, punti, p, el) {
   if (!punti) return;
+  const vetta = punti[punti.length - 1];
+  el.querySelector('.sl-band').style.transform = `translate(${vetta.x}px,${vetta.y}px)`;
   const L = el.clientWidth, A = el.clientHeight, presi = [], t = el.querySelector('.sl-benv').getBoundingClientRect();
   segni.map((g, i) => ({ ...g, ...punti[i], i })).reverse().forEach(({ e, w, x, y, si, i }) => {
     const cx = Math.min(L - w / 2 - 10, Math.max(w / 2 + 10, x));
