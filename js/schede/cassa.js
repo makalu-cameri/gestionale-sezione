@@ -174,15 +174,15 @@ function segnaDopo(ctx, id, ids, si) {
 }
 
 export function primaODopo(ctx, box, m, leggi, cambia) {
-  const { db } = ctx, scelte = new Map(), base = m ? { ...db, movimenti: db.movimenti.filter(x => x.id !== m.id) } : db;
+  const { db } = ctx, scelte = new Map(), mai = !!m && differenzaConta(m), base = m ? { ...db, movimenti: db.movimenti.filter(x => x.id !== m.id) } : db;
   const conte = v => v && v.data ? [...new Set([v.conto, v.tipo === 'G' ? v.contoDest : ''])].map(id => id && contaDelGiorno(db, id, v.data)).filter(Boolean) : [];
   const era = c => m && !m.eliminato && m.data === c.data && [m.conto, m.contoDest].includes(c.conto);
-  const eDopo = (c, v) => scelte.has(c.id) ? scelte.get(c.id) : era(c) ? dopoDi(c).includes(String(m.id)) : meglioDopo(base, c, r2(effetto(v, c.conto)));
+  const eDopo = (c, v) => mai ? false : scelte.has(c.id) ? scelte.get(c.id) : era(c) ? dopoDi(c).includes(String(m.id)) : meglioDopo(base, c, r2(effetto(v, c.conto)));
   let scritto = null;
   const api = {
     dopo: () => { const v = leggi(); return conte(v).filter(c => eDopo(c, v)).map(c => c.id); },
     disegna() {
-      const v = leggi(), qui = conte(v);
+      const v = leggi(), qui = mai ? [] : conte(v);
       const html = qui.map(c => `<div class="campo">Prima o dopo la conta del ${corto(c.data)}${qui.length > 1 ? ` · ${esc(nomeDi(db, c.conto))}` : ''}?<div class="seg" role="group" aria-label="Prima o dopo la conta, ${esc(nomeDi(db, c.conto))}">${SCELTE_DOPO.map(([k, t]) => `<button type="button" data-dopo="${k}" data-cnt="${esc(c.id)}" aria-pressed="${eDopo(c, v) === (k === 'si')}">${t}</button>`).join('')}</div></div>`).join('');
       box.hidden = !qui.length;
       if (html === scritto) return;

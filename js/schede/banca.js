@@ -1032,7 +1032,7 @@ export const casseVere = db => db.conti.filter(c => c.tipo === 'cassa' && c.id !
 export const conteDi = (db, id) => (db.conte || []).filter(c => !c.eliminato && c.conto === id)
   .sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.inseritoIl).localeCompare(String(a.inseritoIl)));
 
-export const dopoDi = c => String(c.dopo || '').split(' ').filter(Boolean);
+export const dopoDi = c => String(c.dopo || '').split(' ').filter(x => x && (!x.startsWith('cnt-') || x.startsWith('cnt-sposta-')));
 export const dopoConta = (m, c) => m.data > c.data || (m.data === c.data && dopoDi(c).includes(String(m.id)));
 export function contantiDopo(db, c) {
   if (!dopoDi(c).length) return 0;
