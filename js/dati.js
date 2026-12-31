@@ -652,6 +652,8 @@ function annota(chi, azione, tabella, rif, dettaglio) {
   accoda({ tipo: 'salva', tabella: 'registro', record: voce });
 }
 
+export const annotaVolontari = testo => annota('', 'modifica', 'volontari', '', testo);
+
 export function sostituisci(tabella, record, chi, descrizione) {
   db[tabella] = record;
   accoda({ tipo: 'sostituisci', tabella, record: record.map(r => ({ ...r })) });

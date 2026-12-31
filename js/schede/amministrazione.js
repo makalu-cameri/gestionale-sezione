@@ -1,5 +1,7 @@
 import { salva, rimuovi, salvaImpostazioni, esporta, ricominciaSimulazione, accessiFoglio, leggiListinoPonte, svuotaRegistro, inizializza, contaAttivita, caricaDocumento, cestinaDocumento, attendiSalvataggi, linkDocumento } from '../dati.js';
 import { foglioId, clientId } from '../google.js';
+import { attive } from '../condivise.js';
+import volontari from './volontari.js';
 import { guidaInProva, leggiGuida, apriGuida } from '../guida.js';
 import { elencoVoci, nomeVoce, esc, nuovoId, euro, leggiImporto, listinoSede, contiSede, METODI_SEDE, regoleBanca, LISTINO_PALESTRA_BASE, categoriePalestra, dataIt, quoteCentrale, quoteCentraleAnni, annoTessera, oggi, listinoProprio, vociSedeTutte, daContributi, valoriListino, listiniSedeAnni, listinoNegliAltriAnni, tesseramentiEsercizio, CATEGORIE_SOCIO, categoriaDi, CONSEGNA, consegnaDi, nuovaIscrizione, gratis, gruppiPanoramica, COLORI_GRUPPI } from '../modello.js';
 
@@ -11,6 +13,7 @@ const SEZIONI = [
   ['listino', 'Quote e listino'],
   ['regole', 'Regole banca'],
   ['esercizio', 'Ente ed esercizio'],
+  ['volontari', 'Volontari'],
   ['registro', 'Registro modifiche'],
   ['dati', 'Dati e collegamento']
 ];
@@ -24,7 +27,7 @@ export default {
   id: 'amministrazione',
   titolo: 'Amministrazione',
   disegna(el, ctx) {
-    el.innerHTML = `<div class="schede-int" role="tablist">${SEZIONI.map(([id, t]) =>
+    el.innerHTML = `<div class="schede-int" role="tablist">${SEZIONI.filter(s => s[0] !== 'volontari' || (ctx.modalita === 'google' && attive())).map(([id, t]) =>
       `<button type="button" role="tab" data-s="${id}" aria-selected="${id === sezione}">${t}</button>`).join('')}</div>
       <div id="corpo"></div>`;
     el.querySelector('.schede-int').onclick = e => {
@@ -32,7 +35,7 @@ export default {
       sezione = b.dataset.s; ctx.ridisegna();
     };
     const corpo = el.querySelector('#corpo');
-    ({ guida, categorie, gruppi, conti, listino, regole, esercizio, registro, dati })[sezione](corpo, ctx);
+    ({ guida, categorie, gruppi, conti, listino, regole, esercizio, volontari, registro, dati })[sezione](corpo, ctx);
   }
 };
 

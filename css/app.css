@@ -1046,3 +1046,23 @@ div.scl-post{border:1px solid var(--line);border-radius:12px;overflow:hidden;mar
   .scl-quando small{display:inline;margin-left:6px}
   .scl-foto button{height:36px}
 }
+
+.vo-elenco{max-width:640px}
+.vo-elenco header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.vo-elenco header h2{margin:0}
+.vo-elenco ul{list-style:none;margin:0;padding:0}
+.vo-elenco li+li{border-top:1px solid var(--line)}
+.vo-elenco li button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:calc(100% + 16px);margin:0 -8px;padding:12px 8px;border:0;border-radius:8px;background:none;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.vo-elenco li button:hover{background:var(--brand-soft)}
+.vo-elenco li span:first-child{min-width:0}
+.vo-elenco b,.vo-elenco small{display:block;overflow-wrap:anywhere}
+.vo-elenco small{color:var(--muted);font-size:13px;margin-top:2px}
+.vo-pag{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.vo-pag i{font-style:normal;font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--brand-soft);color:var(--brand-ink)}
+.vo-pag i.no{background:var(--warn-soft);color:var(--warn)}
+.vo-quali{border:0;margin:0;padding:0;display:grid;gap:4px}
+.vo-quali legend{padding:0;margin-bottom:4px;font-size:13px;color:var(--muted)}
+.modulo .vo-quali label{display:flex;flex-direction:row;align-items:center;gap:10px;padding:6px 0;font-size:15px;color:var(--ink)}
+.vo-quali input{width:18px;height:18px;margin:0;flex:none}
+.modulo .vo-quali .spenta,.modulo .vo-quali .spenta span{color:var(--muted)}
+.vo-quali small{margin-left:4px}
