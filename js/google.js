@@ -8,6 +8,7 @@ export const foglioId = () => CONFIG.google.foglioId || localStorage.getItem('gs
 export function ricordaClientId(id) { localStorage.setItem('gs.clientId', id.trim()); }
 export function ricordaFoglio(id) { localStorage.setItem('gs.foglioId', id.trim()); }
 export const emailCollegata = () => email;
+export const gettone = () => token;
 export const sessioneValida = () => !!token && Date.now() < scadenza - 60000;
 
 function caricaLibreria() {

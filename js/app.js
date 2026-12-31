@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFoglio, impostaChi, puntoAnnulla, passiFatti, annullaPassi } from './dati.js';
+import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFoglio, impostaChi, puntoAnnulla, passiFatti, annullaPassi, socialDaLeggere, socialVecchio, leggiSocial, socialDaSpostare, spostaSocial, suCambioSocial } from './dati.js';
 import { accedi, clientId, foglioId, ricordaClientId, ricordaFoglio, sessioneValida, emailCollegata } from './google.js';
 import { esc, rendiconto } from './modello.js';
 import { icona } from './icone.js';
@@ -151,7 +151,29 @@ $('#menu').addEventListener('click', e => {
   if (b) { ctx.filtro = null; location.hash = '#/' + b.dataset.id; chiudiMenu(); }
 });
 
-function mostra(id) {
+function primaSocial(vista) {
+  if (socialDaLeggere()) {
+    vista.innerHTML = '<div class="scheletro"><div></div><div></div><div></div></div>';
+    leggiSocial().then(() => { if (attuale === 'social') mostra('social', true); }, e => {
+      if (attuale !== 'social') return;
+      vista.innerHTML = `<div class="spiega warn">Social non si apre: ${esc(e.message)}</div><button type="button" class="b" style="margin-top:12px">Riprova</button>`;
+      vista.querySelector('button').onclick = () => mostra('social', true);
+    });
+    return true;
+  }
+  const n = socialDaSpostare();
+  if (!n) return false;
+  vista.innerHTML = `<section class="carta" style="max-width:560px"><h2>Sposta il piano Social</h2><p>Sono ${n} tra post e storie. Vanno nella cartella condivisa, dove li vedono anche i volontari dei social. Nel foglio dei conti resta una copia.</p><div class="err" role="alert"></div><p class="muto" role="status"></p><button type="button" class="b b-pri">Sposta</button></section>`;
+  const b = vista.querySelector('button'), stato = vista.querySelector('[role=status]'), err = vista.querySelector('.err');
+  b.onclick = async () => {
+    b.disabled = true; err.textContent = '';
+    try { await spostaSocial(ctx.utente.nome, (i, t) => { stato.textContent = `Sposto ${i + 1} di ${t}… Non chiudere la pagina.`; }); avviso('Piano Social spostato.', true); if (attuale === 'social') mostra('social', true); }
+    catch (e) { stato.textContent = ''; err.textContent = `Non ho finito: ${e.message} Premi di nuovo «Sposta»: riparte da dove è arrivato.`; b.disabled = false; }
+  };
+  return true;
+}
+suCambioSocial(() => { $('#avviso').classList.remove('on'); if (attuale === 'social' && !$('#finestra').open) mostra('social', true); });
+function mostra(id, stessa) {
   const s = SCHEDE.find(x => x.id === id) || SCHEDE[0];
   attuale = s.id;
   disegnaMenu();
@@ -162,6 +184,10 @@ function mostra(id) {
   ['onclick', 'onchange', 'oninput', 'onkeydown', 'onsubmit', 'onscroll'].forEach(k => { vista[k] = null; });
   $('#azioni').innerHTML = '';
   vista.innerHTML = '';
+  if (s.id === 'social') {
+    if (primaSocial(vista)) return;
+    if (!stessa && socialVecchio()) leggiSocial().then(() => { if (attuale === 'social' && !$('#finestra').open) mostra('social', true); }, () => {});
+  }
   s.disegna(vista, ctx, $('#azioni'));
 }
 window.addEventListener('hashchange', e => {

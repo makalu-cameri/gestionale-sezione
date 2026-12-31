@@ -1,7 +1,8 @@
 import { statoSimulazione, configurazioneIniziale, nuovoId, attivitaPalestra, leggiImporto, POS_TRANSITO, NOME_TRANSITO } from './modello.js';
 import { CONFIG } from './config.js';
-import { api, foglioId, scaricaFile } from './google.js';
+import { api, foglioId, scaricaFile, sessioneValida, gettone } from './google.js';
 import { leggiFoglio } from './foglio.js';
+import * as condivise from './condivise.js';
 
 const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi', 'contributi', 'conte', 'promemoria', 'social'];
 export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], promemoria: [], social: [], impostazioni: {} };
@@ -13,8 +14,8 @@ const coda = [];
 let lavorando = false, ultimoErrore = '', pausa = false;
 const ascoltatori = new Set();
 export function suStato(fn) { ascoltatori.add(fn); }
-function avvisa() { ascoltatori.forEach(fn => fn({ inCorso: coda.length, ultimoErrore, pausa })); }
-export const salvataggiInSospeso = () => coda.length;
+export const salvataggiInSospeso = () => coda.length + condivise.inSospeso();
+function avvisa() { ascoltatori.forEach(fn => fn({ inCorso: salvataggiInSospeso(), ultimoErrore: ultimoErrore || condivise.guasto(), pausa })); }
 
 const aspetta = ms => new Promise(r => setTimeout(r, ms));
 const PAUSE = [15000, 30000, 60000, 60000, 60000];
@@ -42,7 +43,9 @@ async function ritmo() {
   giri.push(Date.now());
 }
 
-function accoda(op) { coda.push(op); avvisa(); svuota(); }
+function accoda(op) {
+  if (condivisa(op.tabella)) { condivise.manda(op.tipo === 'molti' ? op.record : [op.record]); return; }
+  coda.push(op); avvisa(); svuota(); }
 async function svuota() {
   if (lavorando) return;
   lavorando = true;
@@ -81,10 +84,10 @@ export function attendiSalvataggi() {
       else if (!st.inCorso) { ascoltatori.delete(guarda); ok(); }
     };
     ascoltatori.add(guarda);
-    guarda({ inCorso: coda.length, ultimoErrore });
+    guarda({ inCorso: salvataggiInSospeso(), ultimoErrore: ultimoErrore || condivise.guasto() });
   });
 }
-export function riprova() { ultimoErrore = ''; avvisa(); svuota(); }
+export function riprova() { ultimoErrore = ''; avvisa(); svuota(); condivise.svuota(); }
 
 const CHIAVE_PROVA = 'gestionaleSezione.simulazione.v1';
 const CHIAVE_PONTE = 'gestionaleSezione.simulazione.ponte.v1';
@@ -516,10 +519,51 @@ export async function carica(m) {
   const d = await magazzino.leggi();
   for (const t of TABELLE) db[t] = Array.isArray(d[t]) ? d[t] : [];
   db.impostazioni = d.impostazioni || {};
+  if (condivisa('social')) { socialPrima = db.social.filter(r => !r.eliminato); db.social = []; socialLetto = 0; }
   const arrivo = db.conti.find(c => c.id === POS_TRANSITO);
   if (arrivo && arrivo.nome === 'POS e bonifici in transito') arrivo.nome = NOME_TRANSITO;
   return db;
 }
+
+const condivisa = t => t === 'social' && modalita === 'google' && condivise.attive();
+let socialPrima = [], socialLetto = 0;
+condivise.collega({
+  credenziali() {
+    if (!sessioneValida()) throw Object.assign(new Error('Sessione Google scaduta'), { scaduta: true });
+    return { accesso: gettone() };
+  },
+  stato: avvisa,
+  metti(r) { const i = db.social.findIndex(x => x.id === r.id); if (i < 0) db.social.push(r); else db.social[i] = r; }
+});
+export const suCambioSocial = fn => condivise.collega({ cambiato: fn });
+export const socialDaLeggere = () => condivisa('social') && !socialLetto;
+export const socialVecchio = () => condivisa('social') && Date.now() - socialLetto > 60000 && !condivise.inSospeso();
+export async function leggiSocial() {
+  const righe = await condivise.leggi();
+  if (righe) { db.social = righe; socialLetto = Date.now(); }
+}
+export const socialDaSpostare = () => condivisa('social') && !db.impostazioni.socialSpostato ? socialPrima.length : 0;
+const giaSpostate = new Map();
+export async function spostaSocial(chi, avanza) {
+  const ci = new Set(db.social.map(r => r.id)), mancano = socialPrima.filter(r => !ci.has(r.id));
+  for (const [i, r] of mancano.entries()) {
+    avanza(i, mancano.length);
+    const nuove = [];
+    for (const id of String(r.foto || '').split(/\s+/).filter(Boolean)) {
+      if (!giaSpostate.has(id)) giaSpostate.set(id, await condivise.caricaFoto(await leggiDocumento(id), `Social ${r.data || 'senza data'} ${r.titolo || ''}`.trim()));
+      nuove.push(giaSpostate.get(id));
+    }
+    const { righe } = await condivise.chiedi({ azione: 'salva', pagina: 'social', righe: [{ ...r, gruppo: r.gruppo || '', foto: nuove.join(' '), visto: '' }] });
+    if (!righe) throw new Error('Il piano è cambiato mentre lo spostavo.');
+    db.social.push(righe[0]);
+  }
+  await leggiSocial();
+  const dopo = new Set(db.social.map(r => r.id));
+  if (socialPrima.some(r => !dopo.has(r.id))) throw new Error('Manca ancora qualcosa.');
+  await salvaImpostazioni({ socialSpostato: new Date().toISOString() }, chi);
+}
+export const caricaFoto = (file, nome, anno) => condivisa('social') ? condivise.caricaFoto(file, nome) : caricaDocumento(file, nome, anno);
+export const leggiFoto = id => condivisa('social') ? condivise.leggiFoto(id) : leggiDocumento(id);
 
 let chiAttuale = '?';
 export function impostaChi(nome) { chiAttuale = nome || '?'; }
@@ -646,13 +690,16 @@ export function inizializza(chi, segna = {}) {
   return { ...conte, totale, registro: voci };
 }
 
-export function esporta() {
+export async function esporta() {
+  let manca = false;
+  if (socialDaLeggere()) await leggiSocial().catch(() => { manca = true; });
   const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `gestionale-sezione-${modalita}-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  return manca;
 }
 
 export async function ricominciaSimulazione() {

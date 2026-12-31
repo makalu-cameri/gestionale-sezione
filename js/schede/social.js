@@ -1,4 +1,4 @@
-import { salva, salvaMolti, elimina, caricaDocumento, leggiDocumento } from '../dati.js';
+import { salva, salvaMolti, elimina, caricaFoto, leggiFoto } from '../dati.js';
 import { esc, dataIt, nuovoId, oggi, MESI } from '../modello.js';
 
 const ARGOMENTI = ['Gite', '80 anni', 'Sede', 'Palestra', 'Altro'];
@@ -241,7 +241,7 @@ function apri(ctx, p) {
       <div class="scl-corpo">
         <div class="scl-campi">
           <div class="campo">Cosa prepari<div class="seg" role="group" aria-label="Cosa prepari">${[['post', 'Post'], ['storia', 'Storia']].map(([id, n]) => `<button type="button" data-tipo="${id}" ${blocco}>${n}</button>`).join('')}</div></div>
-          <label class="campo">Titolo breve (lo vedi solo tu)<input type="text" id="sclTitolo" value="${esc(r.titolo)}" maxlength="140" ${blocco}></label>
+          <label class="campo">Titolo breve (non esce sui social)<input type="text" id="sclTitolo" value="${esc(r.titolo)}" maxlength="140" ${blocco}></label>
           <div class="campo">Argomento<div class="seg scl-scelte" role="group" aria-label="Argomento">${ARGOMENTI.map(a => `<button type="button" data-arg="${a}" ${blocco}>${a}</button>`).join('')}</div></div>
           <div class="due">
             <label class="campo">Giorno<input type="date" id="sclData" value="${esc(r.data)}" ${blocco}></label>
@@ -296,7 +296,7 @@ function apri(ctx, p) {
 
     const vista = (f, alt) => f.url && !f.guasta ? `<img src="${esc(f.url)}" alt="${alt}">` : `<div class="scl-buco">${f.guasta ? 'Questa foto non si apre' : 'Apro la foto…'}</div>`;
     const anteprima = v => {
-      const storia = tipo === 'storia', chi = '<div class="scl-chi"><img src="img/simbolo.png" alt=""><b>CAI Cameri</b></div>';
+      const storia = tipo === 'storia', chi = `<div class="scl-chi"><img src="${new URL('../../img/simbolo.png', import.meta.url).href}" alt=""><b>CAI Cameri</b></div>`;
       tutti('[data-rete]').forEach(b => { b.hidden = storia; if (b.dataset.rete === rete) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
       if (storia) {
         $('#sclAnte').innerHTML = `<div class="scl-storia-ante">${foto.length ? vista(foto[0], 'Foto della storia') : '<div class="scl-buco">Manca la foto</div>'}${chi}${v.testo.trim() ? `<div class="scl-testo">${esc(v.testo)}</div>` : ''}</div>
@@ -348,7 +348,7 @@ function apri(ctx, p) {
       if (f && !f.guasta) { f.guasta = true; rivedi(f); }
     }, true);
     foto.forEach(async f => {
-      try { const b = await leggiDocumento(f.doc); if (chiusa()) return; f.url = indirizzo(b); }
+      try { const b = await leggiFoto(f.doc); if (chiusa()) return; f.url = indirizzo(b); }
       catch { if (chiusa()) return; f.guasta = true; }
       rivedi(f);
     });
@@ -454,7 +454,7 @@ function apri(ctx, p) {
       if (nuove.length) {
         blocca('Carico le foto…');
         for (const f of nuove) {
-          try { f.doc = await caricaDocumento(f.file, `Social ${v.data || 'senza data'} ${v.titolo}`.trim(), v.data ? v.data.slice(0, 4) : String(ctx.anno)); }
+          try { f.doc = await caricaFoto(f.file, `Social ${v.data || 'senza data'} ${v.titolo}`.trim(), v.data ? v.data.slice(0, 4) : String(ctx.anno)); }
           catch (e) {
             if (chiusa()) return;
             sblocca(); aggiorna();

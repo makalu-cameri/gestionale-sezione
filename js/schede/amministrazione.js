@@ -747,7 +747,7 @@ function dati(el, ctx) {
       <button class="b b-peri" id="ripristina" type="button">Ricomincia la simulazione</button></div>`}
   </div>
   ${zonaPericolosa(ctx)}`;
-  el.querySelector('#esporta').onclick = () => { esporta(); ctx.avviso('File scaricato.'); };
+  el.querySelector('#esporta').onclick = () => { esporta().then(manca => ctx.avviso(manca ? 'File scaricato, ma senza Social: non risponde.' : 'File scaricato.')); };
   const r = el.querySelector('#ripristina');
   if (r) r.onclick = async () => {
     if (r.dataset.conferma !== '1') { r.dataset.conferma = '1'; r.textContent = 'Conferma: cancella tutto e ricomincia'; return; }
@@ -798,7 +798,7 @@ function avviaInizializza(el, ctx) {
   const vai = el.querySelector('#iniVai'), parola = el.querySelector('#iniParola');
   if (!vai) return;
   const ripristina = () => { vai.dataset.conferma = ''; vai.classList.remove('conferma'); vai.textContent = 'Inizializza il gestionale'; };
-  el.querySelector('#iniCopia').onclick = () => { esporta(); ctx.avviso('Copia di sicurezza scaricata.'); };
+  el.querySelector('#iniCopia').onclick = () => { esporta().then(manca => ctx.avviso(manca ? 'Copia scaricata, ma senza Social: non risponde.' : 'Copia di sicurezza scaricata.')); };
   parola.oninput = () => { vai.disabled = parola.value.trim() !== PAROLA; if (vai.disabled) ripristina(); };
   vai.onclick = () => {
     if (parola.value.trim() !== PAROLA) { vai.disabled = true; return; }

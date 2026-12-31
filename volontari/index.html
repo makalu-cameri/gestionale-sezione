@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex, nofollow">
+<title>Volontari · Sezione CAI Cameri</title>
+<link rel="icon" type="image/png" sizes="64x64" href="../img/icona-64.png">
+<link rel="stylesheet" href="../css/app.css">
+<link rel="stylesheet" href="volontari.css">
+</head>
+<body>
+<div class="app vo-app" id="app" hidden>
+  <div class="banner">
+    <img src="../img/simbolo.png" alt="" width="56" height="56">
+    <div><b>Sezione CAI Cameri</b><span id="chi"></span></div>
+    <label class="anno">Anno <select id="anno"></select></label>
+    <button type="button" class="vo-esci" id="esci">Esci</button>
+  </div>
+  <main class="area">
+    <div class="spiega warn vo-guasto" id="guasto" role="alert" hidden><span></span> <button type="button" class="b">Riprova</button></div>
+    <nav class="seg vo-pagine" id="pagine" aria-label="Pagine" hidden></nav>
+    <header class="testa"><div class="testa-tit"><h1 id="titolo"></h1></div><div id="azioni" class="azioni-testa"></div></header>
+    <div class="vista" id="vista"></div>
+  </main>
+</div>
+<div class="accesso" id="accesso">
+  <img class="acc-simbolo" src="../img/simbolo.png" alt="Sezione CAI Cameri" width="180" height="180">
+  <div class="accesso-box">
+    <h2>Volontari</h2>
+    <p>Entra con il tuo account Google.</p>
+    <div class="vo-google" id="google"></div>
+    <div class="err" id="err" role="alert"></div>
+  </div>
+</div>
+<dialog id="finestra"></dialog>
+<dialog id="rientro" aria-labelledby="scaT"><div class="modulo vo-dial"><h2 id="scaT">Sei scollegato da Google</h2><p class="muto">È passata un'ora. Quello che hai scritto resta qui.</p><div class="vo-google" id="google2"></div><div class="err" id="scErr" role="alert"></div></div></dialog>
+<div class="avviso" id="avviso" role="status" aria-live="polite"></div>
+<script type="importmap">{"imports":{"../js/dati.js":"./dati.js"}}</script>
+<script type="module" src="volontari.js"></script>
+</body>
+</html>
