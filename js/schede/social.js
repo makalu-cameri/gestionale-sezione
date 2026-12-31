@@ -5,19 +5,6 @@ const ARGOMENTI = ['Gite', '80 anni', 'Sede', 'Palestra', 'Altro'];
 const MESI_LUNGHI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const MAX_FOTO = 10, MAX_TESTO = 2200, MAX_HASHTAG = 30, LATO = 1920;
-const CONTROLLI = {
-  post: [
-    ['foto', 'Le foto sono nostre o abbiamo il permesso di usarle.'],
-    ['persone', 'Le persone che si riconoscono sono d\'accordo.'],
-    ['minori', 'Se ci sono minori, hanno firmato entrambi i genitori.'],
-    ['temi', 'Il post non parla di incidenti, politica, polemiche o temi ambientali discussi.']
-  ],
-  storia: [
-    ['immagine', 'L\'immagine è nostra o abbiamo il permesso.'],
-    ['consensi', 'Se si vedono persone sono d\'accordo; per i minori hanno firmato entrambi i genitori.']
-  ]
-};
-const SULLE_FOTO = ['foto', 'persone', 'minori', 'immagine', 'consensi'];
 
 let filtro = 'tutto', mese = null, annoMese = null;
 window.addEventListener('hashchange', () => { if (location.hash !== '#/social') mese = null; });
@@ -35,7 +22,7 @@ const leggiRiga = p => ({
   ora: (/^\d{2}:\d{2}/.exec(p.ora || '') || [''])[0],
   tipo: p.tipo === 'storia' ? 'storia' : 'post',
   titolo: p.titolo || '', argomento: p.argomento || '', note: p.note || '', testo: p.testo || '',
-  fb: !!p.fb, ig: !!p.ig, foto: pezzi(p.foto), controlli: pezzi(p.controlli),
+  fb: !!p.fb, ig: !!p.ig, foto: pezzi(p.foto),
   stato: ['pronto', 'uscito'].includes(p.stato) ? p.stato : ''
 });
 const righeVive = db => (db.social || []).filter(p => !p.eliminato).map(leggiRiga);
@@ -68,7 +55,6 @@ function mancanze(v) {
     if (quantiCaratteri(v.testo) > MAX_TESTO) m.push(`Accorcia il testo: su Instagram al massimo ${MAX_TESTO} caratteri.`);
     if (quantiHashtag(v.testo) > MAX_HASHTAG) m.push(`Togli qualche hashtag: su Instagram al massimo ${MAX_HASHTAG}.`);
   }
-  if (CONTROLLI[v.tipo].some(([id]) => !v.controlli.includes(id))) m.push('Spunta tutti i controlli.');
   return m;
 }
 
@@ -259,10 +245,6 @@ function apri(ctx, p) {
             <div class="spiega warn" id="sclTroppe" role="status" hidden>Una storia ha una foto sola: esce la prima. Le altre restano qui finché non le togli tu.</div>
             ${sola ? '' : '<span><button type="button" class="b" id="sclScegli">Scegli le foto</button></span><input type="file" id="sclFile" accept="image/*" multiple hidden><small class="muto" id="sclQuante"></small>'}
             <input type="hidden" id="sclElenco"><div class="err" id="sclFotoErr" role="alert"></div></div>
-          ${Object.entries(CONTROLLI).map(([t, voci]) => `<fieldset class="scl-controlli" data-controlli="${t}"><legend>Prima di segnare «Pronto»</legend>
-            ${voci.map(([id, testo]) => `<label><input type="checkbox" data-con="${id}" ${r.controlli.includes(id) ? 'checked' : ''} ${blocco}> <span>${testo}</span></label>`).join('')}
-            ${t === 'post' ? '<small class="muto">Se ne parla, manda prima il testo a comunicazione@cai.it, almeno 7 giorni lavorativi prima, e aspetta la risposta.</small>' : ''}
-          </fieldset>`).join('')}
         </div>
         <div class="scl-lato">
           <div class="scl-reti" role="group" aria-label="Anteprima">Anteprima <button type="button" data-rete="fb">Facebook</button><button type="button" data-rete="ig">Instagram</button></div>
@@ -289,7 +271,7 @@ function apri(ctx, p) {
     const leggi = () => ({
       tipo, argomento, titolo: $('#sclTitolo').value.trim(), data: $('#sclData').value, ora: $('#sclOra').value,
       fb: $('#sclFb').checked, ig: $('#sclIg').checked, note: $('#sclNote').value.trim(), testo: $('#sclTesto').value,
-      foto: foto.map(f => f.k), controlli: CONTROLLI[tipo].map(([id]) => id).filter(id => $(`[data-con="${id}"]`).checked)
+      foto: foto.map(f => f.k)
     });
     const prima = JSON.stringify(leggi());
     const cambiato = () => JSON.stringify(leggi()) !== prima;
@@ -316,7 +298,6 @@ function apri(ctx, p) {
       $('#sclTit').textContent = nuovo ? (storia ? 'Nuova storia' : 'Nuovo post') : storia ? 'Storia' : 'Post';
       tutti('[data-tipo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tipo === tipo)));
       tutti('[data-arg]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.arg === argomento)));
-      tutti('[data-controlli]').forEach(f => { f.hidden = f.dataset.controlli !== tipo; });
       $('#sclTestoT').textContent = storia ? 'Testo (facoltativo)' : 'Testo';
       $('#sclConta').textContent = limiti ? `${n} caratteri su ${MAX_TESTO} · ${h} hashtag su ${MAX_HASHTAG} (limiti di Instagram)` : `${n} caratteri · ${h} hashtag`;
       $('#sclConta').classList.toggle('scl-troppo', limiti && (n > MAX_TESTO || h > MAX_HASHTAG));
@@ -356,7 +337,7 @@ function apri(ctx, p) {
     const registra = (v, stato, messaggio) => {
       const chi = ctx.utente.nome, adesso = new Date().toISOString();
       const dopo = {
-        gruppo: '', ...(p || {}), ...v, id: nuovo ? nuovoId('soc-') : p.id, foto: foto.map(f => f.doc).join(' '), controlli: v.controlli.join(' '), stato, eliminato: false,
+        gruppo: '', controlli: '', ...(p || {}), ...v, id: nuovo ? nuovoId('soc-') : p.id, foto: foto.map(f => f.doc).join(' '), stato, eliminato: false,
         ...(nuovo ? { inseritoDa: chi, inseritoIl: adesso, modificatoDa: '', modificatoIl: '' } : { modificatoDa: chi, modificatoIl: adesso })
       };
       salva('social', dopo, chi, `${dopo.tipo === 'storia' ? 'Storia' : 'Post'}: ${nomeDi(dopo)}`);
@@ -422,21 +403,17 @@ function apri(ctx, p) {
       if (!scelte.length || occupato) return;
       if (scelte.length > posto) messaggi.push(tipo === 'storia' ? 'Una storia ha una foto sola: ho preso la prima.' : `Al massimo ${MAX_FOTO} foto: le altre non sono state aggiunte.`);
       blocca('Preparo le foto…');
-      let buone = 0, illeggibili = 0;
+      let illeggibili = 0;
       for (const s of scelte.slice(0, posto)) {
         try {
           const file = await riduci(s);
           if (chiusa()) return;
           foto.push({ k: String(++numero), doc: '', url: indirizzo(file), file, guasta: false });
-          buone++;
         } catch { illeggibili++; }
         if (chiusa()) return;
       }
       sblocca();
       if (illeggibili) messaggi.push(`${illeggibili === 1 ? 'Una foto non si apre' : `${illeggibili} foto non si aprono`}: prova con un file JPG o PNG.`);
-      const tolte = buone ? SULLE_FOTO.map(id => $(`[data-con="${id}"]`)).filter(c => c.checked) : [];
-      tolte.forEach(c => { c.checked = false; });
-      if (tolte.length) messaggi.push('Foto nuove: ricontrolla le spunte sulle foto qui sotto.');
       $('#sclFotoErr').textContent = messaggi.join(' ');
       disegnaFoto(); aggiorna();
     };
