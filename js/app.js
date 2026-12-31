@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFoglio, impostaChi, puntoAnnulla, passiFatti, annullaPassi, socialDaLeggere, socialVecchio, leggiSocial, socialDaSpostare, spostaSocial, suCambioSocial } from './dati.js';
+import { db, carica, suStato, riprova, salvataggiInSospeso, creaFoglio, trovaFoglio, impostaChi, puntoAnnulla, passiFatti, annullaPassi, daLeggere, vecchia, leggiCondivisa, socialDaSpostare, spostaSocial, suCambioCondivise, suGite } from './dati.js';
 import { accedi, clientId, foglioId, ricordaClientId, ricordaFoglio, sessioneValida, emailCollegata } from './google.js';
 import { esc, rendiconto } from './modello.js';
 import { icona } from './icone.js';
@@ -11,13 +11,14 @@ import primaNota from './schede/primanota.js';
 import bilancio from './schede/bilancio.js';
 import amministrazione from './schede/amministrazione.js';
 import palestra, { allineaPalestra, avvisaEsito } from './schede/palestra.js';
-import sede from './schede/sede.js';
+import sede, { allineaGite } from './schede/sede.js';
 import banca, { righeDaSistemare } from './schede/banca.js';
 import soci from './schede/soci.js';
 import spese, { speseSenzaDocumento } from './schede/spese.js';
 import contributi from './schede/contributi.js';
 import cassa from './schede/cassa.js';
 import social from './schede/social.js';
+import gite from './schede/gite.js';
 
 const $ = s => document.querySelector(s);
 
@@ -29,7 +30,7 @@ const GRUPPI = [
   ['Controllo', [banca, cassa]],
   ['Soci', [soci]],
   ['Risultati', [bilancio]],
-  ['-', [social, amministrazione]]
+  ['-', [social, gite, amministrazione]]
 ];
 const SCHEDE = GRUPPI.flatMap(g => g[1]);
 
@@ -151,16 +152,29 @@ $('#menu').addEventListener('click', e => {
   if (b) { ctx.filtro = null; location.hash = '#/' + b.dataset.id; chiudiMenu(); }
 });
 
-function primaSocial(vista) {
-  if (socialDaLeggere()) {
+const CONDIVISE = { social: 'Social non si apre', gite: 'La pagina Gite non si apre' };
+function portaGite() {
+  const e = allineaGite(ctx);
+  if (!e.fatti) return;
+  const parti = [['registrat', e.nuovi], ['corrett', e.cambiati], ['tolt', e.tolti]].filter(([, n]) => n).map(([t, n], i) => `${t}${n === 1 ? 'o' : 'i'} ${i ? n : `${n} ${n === 1 ? 'pagamento' : 'pagamenti'}`}`);
+  avviso(`Gite: ${parti.join(', ')}.`, true);
+  if (['panoramica', 'sede', 'prima-nota', 'bilancio', 'cassa'].includes(attuale) && !$('#finestra').open) mostra(attuale, true);
+}
+function arrivata(id) {
+  if (id === 'gite') portaGite();
+  if (attuale === id && !$('#finestra').open) mostra(id, true);
+}
+function primaCondivisa(vista, id) {
+  if (daLeggere(id)) {
     vista.innerHTML = '<div class="scheletro"><div></div><div></div><div></div></div>';
-    leggiSocial().then(() => { if (attuale === 'social') mostra('social', true); }, e => {
-      if (attuale !== 'social') return;
-      vista.innerHTML = `<div class="spiega warn">Social non si apre: ${esc(e.message)}</div><button type="button" class="b" style="margin-top:12px">Riprova</button>`;
-      vista.querySelector('button').onclick = () => mostra('social', true);
+    leggiCondivisa(id).then(() => arrivata(id), e => {
+      if (attuale !== id) return;
+      vista.innerHTML = `<div class="spiega warn">${CONDIVISE[id]}: ${esc(e.message)}</div><button type="button" class="b" style="margin-top:12px">Riprova</button>`;
+      vista.querySelector('button').onclick = () => mostra(id, true);
     });
     return true;
   }
+  if (id !== 'social') return false;
   const n = socialDaSpostare();
   if (!n) return false;
   vista.innerHTML = `<section class="carta" style="max-width:560px"><h2>Sposta il piano Social</h2><p>Sono ${n} tra post e storie. Vanno nella cartella condivisa, dove li vedono anche i volontari dei social. Nel foglio dei conti resta una copia.</p><div class="err" role="alert"></div><p class="muto" role="status"></p><button type="button" class="b b-pri">Sposta</button></section>`;
@@ -172,7 +186,8 @@ function primaSocial(vista) {
   };
   return true;
 }
-suCambioSocial(() => { $('#avviso').classList.remove('on'); if (attuale === 'social' && !$('#finestra').open) mostra('social', true); });
+suCambioCondivise(id => { $('#avviso').classList.remove('on'); arrivata(id); });
+suGite(() => { const e = allineaGite(ctx); if (e.fatti && attuale === 'sede' && !$('#finestra').open) mostra('sede', true); });
 function mostra(id, stessa) {
   const s = SCHEDE.find(x => x.id === id) || SCHEDE[0];
   attuale = s.id;
@@ -184,9 +199,9 @@ function mostra(id, stessa) {
   ['onclick', 'onchange', 'oninput', 'onkeydown', 'onsubmit', 'onscroll'].forEach(k => { vista[k] = null; });
   $('#azioni').innerHTML = '';
   vista.innerHTML = '';
-  if (s.id === 'social') {
-    if (primaSocial(vista)) return;
-    if (!stessa && socialVecchio()) leggiSocial().then(() => { if (attuale === 'social' && !$('#finestra').open) mostra('social', true); }, () => {});
+  if (CONDIVISE[s.id]) {
+    if (primaCondivisa(vista, s.id)) return;
+    if (!stessa && vecchia(s.id)) leggiCondivisa(s.id).then(() => arrivata(s.id), () => {});
   }
   s.disegna(vista, ctx, $('#azioni'));
 }
@@ -354,6 +369,7 @@ async function entra(m) {
   ctx.disegnaAnni = disegnaAnni;
   disegnaStato({ inCorso: 0, ultimoErrore: '' });
   mostra(location.hash.replace('#/', '') || 'panoramica');
+  for (const id of Object.keys(CONDIVISE)) if (daLeggere(id) && attuale !== id) leggiCondivisa(id).then(() => arrivata(id), () => {});
   if (attuale !== 'palestra') allineaPalestra(ctx).then(e => {
     if (!e.fatti || attuale === 'palestra') return;
     avvisaEsito(ctx, e);

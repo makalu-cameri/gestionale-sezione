@@ -3,17 +3,18 @@ import { collega, chiedi, svuota, inSospeso, guasto } from '../js/condivise.js';
 import { db, metti, carica, prendiPassi, annulla, dimentica } from './dati.js';
 import { esc, oggi } from '../js/modello.js';
 import social from '../js/schede/social.js';
+import gite from '../js/schede/gite.js';
 
 const $ = s => document.querySelector(s);
-const PAGINE = { social };
+const PAGINE = { social, gite };
 let token = '';
 
-const primoAnno = () => { const d = db.social.filter(p => !p.eliminato && !p.stato && p.data >= oggi()).map(p => p.data).sort()[0]; return Number((d || oggi()).slice(0, 4)); };
+const primoAnno = () => { const d = [...db.social.filter(p => !p.stato), ...db.gite.filter(p => p.tipo === 'gita')].filter(p => !p.eliminato && p.data >= oggi()).map(p => p.data).sort()[0]; return Number((d || oggi()).slice(0, 4)); };
 let attuale = 'social', timer, prima = '', io = null, mie = [], lettura = 0;
 const ctx = { db, utente: { nome: '' }, anno: 0, puo: () => true, vai() {}, ridisegna: () => mostra(attuale), avviso, apriFinestra, chiudiFinestra };
 
 function anni() {
-  const v = [...new Set([ctx.anno, Number(oggi().slice(0, 4)), ...db.social.filter(p => p.data).map(p => Number(p.data.slice(0, 4)))])].sort((a, b) => b - a);
+  const v = [...new Set([ctx.anno, Number(oggi().slice(0, 4)), ...[...db.social, ...db.gite.filter(p => p.tipo === 'gita' && !p.eliminato)].filter(p => p.data).map(p => Number(p.data.slice(0, 4)))])].sort((a, b) => b - a);
   $('#anno').innerHTML = v.map(a => `<option ${a === ctx.anno ? 'selected' : ''}>${a}</option>`).join('');
 }
 function mostra(id) {
@@ -71,7 +72,7 @@ async function entra(r) {
     if (io) { dove.textContent = ''; $('#rientro').close(); svuota(); return; }
     mie = chi.pagine.map(p => p.id).filter(p => PAGINE[p]);
     if (!mie.length) { esci('Per ora qui non c\'è una pagina per te.'); return; }
-    await carica();
+    await carica(mie);
     io = chi; ctx.utente.nome = chi.nome; ctx.anno = primoAnno(); lettura = Date.now();
     dove.textContent = ''; $('#chi').textContent = chi.nome; $('#accesso').hidden = true; $('#app').hidden = false;
     anni(); mostra(mie[0]);
@@ -99,7 +100,7 @@ window.addEventListener('beforeunload', e => { if (inSospeso()) e.preventDefault
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden || !io || inSospeso() || $('#finestra').open || Date.now() - lettura < 120000) return;
   lettura = Date.now();
-  try { await carica(); if (io && !$('#finestra').open) ricarica(); } catch {}
+  try { await carica(mie); if (io && !$('#finestra').open) ricarica(); } catch {}
 });
 
 const g = document.createElement('script');

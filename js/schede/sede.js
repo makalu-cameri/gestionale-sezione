@@ -1,4 +1,4 @@
-import { salva, elimina } from '../dati.js';
+import { salva, elimina, passiFatti } from '../dati.js';
 import { aggiornaDifferenze, contaSerata, segnaSerata, contaNuoviSerata } from './cassa.js';
 import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, daContributi, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi, fila } from '../modello.js';
 
@@ -151,6 +151,49 @@ export function registraVisita(ctx, b, listino, data) {
   const date = new Set([data, ...vecchie.map(r => r.data)]);
   date.forEach(d => allinea(ctx, d));
   return { visita, intero, daPagare, tot: tonda(righe.reduce((t, r) => t + r.importo, 0)), altre: [...date].filter(d => d !== data) };
+}
+
+const GITA = { id: 'gita', nome: 'Gita o rifugio', categoria: 'gite' };
+const vero = x => x === true || String(x).toUpperCase() === 'TRUE';
+const pulito = t => String(t ?? '').trim().replace(/\s+/g, ' ');
+
+export function allineaGite(ctx) {
+  const { db } = ctx, esito = { nuovi: 0, cambiati: 0, tolti: 0, saltati: 0, aMano: 0, fatti: 0 };
+  const tutte = Array.isArray(db.gite) ? db.gite.filter(Boolean) : [];
+  const iscritti = new Map(tutte.filter(r => r.tipo === 'iscritto' && r.id).map(r => [String(r.id), r]));
+  if (!iscritti.size) return esito;
+  const gite = new Map(tutte.filter(r => r.tipo === 'gita').map(g => [String(g.id), g]));
+  const scritte = new Map(db.sede.map(s => [s.id, s]));
+  const ritoccate = new Set(db.sede.filter(s => !s.eliminato && s.id !== s.visita && String(s.visita).startsWith('gt-')).map(s => s.visita));
+  const chi = ctx.utente.nome, ora = new Date().toISOString(), date = new Set();
+  for (const r of iscritti.values()) {
+    const sid = 'gt-' + r.id, g = gite.get(String(r.gita)), x = scritte.get(sid), viva = !!x && !x.eliminato;
+    const metodo = pulito(r.metodo), importo = tonda(Number(r.quota));
+    if (!vero(r.eliminato) && g && !vero(g.eliminato) && METODI_SEDE.includes(metodo) && plausibile(r.pagatoIl) && Number.isFinite(importo) && importo > 0) {
+      if (primaDeiConti(db, r.pagatoIl)) { esito.saltati++; continue; }
+      if (ritoccate.has(sid)) { esito.aMano++; continue; }
+      const voce = listinoSede(db, annoTessera(r.pagatoIl)).find(v => v.id === 'gita') || vociSedeTutte(db).find(v => v.id === 'gita') || GITA;
+      const nome = pulito(r.nome), cognome = pulito(r.cognome), quale = pulito(g.nome);
+      const v = { data: r.pagatoIl, nome, cognome, descrizione: voce.nome + (quale ? ' – ' + quale : ''), categoria: voce.categoria || '', metodo };
+      if (viva && Math.abs(Number(x.importo) - importo) < 0.005 && Object.keys(v).every(k => String(x[k] ?? '') === v[k])) continue;
+      salva('sede', {
+        id: sid, visita: sid, ...v, voce: 'gita', importo, nota: 'Dalla pagina Gite', consegnato: '',
+        inseritoDa: x ? x.inseritoDa : chi, inseritoIl: x ? x.inseritoIl : ora,
+        modificatoDa: x ? chi : '', modificatoIl: x ? ora : '', eliminato: false
+      }, chi, `${nomeCompleto(v)}: ${v.descrizione} ${euro(importo)} ${metodo} (dalla pagina Gite)`);
+      date.add(v.data);
+      if (x) date.add(x.data);
+      if (viva) esito.cambiati++; else esito.nuovi++;
+    } else if (viva && (vero(r.eliminato) || !metodo || (g && vero(g.eliminato)))) {
+      elimina('sede', sid, chi, `${nomeCompleto(x)}: ${x.descrizione} ${euro(x.importo)} (tolta dalla pagina Gite)`);
+      date.add(x.data);
+      esito.tolti++;
+    } else if (ritoccate.has(sid) && (vero(r.eliminato) || !metodo || (g && vero(g.eliminato)))) esito.aMano++;
+  }
+  date.forEach(d => allinea(ctx, d));
+  esito.fatti = esito.nuovi + esito.cambiati + esito.tolti;
+  if (esito.fatti) passiFatti();
+  return esito;
 }
 
 export default {

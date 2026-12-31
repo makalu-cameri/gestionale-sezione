@@ -23,17 +23,17 @@ export async function chiedi(corpo) {
   return r;
 }
 
-export async function leggi() {
+export async function leggi(pagina = 'social') {
   if (coda.length) throw new Error('C\'è un salvataggio in corso.');
-  const { righe } = await chiedi({ azione: 'leggi', pagina: 'social' });
+  const { righe } = await chiedi({ azione: 'leggi', pagina });
   if (coda.length) return null;
-  visti.clear();
-  righe.forEach(r => visti.set(r.id, timbro(r)));
+  for (const k of [...visti.keys()]) if (k.startsWith(pagina + ' ')) visti.delete(k);
+  righe.forEach(r => visti.set(pagina + ' ' + r.id, timbro(r)));
   return righe;
 }
 
-export function manda(righe) {
-  for (let i = 0; i < righe.length; i += 10) coda.push(righe.slice(i, i + 10).map(r => ({ gruppo: '', ...r })));
+export function manda(righe, pagina = 'social') {
+  for (let i = 0; i < righe.length; i += 10) coda.push(Object.assign(righe.slice(i, i + 10).map(r => pagina === 'social' ? { gruppo: '', ...r } : { ...r }), { pagina }));
   ganci.stato();
   svuota();
 }
@@ -43,22 +43,22 @@ export async function svuota() {
   corre = true; errore = '';
   ganci.stato();
   while (coda.length) {
-    const righe = coda[0];
+    const righe = coda[0], pagina = righe.pagina, k = id => pagina + ' ' + id;
     try {
-      const r = await chiedi({ azione: 'salva', pagina: 'social', righe: righe.map(x => ({ ...x, visto: visti.get(x.id) || '' })) });
+      const r = await chiedi({ azione: 'salva', pagina, righe: righe.map(x => ({ ...x, visto: visti.get(k(x.id)) || '' })) });
       if (coda[0] !== righe) continue;
       if (r.altrui) {
         const mia = await quale(r.altrui[0], righe.find(x => x.id === r.altrui[0].id));
         if (coda[0] !== righe) continue;
         if (mia === null) { errore = 'Devi ancora scegliere quale tenere.'; break; }
-        r.altrui.forEach(x => visti.set(x.id, timbro(x)));
+        r.altrui.forEach(x => visti.set(k(x.id), timbro(x)));
         if (mia) continue;
         coda.shift();
-        r.altrui.forEach(ganci.metti);
-        ganci.cambiato();
+        r.altrui.forEach(x => ganci.metti(x, pagina));
+        ganci.cambiato(pagina);
       } else {
         coda.shift();
-        r.righe.forEach(x => visti.set(x.id, timbro(x)));
+        r.righe.forEach(x => visti.set(k(x.id), timbro(x)));
       }
       ganci.stato();
     } catch (e) { errore = e.scaduta ? 'SCADUTA' : e.message; break; }
@@ -69,7 +69,7 @@ export async function svuota() {
 
 function quale(loro, mia) {
   return new Promise(ok => {
-    const d = document.createElement('dialog'), nome = loro.titolo || mia.titolo || 'questa riga';
+    const d = document.createElement('dialog'), di = x => x.titolo || [x.nome, x.cognome].filter(Boolean).join(' '), nome = di(loro) || di(mia) || 'questa riga';
     d.setAttribute('aria-labelledby', 'altT');
     d.innerHTML = `<div class="modulo"><h2 id="altT">Quale tieni?</h2><p class="muto" style="margin:0">${loro.eliminato ? `«${esc(nome)}» è stato eliminato da un'altra persona mentre lo cambiavi.` : `${esc(loro.modificatoDa || loro.inseritoDa)} ha cambiato «${esc(nome)}» mentre ci lavoravi tu.`}</p>
       <div class="riga-bottoni"><button type="button" class="b" data-s="loro">${loro.eliminato ? 'Lascia eliminato' : 'Tieni la sua'}</button><button type="button" class="b b-pri" data-s="mia">Tieni la mia</button></div></div>`;

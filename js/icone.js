@@ -12,6 +12,7 @@ const P = {
   documenti: '<path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5M8.5 12.5h7M8.5 16h5"/>',
   bilancio: '<path d="M4 20.5h16M6.5 17V12M10.5 17V7M14.5 17v-6M18.5 17V4.5"/>',
   social: '<path d="M4.5 6A1.5 1.5 0 0 1 6 4.5h12A1.5 1.5 0 0 1 19.5 6v9a1.5 1.5 0 0 1-1.5 1.5H10l-4 3.5v-3.5H6A1.5 1.5 0 0 1 4.5 15z"/>',
+  gite: '<path d="M3 19.5 9.5 7l4 7.5 2.5-3.5 5 8.5z"/><path d="M9.5 7V3.5h3.5l-1 1.5 1 1.5H9.5"/>',
   amministrazione: '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>'
 };
 

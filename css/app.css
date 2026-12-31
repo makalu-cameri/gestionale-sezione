@@ -95,7 +95,7 @@ h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.01em}
 .pericolo .due ul{margin:4px 0 0;padding-left:18px;font-size:13.5px}
 .pericolo-passi{display:flex;flex-direction:column;gap:10px;margin-top:14px;max-width:460px}
 .b:disabled{opacity:.5;cursor:default}
-select,input[type=text],input[type=date],input[type=search],input[type=password],input[type=number],textarea{border:1px solid var(--line-strong);border-radius:8px;padding:8px 10px;background:#fff;min-width:0}
+select,input[type=text],input[type=tel],input[type=date],input[type=search],input[type=password],input[type=number],textarea{border:1px solid var(--line-strong);border-radius:8px;padding:8px 10px;background:#fff;min-width:0}
 .carta{background:var(--surface);border:1px solid var(--line);border-radius:var(--raggio);padding:16px 18px}
 .carta h2{font-size:15px;margin-bottom:10px}
 .griglia{display:grid;gap:14px}
@@ -1062,3 +1062,38 @@ div.scl-post{border:1px solid var(--line);border-radius:12px;overflow:hidden;mar
 .vo-quali input{width:18px;height:18px;margin:0;flex:none}
 .modulo .vo-quali .spenta,.modulo .vo-quali .spenta span{color:var(--muted)}
 .vo-quali small{margin-left:4px}
+.gt-lista{padding:14px 0 4px}
+.gt-lista h2{padding:0 18px}
+.gt-riga{display:grid;grid-template-columns:96px minmax(0,1fr) auto 112px;gap:12px;align-items:center;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:none;padding:11px 18px}
+.gt-riga:hover{background:var(--bg)}
+.gt-riga small{display:block;font-size:12.5px;color:var(--muted)}
+.gt-riga .pillola{justify-self:end;margin:0}
+.gt-persona{grid-template-columns:minmax(0,1fr) auto 112px}
+.gt-quando{font-size:13.5px}
+.gt-quanti{font-size:13px;color:var(--muted);white-space:nowrap}
+.gt-cosa{min-width:0}
+.gt-cosa b,.gt-cosa small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gt-cosa b{font-weight:600}
+.gt-indietro{font-weight:600;color:var(--brand-ink);background:none;border:0;padding:0}
+.gt-testa{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.gt-testa h2{font-size:18px;margin-bottom:2px}
+.gt-numeri{display:grid;grid-template-columns:repeat(4,auto);gap:22px}
+.gt-numeri span{display:flex;flex-direction:column;font-size:12.5px;color:var(--muted)}
+.gt-numeri b{font-size:18px;color:var(--ink);font-weight:700}
+.gt-paga{align-self:stretch;display:grid;grid-template-columns:repeat(4,1fr)}
+.gt-paga button{padding:10px 4px}
+@media (max-width:560px){
+  .gt-lista h2{padding:0 14px}
+  .gt-lista .gt-riga{grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:11px 14px}
+  .gt-lista .gt-riga>.gt-quando{grid-column:1/-1;grid-row:1}
+  .gt-lista .gt-riga>.gt-quando small{display:inline;margin-left:6px}
+  .gt-lista .gt-riga>.gt-cosa{grid-column:1/-1;grid-row:2}
+  .gt-lista .gt-riga>.gt-quanti{grid-column:1;grid-row:3}
+  .gt-lista .gt-riga>span:last-child{grid-column:2;grid-row:3}
+  .gt-lista .gt-persona>.gt-cosa{grid-column:1;grid-row:1}
+  .gt-lista .gt-persona>.gt-quanti{grid-column:1;grid-row:2}
+  .gt-lista .gt-persona>span:last-child{grid-column:2;grid-row:1/3;align-self:center}
+  .gt-numeri{grid-template-columns:repeat(4,auto);gap:10px;width:100%;justify-content:space-between}
+  .gt-numeri b{font-size:16px}
+  .gt-paga button{padding:10px 2px;font-size:13.5px}
+}

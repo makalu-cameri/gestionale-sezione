@@ -5,7 +5,7 @@ import { leggiFoglio } from './foglio.js';
 import * as condivise from './condivise.js';
 
 const TABELLE = ['movimenti', 'categorie', 'conti', 'registro', 'sede', 'banca', 'piattaforma', 'anticipi', 'contributi', 'conte', 'promemoria', 'social'];
-export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], promemoria: [], social: [], impostazioni: {} };
+export const db = { movimenti: [], categorie: [], conti: [], registro: [], sede: [], banca: [], piattaforma: [], anticipi: [], contributi: [], conte: [], promemoria: [], social: [], gite: [], impostazioni: {} };
 
 let magazzino = null;
 export let modalita = 'prova';
@@ -44,7 +44,8 @@ async function ritmo() {
 }
 
 function accoda(op) {
-  if (condivisa(op.tabella)) { condivise.manda(op.tipo === 'molti' ? op.record : [op.record]); return; }
+  if (op.tabella === 'gite') dopoGite();
+  if (condivisa(op.tabella)) { condivise.manda(op.tipo === 'molti' ? op.record : [op.record], op.tabella); return; }
   coda.push(op); avvisa(); svuota(); }
 async function svuota() {
   if (lavorando) return;
@@ -514,33 +515,47 @@ export async function leggiListinoPonte(id) {
 }
 
 export async function carica(m) {
+  volta++;
   modalita = m;
   magazzino = m === 'google' ? google : prova;
   const d = await magazzino.leggi();
   for (const t of TABELLE) db[t] = Array.isArray(d[t]) ? d[t] : [];
   db.impostazioni = d.impostazioni || {};
-  if (condivisa('social')) { socialPrima = db.social.filter(r => !r.eliminato); db.social = []; socialLetto = 0; }
+  if (condivisa('social')) { socialPrima = db.social.filter(r => !r.eliminato); db.social = []; }
+  db.gite = m !== 'google' && Array.isArray(d.gite) ? d.gite : [];
+  for (const t of CONDIVISE) { lette[t] = 0; inArrivo[t] = null; }
   const arrivo = db.conti.find(c => c.id === POS_TRANSITO);
   if (arrivo && arrivo.nome === 'POS e bonifici in transito') arrivo.nome = NOME_TRANSITO;
   return db;
 }
 
-const condivisa = t => t === 'social' && modalita === 'google' && condivise.attive();
-let socialPrima = [], socialLetto = 0;
+const CONDIVISE = ['social', 'gite'];
+const condivisa = t => CONDIVISE.includes(t) && modalita === 'google' && condivise.attive();
+let socialPrima = [], volta = 0, gancioGite = null, giteInCoda = false;
+const lette = {}, inArrivo = {};
 condivise.collega({
   credenziali() {
     if (!sessioneValida()) throw Object.assign(new Error('Sessione Google scaduta'), { scaduta: true });
     return { accesso: gettone() };
   },
   stato: avvisa,
-  metti(r) { const i = db.social.findIndex(x => x.id === r.id); if (i < 0) db.social.push(r); else db.social[i] = r; }
+  metti(r, t = 'social') { const i = db[t].findIndex(x => x.id === r.id); if (i < 0) db[t].push(r); else db[t][i] = r; }
 });
-export const suCambioSocial = fn => condivise.collega({ cambiato: fn });
-export const socialDaLeggere = () => condivisa('social') && !socialLetto;
-export const socialVecchio = () => condivisa('social') && Date.now() - socialLetto > 60000 && !condivise.inSospeso();
-export async function leggiSocial() {
-  const righe = await condivise.leggi();
-  if (righe) { db.social = righe; socialLetto = Date.now(); }
+export const suCambioCondivise = fn => condivise.collega({ cambiato: fn });
+export const daLeggere = t => condivisa(t) && !lette[t];
+export const vecchia = t => condivisa(t) && Date.now() - lette[t] > 60000 && !condivise.inSospeso();
+export function leggiCondivisa(t) {
+  if (inArrivo[t]) return inArrivo[t];
+  const mia = volta;
+  const p = condivise.leggi(t).then(righe => { if (righe && mia === volta) { db[t] = righe; lette[t] = Date.now(); } }).finally(() => { if (inArrivo[t] === p) inArrivo[t] = null; });
+  return inArrivo[t] = p;
+}
+export const giteCiSono = () => modalita !== 'google' || condivise.attive();
+export const suGite = fn => { gancioGite = fn; };
+function dopoGite() {
+  if (giteInCoda || !gancioGite) return;
+  giteInCoda = true;
+  queueMicrotask(() => { giteInCoda = false; gancioGite(); });
 }
 export const socialDaSpostare = () => condivisa('social') && !db.impostazioni.socialSpostato ? socialPrima.length : 0;
 const giaSpostate = new Map();
@@ -557,7 +572,7 @@ export async function spostaSocial(chi, avanza) {
     if (!righe) throw new Error('Il piano è cambiato mentre lo spostavo.');
     db.social.push(righe[0]);
   }
-  await leggiSocial();
+  await leggiCondivisa('social');
   const dopo = new Set(db.social.map(r => r.id));
   if (socialPrima.some(r => !dopo.has(r.id))) throw new Error('Manca ancora qualcosa.');
   await salvaImpostazioni({ socialSpostato: new Date().toISOString() }, chi);
@@ -568,7 +583,7 @@ export const leggiFoto = id => condivisa('social') ? condivise.leggiFoto(id) : l
 let chiAttuale = '?';
 export function impostaChi(nome) { chiAttuale = nome || '?'; }
 
-const ANNULLABILI = new Set(['movimenti', 'sede', 'banca', 'anticipi', 'contributi', 'conte', 'promemoria', 'social']);
+const ANNULLABILI = new Set(['movimenti', 'sede', 'banca', 'anticipi', 'contributi', 'conte', 'promemoria', 'social', 'gite']);
 const senzaFirma = r => { if (!r || r.eliminato) return ''; const { modificatoDa, modificatoIl, ...x } = r; return JSON.stringify(x); };
 let passi = [], giro = 0, giroAperto = false;
 function ricorda(tabella, id, prima, dopo) {
@@ -694,8 +709,8 @@ export function inizializza(chi, segna = {}) {
 
 export async function esporta() {
   let manca = false;
-  if (socialDaLeggere()) await leggiSocial().catch(() => { manca = true; });
-  const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
+  if (daLeggere('social')) await leggiCondivisa('social').catch(() => { manca = true; });
+  const blob = new Blob([JSON.stringify({ ...db, gite: undefined }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `gestionale-sezione-${modalita}-${new Date().toISOString().slice(0, 10)}.json`;
