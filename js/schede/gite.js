@@ -11,7 +11,12 @@ const cifra = n => Number(n) ? String(Number(n)).replace('.', ',') : '';
 const soldi = n => Number(n) || 0;
 const pulito = t => t.trim().replace(/\s+/g, ' ');
 const $ = s => document.querySelector(s);
-let aperta = '';
+let aperta = '', daAprire = '';
+
+export function apriInGite(ctx, id) {
+  daAprire = id;
+  ctx.vai('gite');
+}
 
 const gite = ctx => ctx.db.gite.filter(g => g.tipo === 'gita' && !g.eliminato);
 const iscritti = (ctx, id) => ctx.db.gite.filter(p => p.tipo === 'iscritto' && !p.eliminato && p.gita === id).sort((a, b) => nomeCompleto(a).localeCompare(nomeCompleto(b), 'it'));
@@ -128,7 +133,11 @@ function finestraPersona(ctx, g, p) {
 export default {
   id: 'gite', titolo: 'Gite',
   disegna(el, ctx, azioni) {
+    const p = daAprire && ctx.db.gite.find(x => x.id === daAprire && x.tipo === 'iscritto' && !x.eliminato);
+    if (p) aperta = p.gita;
+    daAprire = '';
     const g = gite(ctx).find(x => x.id === aperta);
     if (g) scheda(el, ctx, azioni, g); else { aperta = ''; elenco(el, ctx, azioni); }
+    if (g && p) finestraPersona(ctx, g, p);
   }
 };

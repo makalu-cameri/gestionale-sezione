@@ -1,5 +1,6 @@
 import { salva, elimina, passiFatti } from '../dati.js';
 import { aggiornaDifferenze, contaSerata, segnaSerata, contaNuoviSerata } from './cassa.js';
+import { apriInGite } from './gite.js';
 import { euro, esc, dataIt, oggi, nuovoId, leggiImporto, listinoSede, gratis, vociDavanti, GRUPPI_SEDE, gruppoSede, vociSedeTutte, daContributi, annoTessera, movimentiSede, sedeAttive, METODI_SEDE, CONSEGNA, consegnaDi, consegneCoerenti, nomeCompleto, inizioConti, primaDeiConti, incassiDi, fila } from '../modello.js';
 
 const TOLTO = 'Serata in sede (tolto)';
@@ -9,6 +10,7 @@ const nuova = () => ({ visita: '', nome: '', cognome: '', voci: {}, metodo: 'POS
 const cifra = n => n ? String(n).replace('.', ',') : '';
 const tonda = n => Math.round(n * 100) / 100;
 const sceltaGratis = v => bozza.voci[v.id]?.gratis ?? gratis(v);
+const daGite = (db, visita) => String(visita).startsWith('gt-') && sedeAttive(db).every(r => r.visita !== visita || r.id === visita);
 
 let giorno = oggi();
 let visto = giorno;
@@ -54,7 +56,7 @@ export function apriRegistrazione(ctx, visita, data, metodo, riga) {
   annoVisto = ctx.anno;
   giorno = r ? r.data : data;
   trovata = r ? r.visita : '';
-  daModificare = r && (bozza.visita || (!bozza.nome && !bozza.cognome && !Object.keys(bozza.voci).length)) ? r.visita : '';
+  daModificare = r && !daGite(ctx.db, r.visita) && (bozza.visita || (!bozza.nome && !bozza.cognome && !Object.keys(bozza.voci).length)) ? r.visita : '';
   tornaIn = daModificare && riga ? { riga, visita: daModificare, quando: Date.now() } : null;
   if (!r && METODI_SEDE.includes(metodo) && !bozza.visita && !bozza.nome && !bozza.cognome && !Object.keys(bozza.voci).length) bozza.metodo = metodo;
   if (trovata) window.addEventListener('hashchange', () => setTimeout(() => { trovata = ''; }), { once: true });
@@ -333,7 +335,7 @@ function disegna(el, ctx) {
         ${visite.length ? `<ul class="sede-elenco" data-giorno="${giorno}">${visite.slice().reverse().map(v => `<li data-visita="${esc(v.visita)}"${v.visita === bozza.visita ? ' class="in-modifica"' : v.visita === trovata ? ' style="background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn);margin:0 -10px;padding:10px;border-radius:8px"' : ''}>
             <div class="sede-chi"><b>${esc(v.nome)}</b><span class="muto">${v.righe.map(r => esc(r.descrizione)).join(' · ')}${v.nota ? ` · <i>${esc(v.nota)}</i>` : ''}</span></div>
             <div class="sede-quanto"><b class="num">${euro(v.tot)}</b>${v.metodo ? `<span class="pillola">${esc(v.metodo)}</span>` : v.tot > 0.004 ? '<span class="pillola warn">metodo non indicato</span>' : '<span class="pillola">gratis</span>'}${pillConsegna(v)}</div>
-            <div class="sede-azioni"><button type="button" class="link" data-modifica="${esc(v.visita)}">Modifica</button><button type="button" class="link rosso" data-elimina="${esc(v.visita)}">Elimina</button></div>
+            <div class="sede-azioni">${daGite(db, v.visita) ? `<button type="button" class="link" data-gite="${esc(v.visita.slice(3))}">Modifica o elimina in Gite</button>` : `<button type="button" class="link" data-modifica="${esc(v.visita)}">Modifica</button><button type="button" class="link rosso" data-elimina="${esc(v.visita)}">Elimina</button>`}</div>
           </li>`).join('')}</ul>` : `<div class="vuoto">Nessuna registrazione${giorno === oggi() ? ' stasera' : ''}.</div>`}
       </div></div>
     </div>
@@ -498,6 +500,7 @@ function disegna(el, ctx) {
     $('#sNome').focus();
   };
 
+  el.querySelectorAll('[data-gite]').forEach(b => b.onclick = () => apriInGite(ctx, b.dataset.gite));
   el.querySelectorAll('[data-modifica]').forEach(b => b.onclick = () => {
     const v = visite.find(x => x.visita === b.dataset.modifica);
     bozza = { visita: v.visita, data: giorno, nome: v.soloNome, cognome: v.cognome, metodo: METODI_SEDE.includes(v.metodo) ? v.metodo : '', nota: v.nota || '', voci: {}, consegna: {}, gruppo: '' };
